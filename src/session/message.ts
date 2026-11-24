@@ -9,16 +9,60 @@ import { toEpochMs } from './time.js'
 import { estimateMessageTokens } from './token.js'
 import type { MessageInput, SessionEntry } from './types.js'
 
+const VALID_ROLES = new Set<string>(['user', 'assistant', 'system', 'tool'])
+const VALID_PART_TAGS = new Set<string>([
+  'text',
+  'tool_call',
+  'tool_result',
+  'thinking',
+  'steering',
+  'image',
+])
+
+/**
+ * 宽松内容解码：jsonb 行可能因旧版本/导入/手工改库而形状漂移。此前直接
+ * `as MessageContent[]`，畸形内容会在渲染/序列化/压缩里以不可预期的方式炸掉
+ * 整个会话（且每次加载都重演）。这里做最小形状校验：非法部分丢弃；整段非法
+ * 时降级为一段说明文本，保证会话仍可打开与恢复，而不是 500。
+ */
+function decodeContent(raw: unknown): MessageContent[] {
+  if (!Array.isArray(raw)) return [{ _tag: 'text', text: '[malformed message content omitted]' }]
+  const parts: MessageContent[] = []
+  for (const p of raw) {
+    if (typeof p !== 'object' || p === null) continue
+    const tag = (p as { _tag?: unknown })._tag
+    if (typeof tag !== 'string' || !VALID_PART_TAGS.has(tag)) continue
+    parts.push(p as MessageContent)
+  }
+  if (parts.length === 0) {
+    return [{ _tag: 'text', text: '[malformed message content omitted]' }]
+  }
+  return parts
+}
+
 /** Convert a message-tagged row to a Message. */
 function rowToMessage(row: typeof sessionEntries.$inferSelect): Message {
+  const role =
+    typeof row.role === 'string' && VALID_ROLES.has(row.role)
+      ? (row.role as MessageRole)
+      : 'assistant'
   return {
     id: row.id,
     sessionId: row.sessionId,
-    role: row.role as MessageRole,
-    content: row.content as MessageContent[],
+    role,
+    content: decodeContent(row.content),
     tokenCount: row.tokenCount ?? 0,
     createdAt: toEpochMs(row.createdAt),
   }
+}
+
+/** 宽松标量解码（见 decodeContent）：非字符串 → 空串，非字符串数组 → 空数组。 */
+function str(value: unknown): string {
+  return typeof value === 'string' ? value : ''
+}
+
+function strArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
 }
 
 /** Convert any row to a SessionEntry (dispatch on tag). */
@@ -34,9 +78,9 @@ function rowToEntry(row: typeof sessionEntries.$inferSelect): SessionEntry {
         _tag: 'compaction',
         id: row.id,
         sessionId: row.sessionId,
-        summary: content.summary as string,
-        originalEntryIds: content.originalEntryIds as string[],
-        archiveId: content.archiveId as string,
+        summary: str(content.summary),
+        originalEntryIds: strArray(content.originalEntryIds),
+        archiveId: str(content.archiveId),
         tokenCount: row.tokenCount ?? 0,
         createdAt,
       }
@@ -45,9 +89,9 @@ function rowToEntry(row: typeof sessionEntries.$inferSelect): SessionEntry {
         _tag: 'squash',
         id: row.id,
         sessionId: row.sessionId,
-        summary: content.summary as string,
-        squashedEntryIds: content.squashedEntryIds as string[],
-        archiveId: content.archiveId as string,
+        summary: str(content.summary),
+        squashedEntryIds: strArray(content.squashedEntryIds),
+        archiveId: str(content.archiveId),
         tokenCount: row.tokenCount ?? 0,
         createdAt,
       }
@@ -56,8 +100,8 @@ function rowToEntry(row: typeof sessionEntries.$inferSelect): SessionEntry {
         _tag: 'branch_summary',
         id: row.id,
         sessionId: row.sessionId,
-        summary: content.summary as string,
-        sourceSessionId: content.sourceSessionId as string,
+        summary: str(content.summary),
+        sourceSessionId: str(content.sourceSessionId),
         createdAt,
       }
     case 'steering':
@@ -65,7 +109,7 @@ function rowToEntry(row: typeof sessionEntries.$inferSelect): SessionEntry {
         _tag: 'steering',
         id: row.id,
         sessionId: row.sessionId,
-        content: content.text as string,
+        content: str(content.text),
         createdAt,
       }
     default:

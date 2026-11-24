@@ -2,6 +2,24 @@ import type { SSEStreamingApi } from 'hono/streaming'
 import type { CommandResult } from '../../core/types.js'
 import { readableErrorMessage } from '../../shared/utils/string.js'
 
+/**
+ * SSE 心跳间隔。前端有 90s 静默看门狗（web/services/chat.ts），而服务端各
+ * 等待语义远长于此：bash 默认超时 120s、权限确认 5 分钟、子 agent 执行数分钟。
+ * 这些等待期间没有业务事件帧——若无心跳，前端 90s 看门狗会掐断这条观看连接。
+ * 断线不再中止 agent（run 已与连接解耦），但前端会把它误判为「run 中断」并
+ * 提示重发（重发撞 409 RUN_ACTIVE），所以心跳仍要保证长等待期间连接存活。
+ * 30s 心跳保证看门狗只对「连接真正死亡」（连续 3 个心跳周期无数据）生效。
+ */
+const SSE_HEARTBEAT_INTERVAL_MS = 30_000
+
+/** 启动心跳定时器；返回停止函数（幂等）。流关闭后写入会被吞掉，安全。 */
+function startHeartbeat(stream: SSEStreamingApi): () => void {
+  const timer = setInterval(() => {
+    stream.writeSSE({ event: 'heartbeat', data: '' }).catch(() => {}) // 流已关闭/客户端断开时写入失败，忽略
+  }, SSE_HEARTBEAT_INTERVAL_MS)
+  return () => clearInterval(timer)
+}
+
 /** SSE error 事件信封（chat.ts 与 workflow-run.ts 此前 8 处同构 writeSSE 块的
  *  单一实现）。文案提取用 shared 的 readableErrorMessage：Error.message 优先；
  *  非 Error 但带 message 属性的对象（agentLoop 抛出的失败对象、CommandResult
@@ -51,6 +69,24 @@ export async function emitSseDone(
 /** CommandResult 终态的展示文本提取（chat 通用命令腿与 workflow-run 斜杠
  *  emitter 此前各持一份同构三元：success→message、text→text）。error/compact
  *  变体不产出文本（返回空串），由调用方各自分流到 error/compact 处理。 */
+/**
+ * 业务事件写入（客户端断开后不抛）。run 生命周期与 HTTP 连接解耦后，任何一次
+ * 写入失败都只意味着「本连接看不到后续输出」，run 必须继续——返回值仅供调用方
+ * 决定是否继续写/是否结束响应，永远不要据此中止 agent。
+ */
+export async function emitSseEvent(
+  stream: SSEStreamingApi,
+  event: string,
+  payload: unknown,
+): Promise<boolean> {
+  try {
+    await stream.writeSSE({ event, data: JSON.stringify(payload) })
+    return true
+  } catch {
+    return false
+  }
+}
+
 export function commandResultText(result: CommandResult): string {
   return result._tag === 'success' ? result.message : result._tag === 'text' ? result.text : ''
 }
@@ -62,3 +98,4 @@ export async function emitSseText(stream: SSEStreamingApi, text: string): Promis
   await stream.writeSSE({ event: 'text_delta', data: JSON.stringify({ _tag: 'text_delta', text }) })
   await emitSseDone(stream)
 }
+export { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat }

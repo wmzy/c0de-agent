@@ -39,6 +39,11 @@ jobs:
       - name: Lint & Format
         run: pnpm lint
 
+      # 分层依赖图（scripts/check-layers.mjs）：web/shared/db/llm 的硬规则 +
+      # 其余跨层边冻结为存量清单，新增即失败。
+      - name: Layer boundaries
+        run: pnpm check:layers
+
       - name: Typecheck
         run: pnpm typecheck
 
@@ -47,6 +52,11 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+      # 前端构建必须进 CI：linaria/@wyw-in-js 的片段插值问题只在这一步暴露
+      # （AGENTS.md §4），且发布产物依赖 dist-web（package.json files）。
+      - name: Build web (dist-web)
+        run: pnpm build:web
 
   test:
     runs-on: ubuntu-latest

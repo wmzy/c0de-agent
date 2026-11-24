@@ -11,19 +11,11 @@ describe('DBConfig', () => {
     const config: DBConfig = { driver: 'pglite' }
     expect(config.driver).toBe('pglite')
   })
-
-  it('creates a postgres config', () => {
-    const config: DBConfig = {
-      driver: 'postgres',
-      connectionString: 'postgresql://user:pass@localhost:5432/c0de',
-    }
-    expect(config.driver).toBe('postgres')
-  })
 })
 
 describe('DBDriver', () => {
-  it('accepts all driver values', () => {
-    const drivers: DBDriver[] = ['pglite', 'postgres']
-    expect(drivers).toHaveLength(2)
+  it('仅支持 pglite（单写者嵌入式库）', () => {
+    const drivers: DBDriver[] = ['pglite']
+    expect(drivers).toHaveLength(1)
   })
 })

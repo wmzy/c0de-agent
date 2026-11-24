@@ -21,6 +21,7 @@ import { WebSocketServer } from 'ws'
 import { BUILTIN_AGENTS, createAgentRegistry } from '../core/agents/index.js'
 import { bootstrapRuntime } from '../core/bootstrap.js'
 import { getLogger } from '../core/logger.js'
+import { createLlmUsageListener } from '../core/side-usage.js'
 import { createAndPopulateRegistry } from '../core/workflows/index.js'
 import type { DB } from '../db/client.js'
 import { createDB, migrateDB } from '../db/index.js'
@@ -59,7 +60,7 @@ import {
 // 包维护，此处仅用其类型标注 requestHandoff 抛错的 kind/status 分流。
 import type { HandoffError } from '../update/ipc.js'
 import { createAgentManager } from './agent-manager.js'
-import { createApp } from './app.js'
+import { createApp, hasWebAssets, resolveWebRoot } from './app.js'
 import { createAuthManager, readDevicesFile, readTokenFile } from './auth-manager.js'
 import { isAllowedOrigin } from './middleware/cors.js'
 import { createPermissionStore } from './permission/store.js'
@@ -99,6 +100,8 @@ type RunningServer = {
   port: number
   /** 认证 token（authEnabled=false 时为 undefined）；serve 命令据此打印带 token 的 URL。 */
   authToken?: string
+  /** 前端静态资源（<包根>/dist-web）是否就绪；false 时根路径只有 API 清单。 */
+  webAssets: boolean
   close(): Promise<void>
 }
 
@@ -274,6 +277,16 @@ async function buildServerContext(
     memorySettings.backend === 'sharpshooter'
       ? createSharpshooterBackend(resolvedConfig, {
           getRegistry: () => llmRegistry,
+          // 侧调用记账：提取按会话归属；后台整合无会话归属（sessionId=null），
+          // 只进全局预算口径。
+          usageListenerFor: (sessionId) =>
+            createLlmUsageListener({
+              db,
+              sessionId,
+              projectId: null,
+              registry: llmRegistry,
+              domain: 'memory',
+            }),
         })
       : undefined
 
@@ -870,6 +883,7 @@ async function startServer(opts: StartServerOptions = {}): Promise<RunningServer
   return {
     app: currentApp,
     port,
+    webAssets: hasWebAssets(resolveWebRoot()),
     close: async () => {
       await currentClose?.()
     },

@@ -189,7 +189,7 @@ export function ChatSession({
   /** 终端面板开关（ChatView 透传）：顶栏「终端」入口。 */
   terminalToggle?: { open: boolean; onToggle: () => void }
 }) {
-  const chat = useChat(sessionId)
+  const chat = useChat(sessionId, projectId)
   const agent = useAgent(sessionId)
   const qc = useQueryClient()
   const router = useRouter()

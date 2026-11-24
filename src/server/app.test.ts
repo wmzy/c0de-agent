@@ -1,5 +1,5 @@
 // src/server/app.test.ts
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -45,7 +45,7 @@ async function setupApp() {
     cwd,
     chatStream: mockChatStream,
   })
-  return { app: createApp(ctx), ctx, cwd }
+  return { app: createApp(ctx, { webRoot: cwd }), ctx, cwd }
 }
 
 describe('createApp (integration)', () => {
@@ -59,6 +59,29 @@ describe('createApp (integration)', () => {
     }
     expect(body.name).toBe('c0de-agent')
     expect(body.endpoints).toContain('/api/health')
+  })
+
+  it('存在 dist-web 时根路径返回前端 index.html，深链回退 SPA', async () => {
+    const { ctx, cwd } = await setupApp()
+    const webRoot = join(cwd, 'web-dist')
+    mkdirSync(webRoot, { recursive: true })
+    writeFileSync(join(webRoot, 'index.html'), '<!doctype html><div id="root"></div>')
+    const app = createApp(ctx, { webRoot })
+
+    const root = await app.request('/')
+    expect(root.status).toBe(200)
+    expect(root.headers.get('content-type')).toContain('text/html')
+    expect(await root.text()).toContain('id="root"')
+
+    // 前端 history 路由深链刷新：未匹配 GET 回退 index.html（而非 404）。
+    const deepLink = await app.request('/chat/whatever')
+    expect(deepLink.status).toBe(200)
+    expect(await deepLink.text()).toContain('id="root"')
+
+    // API 路由优先于 SPA 回退，不被 index.html 吞掉。
+    const health = await app.request('/api/health')
+    expect(health.status).toBe(200)
+    expect(health.headers.get('content-type')).toContain('application/json')
   })
 
   it('GET /api/health 健康检查', async () => {

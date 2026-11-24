@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { matchPermissionRules } from '../../shared/permission-rules.js'
+import type { PermissionRule } from '../../shared/types/config.js'
 import type { ToolContext, ToolDef } from '../../shared/types/tool.js'
 import type { PermissionChecker, PermissionResult } from '../../tools/types.js'
 import type { PermissionRequest, PermissionStore } from './store.js'
@@ -14,6 +16,8 @@ type InteractivePermissionCheckerOptions = {
   alwaysAllow?: string[] | (() => string[])
   /** 始终拒绝的工具名（覆盖 permission 字段）。 */
   alwaysDeny?: string[]
+  /** 参数级规则（config.permission.rules）：allow 免确认 / deny 硬拒；deny 优先。 */
+  rules?: PermissionRule[]
   /** 读取当前授权模式：'auto' 时跳过 ask 交互确认（YOLO 自动授权）。 */
   getMode?: () => PermissionMode
   /** 遇到 ask 权限时调用（用于通知前端）。 */
@@ -53,6 +57,18 @@ function createInteractivePermissionChecker(
       if (denySet.has(tool.name)) {
         return { _tag: 'deny', reason: `Tool "${tool.name}" is denied by configuration` }
       }
+      if (tool.permission === 'deny') {
+        return { _tag: 'deny', reason: `Tool "${tool.name}" is disabled` }
+      }
+      // 参数级规则先于工具等级：deny 规则压过 auto/白名单/auto 模式；
+      // allow 规则让特定命令/路径免确认（不必整工具放行）。
+      const ruleDecision = matchPermissionRules(opts.rules, tool.name, input, ctx.cwd)
+      if (ruleDecision === 'deny') {
+        return { _tag: 'deny', reason: `Tool "${tool.name}" is denied by permission rule` }
+      }
+      if (ruleDecision === 'allow') {
+        return { _tag: 'allow' }
+      }
       // 静态集合或动态 getter（会话级白名单可在 run 期间追加）
       const dynamicAllowed =
         allowSet === null && typeof opts.alwaysAllow === 'function'
@@ -60,9 +76,6 @@ function createInteractivePermissionChecker(
           : allowSet?.has(tool.name)
       if (dynamicAllowed || tool.permission === 'auto') {
         return { _tag: 'allow' }
-      }
-      if (tool.permission === 'deny') {
-        return { _tag: 'deny', reason: `Tool "${tool.name}" is disabled` }
       }
 
       // tool.permission === 'ask'

@@ -56,6 +56,7 @@ const DEFAULT_CONFIG: Config = {
   },
   contextFiles: { enabled: true, extra: [] },
   magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
+  debug: { enabled: false },
   lsp: { servers: {} },
   // 跨会话项目决策记忆（sharpshooter）：默认 'off'——用户显式开启才提取/注入，
   // 与权限/预算等主动开关同口径（避免升级后行为静默变化）。
@@ -78,7 +79,7 @@ const DEFAULT_CONFIG: Config = {
   security: { authEnabled: true, allowedOrigins: [] },
   websearch: { provider: 'auto' },
   agents: { subagentConcurrency: 3 },
-  permission: { defaultMode: 'default', timeoutAction: 'pause' },
+  permission: { defaultMode: 'default', timeoutAction: 'pause', rules: [] },
   usage: {
     monthlyBudgetUsd: 0,
     globalMonthlyBudgetUsd: 0,

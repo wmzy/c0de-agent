@@ -1,7 +1,6 @@
-import { existsSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { type Context, Hono } from 'hono'
-import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
+import { streamSSE } from 'hono/streaming'
 import {
   type AdvisorRuntimeHandle,
   createAdvisorRuntime,
@@ -13,9 +12,9 @@ import type { Config } from '../../core/config.js'
 import { runManualCompact } from '../../core/loop.js'
 import { buildMagicKeywordNotices } from '../../core/magic-keywords.js'
 import { preflightRoute } from '../../core/provider-registry.js'
+import { createLlmUsageListener } from '../../core/side-usage.js'
 import { createSlashRegistry, isSlashCommandEnabled, parseSlashInput } from '../../core/slash.js'
 import { injectSteering } from '../../core/steering.js'
-import type { RegisterChildRun } from '../../core/types.js'
 import { createWorkflowRegistry, discoverWorkflows } from '../../core/workflows/index.js'
 import type { Registry } from '../../llm/registry.js'
 import { getProject } from '../../project/project.js'
@@ -23,7 +22,6 @@ import { getMessages, insertEntry } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
 import {
   consumeBudgetPauseMarker,
-  getSession,
   isPermissionMode,
   markUnfinishedTurn,
   updateSessionLastRun,
@@ -37,195 +35,35 @@ import type { MessageContent } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { PROJECT_BOUND_TOOLS, resolveEnabledToolNames } from '../../tools/index.js'
 import { autoAllowChecker } from '../../tools/permission.js'
-import type { AgentManager } from '../agent-manager.js'
 import { apiError } from '../middleware/error.js'
 import {
   createStreamPermissionChecker,
   resolvePermissionTimeoutAction,
 } from '../permission/stream-checker.js'
+import { buildLoopDeps, childRunBridge } from '../runtime/loop-deps.js'
+import {
+  AgentCwdError,
+  type ChatSession,
+  getLiveSessionOr404,
+  guardSessionNotBusy,
+  guardSessionNotStarting,
+  resolveAgentCwd,
+  workflowRunIdFor,
+} from '../runtime/session-guards.js'
 import type { ServerContext } from '../types.js'
 import { readJsonObject } from '../util/json-body.js'
 import { safeResolve } from '../util/safe-path.js'
 import { resolveSessionScope } from '../util/session-scope.js'
-import { commandResultText, emitSseDone, emitSseError, emitSseText } from '../util/sse.js'
+import {
+  commandResultText,
+  emitSseDone,
+  emitSseError,
+  emitSseEvent,
+  emitSseText,
+  startHeartbeat,
+} from '../util/sse.js'
 import { resolveWorkflowEntry, trustGateResponse } from './trust-gate.js'
-import { buildLoopDeps, createSlashWorkflowEmitter, runWorkflowChannel } from './workflow-run.js'
-
-/** getSession 的返回类型（含 null）；路由层守卫块的公共输入。 */
-type ChatSession = Awaited<ReturnType<typeof getSession>>
-
-/** resolveAgentCwd 的失败种类：上层据此分流 409（PROJECT_MISSING/WORKTREE_MISSING）。
- *  此前用消息字符串前缀约定 + startsWith/replace 解码，改为 instanceof + kind
- *  （消息仍保留「KIND: 」前缀，测试与日志可读）。 */
-class AgentCwdError extends Error {
-  readonly kind: 'PROJECT_MISSING' | 'WORKTREE_MISSING'
-
-  constructor(kind: 'PROJECT_MISSING' | 'WORKTREE_MISSING', message: string) {
-    super(message)
-    this.kind = kind
-  }
-}
-
-/** 按 session.projectId / worktreePath 解析 agent 工作目录：
- *  - 有 projectId → 项目 worktree（缺失/目录失效时抛错，由上层转 409）。
- *  - 无 projectId（项目已删除后从回收站恢复的会话）→ 用 worktreePath 兜底：
- *    目录失效同样抛错，绝不静默回退 serve cwd 导致 agent 在错误目录执行工具。
- *  - 两者皆无（从未绑定项目的会话，如 CLI print）→ 回退 ctx.cwd。 */
-export async function resolveAgentCwd(
-  ctx: ServerContext,
-  session: { projectId: string | null; worktreePath?: string | null },
-): Promise<string> {
-  if (!session.projectId) {
-    if (!session.worktreePath) return ctx.cwd
-    if (!existsSync(session.worktreePath)) {
-      throw new AgentCwdError(
-        'WORKTREE_MISSING',
-        `WORKTREE_MISSING: 会话工作目录已失效（${session.worktreePath}）。请检查目录是否被移动或删除`,
-      )
-    }
-    return session.worktreePath
-  }
-  const project = await getProject(ctx.db, session.projectId)
-  if (!project) {
-    throw new AgentCwdError(
-      'PROJECT_MISSING',
-      `PROJECT_MISSING: 会话所属项目已不存在（projectId=${session.projectId}）`,
-    )
-  }
-  if (!existsSync(project.worktree)) {
-    throw new AgentCwdError(
-      'WORKTREE_MISSING',
-      `WORKTREE_MISSING: 项目工作目录已失效（${project.worktree}）。请检查目录是否被移动或删除`,
-    )
-  }
-  return project.worktree
-}
-
-/**
- * SSE 心跳间隔。前端有 90s 静默看门狗（web/services/chat.ts），而服务端各
- * 等待语义远长于此：bash 默认超时 120s、权限确认 5 分钟、子 agent 执行数分钟。
- * 这些等待期间没有业务事件帧——若无心跳，前端会在 90s 时 abort 连接，
- * 服务端 stream.onAbort 随即中止 agent，长命令/权限弹窗/多 agent 全部误杀。
- * 30s 心跳保证看门狗只对「连接真正死亡」（连续 3 个心跳周期无数据）生效。
- */
-const SSE_HEARTBEAT_INTERVAL_MS = 30_000
-
-/** 启动心跳定时器；返回停止函数（幂等）。流关闭后写入会被吞掉，安全。 */
-function startHeartbeat(stream: SSEStreamingApi): () => void {
-  const timer = setInterval(() => {
-    stream.writeSSE({ event: 'heartbeat', data: '' }).catch(() => {}) // 流已关闭/客户端断开时写入失败，忽略
-  }, SSE_HEARTBEAT_INTERVAL_MS)
-  return () => clearInterval(timer)
-}
-
-export { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat }
-
-/**
- * 子 agent run 注册桥接：core 的 registerChildRun → agentManager 槽位。
- * P1：此前子 run（含后台任务）从不注册，暂停/热更新/删除级联/更新影响面
- * 全部绕过它们；core 无 agentManager 引用，桥接由 Web 宿主注入。
- * 返回的注销函数幂等（unregister 对不存在的 key 安全）。
- */
-export function childRunBridge(manager: AgentManager): RegisterChildRun {
-  return (run) => {
-    manager.register({
-      sessionId: run.sessionId,
-      parentSessionId: run.parentSessionId,
-      jobId: run.jobId,
-      state: run.state,
-      deps: run.deps,
-    })
-    return () => manager.unregister(run.sessionId)
-  }
-}
-
-/**
- * 会话「忙」判定统一口径：活跃 run / tryAcquire 占位（starting）/ 工作流运行期
- * （发起会话无主 run，busy 映射承载）。变更型操作（fork/compact/clear 等）在斜杠与
- * REST 双入口共用本判定，防止守卫漂移——REST fork 此前只查 get()，漏 starting
- * 占位窗口与工作流运行期两种态（斜杠守卫早已覆盖）。
- */
-export function hasBusySession(
-  ctx: ServerContext,
-  sessionId: string,
-): 'run' | 'starting' | 'workflow' | null {
-  if (ctx.agentManager.get(sessionId)) return 'run'
-  if (ctx.agentManager.isStarting(sessionId)) return 'starting'
-  if (ctx.workflowBusyBySession.has(sessionId)) return 'workflow'
-  return null
-}
-
-/** 「会话忙」双 409 守卫：活跃 run / 工作流运行期 → RUN_ACTIVE（动词拼提示文案），
- *  启动占位 → RUN_STARTING。session.ts 的 fork/rebind/compact/shake 与本文件的
- *  变更型斜杠命令共用（此前五处内联，文案与错误码已开始漂移）。 */
-export function guardSessionNotBusy(
-  ctx: ServerContext,
-  c: Context,
-  sessionId: string,
-  verb: string,
-): Response | undefined {
-  const busy = hasBusySession(ctx, sessionId)
-  if (busy === 'run' || busy === 'workflow') {
-    return apiError(c, 409, 'RUN_ACTIVE', `该会话已有进行中的对话，请等待完成或中止后再${verb}`)
-  }
-  if (busy === 'starting') {
-    return apiError(c, 409, 'RUN_STARTING', '该会话的对话正在启动，请稍后重试')
-  }
-  return undefined
-}
-
-/** 「会话启动占位」409 守卫（单点）：tryAcquire 后、register 前的会话尚无
- *  run state 可供操作（chat 控制端点 abort/pause/resume/steer、session.ts
- *  DELETE /:id 删除）——返回明确 409 而非静默 false 或写入已删会话。此前
- *  chat 控制端点闭包内联与 session.ts DELETE 各持一份逐字相同的错误码/文案。 */
-export function guardSessionNotStarting(
-  ctx: ServerContext,
-  c: Context,
-  sessionId: string,
-): Response | undefined {
-  return ctx.agentManager.isStarting(sessionId)
-    ? apiError(c, 409, 'RUN_STARTING', '该会话的对话正在启动，请稍后重试')
-    : undefined
-}
-
-/** getLiveSessionOr404 的判别结果：ok=false 时 response 为可直接 return 的 404。 */
-type LiveSessionResult =
-  | { ok: true; session: Exclude<ChatSession, null> }
-  | { ok: false; response: Response }
-
-/** getSession 守卫块统一口径（session.ts 各端点 + 本文件 POST /）：查询异常/
- *  不存在 → 404；requireLive（默认）时回收站会话同样 404。两种历史文案
- *  （'Session not found' / '会话不存在或已删除'）经 opts 逐点保留；try/catch
- *  收在 helper 内（id 未过 UUID 守卫的调用方此前各自内联）。requireLive=false
- *  的端点（fork 之外的 archives/compact/shake 等历史不查 deletedAt 的口径）
- *  显式传 false，口径漂移从此显式。 */
-export async function getLiveSessionOr404(
-  ctx: ServerContext,
-  c: Context,
-  id: string,
-  opts: {
-    requireLive?: boolean
-    notFoundMessage?: string
-    deletedMessage?: string
-  } = {},
-): Promise<LiveSessionResult> {
-  const requireLive = opts.requireLive ?? true
-  const notFoundMessage = opts.notFoundMessage ?? 'Session not found'
-  const deletedMessage = opts.deletedMessage ?? '会话不存在或已删除'
-  let session: ChatSession
-  try {
-    session = await getSession(ctx.db, id)
-  } catch {
-    return { ok: false, response: apiError(c, 404, 'NOT_FOUND', notFoundMessage) }
-  }
-  if (!session) {
-    return { ok: false, response: apiError(c, 404, 'NOT_FOUND', notFoundMessage) }
-  }
-  if (requireLive && session.deletedAt) {
-    return { ok: false, response: apiError(c, 404, 'NOT_FOUND', deletedMessage) }
-  }
-  return { ok: true, session }
-}
+import { createSlashWorkflowEmitter, runWorkflowChannel } from './workflow-run.js'
 
 /** readSessionIdBody 的判别结果：ok=false 时 response 为可直接 return 的 400。 */
 type SessionIdBodyResult =
@@ -585,8 +423,8 @@ async function dispatchSlashCommand(
     // 内置斜杠命令（/clear、/fork、/config、/workflow list|show|create|edit）
     // 只需 db + config + 展示类依赖。注意这是**非完整 LoopDeps**（缺
     // skills/debugSpawn 等），仅供列表/查询类命令消费；/workflow run 已在上方
-    // 提前分流到 runWorkflowSlashChannel（完整 deps 在 workflow-run.ts 单点
-    // 组装），不再经由 commandCtx.deps 执行 executeWorkflow。
+    // 提前分流到 runWorkflowSlashChannel（完整 deps 在 server/runtime/loop-deps.ts
+    // 单点组装），不再经由 commandCtx.deps 执行 executeWorkflow。
     workflowRegistry: ctx.workflowRegistry,
     deps: {
       db: ctx.db,
@@ -620,6 +458,7 @@ async function dispatchSlashCommand(
         sessionId,
         defaultMode: sessionDefaultMode,
         timeoutAction: env.permissionTimeoutAction,
+        rules: env.sessionConfig.permission.rules ?? [],
         onPauseExpired: () =>
           ctx.agentManager.pauseCascade(sessionId, permissionTimeoutPauseReason('对话')),
       })
@@ -642,10 +481,7 @@ async function dispatchSlashCommand(
             { provider, model, plugins: sessionConfig.plugins.enabled },
             commandCtx.deps,
           )) {
-            await stream.writeSSE({
-              event: event._tag,
-              data: JSON.stringify(event),
-            })
+            await emitSseEvent(stream, event._tag, event)
           }
         } catch (e) {
           await emitSseError(stream, e)
@@ -908,14 +744,15 @@ async function streamAgentRun(
           sessionId,
           defaultMode: sessionDefaultMode,
           timeoutAction: env.permissionTimeoutAction,
+          rules: sessionConfig.permission.rules ?? [],
           onPauseExpired: () =>
             ctx.agentManager.pauseCascade(sessionId, permissionTimeoutPauseReason('对话')),
         })
 
         // cwd 已在斜杠拦截前解析，此处直接复用
 
-        // 构建 agent 依赖（单点组装：buildLoopDeps，见 workflow-run.ts；此处
-        // 经 ctx.chatStream 注入测试用流函数）
+        // 构建 agent 依赖（单点组装：server/runtime/loop-deps.ts 的 buildLoopDeps；
+        // 此处经 ctx.chatStream 注入测试用流函数）
         const deps = await buildLoopDeps(ctx, {
           cwd,
           llmRegistry: sessionRegistry,
@@ -928,9 +765,17 @@ async function streamAgentRun(
         // note 经 steering 注入主对话下一轮（非打断）。onNote 闭包引用下方
         // 的 state（note 到达时 state 必已创建）。
         if (resolveAdvisorSettings(deps.config).enabled) {
+          const advisorUsage = createLlmUsageListener({
+            db: ctx.db,
+            sessionId,
+            projectId: env.session.projectId ?? null,
+            registry: sessionRegistry,
+            domain: 'advisor',
+          })
           advisorRuntime = createAdvisorRuntime(deps.config, {
             onNote: (note) => injectSteering(state, renderAdvisoryNote(note)),
             getRegistry: () => sessionRegistry,
+            ...(advisorUsage ? { onUsage: advisorUsage } : {}),
           })
           deps.advisorRuntime = advisorRuntime
         }
@@ -1010,10 +855,9 @@ async function streamAgentRun(
           }
         }
 
-        // 客户端断开时中止 agent
-        stream.onAbort(() => {
-          ctx.agentManager.abort(sessionId)
-        })
+        // 刻意不在 stream.onAbort 里中止 agent：run 生命周期归 agentManager，
+        // 与 HTTP 连接解耦（刷新/断网/合盖只结束「观看」，由 /status 轮询附着；
+        // 显式终止走 POST /api/agents/:id/abort）。写入失败的兜底见 emitSseEvent。
 
         // 跟踪 done 事件是否已发送：agentLoop 正常完成时 yield done；
         // 但 error/abort/max_turns 等路径不 yield done，需在 finally 补发。
@@ -1021,10 +865,8 @@ async function streamAgentRun(
         try {
           for await (const event of runAgent(state, userContent, deps)) {
             if (event._tag === 'done') doneSent = true
-            await stream.writeSSE({
-              event: event._tag,
-              data: JSON.stringify(event),
-            })
+            // 断线后写入失败不影响 run：继续消费事件直到结束（状态以 DB 为准）。
+            await emitSseEvent(stream, event._tag, event)
           }
         } catch (err) {
           await emitSseError(stream, err)
@@ -1071,13 +913,6 @@ async function streamAgentRun(
     // tryAcquire 占位，否则该会话被永久 409 锁死。
     if (!handedOff) ctx.agentManager.unregister(sessionId)
   }
-}
-
-/** 发起会话→工作流 run 路由读取单点（resolveControlTarget 的读取腿，供 session
- *  路由复用）：发起会话在工作流运行期的 workflowBusyBySession 映射读取。
- *  只收敛 Map 读取；abortCascade/状态读取等动作语义留各调用方。 */
-export function workflowRunIdFor(ctx: ServerContext, sessionId: string): string | undefined {
-  return ctx.workflowBusyBySession.get(sessionId)
 }
 
 /** 控制端点（/abort /pause /resume /steer）目标解析单点：发起会话在工作流

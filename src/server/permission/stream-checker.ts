@@ -1,7 +1,9 @@
 // src/server/permission/stream-checker.ts
 import type { SSEStreamingApi } from 'hono/streaming'
 import type { Config } from '../../core/config.js'
+import type { PermissionRule } from '../../shared/types/config.js'
 import type { ServerContext } from '../types.js'
+import { emitSseEvent } from '../util/sse.js'
 import type { InteractivePermissionChecker } from './interactive.js'
 import { createInteractivePermissionChecker } from './interactive.js'
 
@@ -24,6 +26,8 @@ export type StreamPermissionCheckerOptions = {
   sessionId: string
   /** 项目作用域显式默认权限模式（未设置时回退运行时全局模式）。 */
   defaultMode?: PermissionMode
+  /** 参数级规则（config.permission.rules）：deny 优先于 allow。 */
+  rules?: PermissionRule[]
   /** 兜底过期动作（resolvePermissionTimeoutAction 的产物）。 */
   timeoutAction: TimeoutAction
   /** timeoutAction='pause' 时的级联暂停回调（主 run + 全部子 agent run——
@@ -43,43 +47,33 @@ export function createStreamPermissionChecker(
 ): InteractivePermissionChecker {
   const { stream, sessionId } = opts
   return createInteractivePermissionChecker(ctx.permissionStore, {
+    ...(opts.rules ? { rules: opts.rules } : {}),
     getMode: () =>
       ctx.sessionPermissionModes.get(sessionId) ?? opts.defaultMode ?? ctx.permissionMode,
     alwaysAllow: () => ctx.sessionAlwaysAllow.get(sessionId) ?? [],
     reportSessionId: sessionId,
+    // 权限请求本身以 store 为准（GET /:id/pending 可重挂）；SSE 只是即时通知，
+    // 客户端断开不应让请求失败或中止 run。
     onPermissionRequired: async (req) => {
-      await stream.writeSSE({
-        event: 'permission_required',
-        data: JSON.stringify({ _tag: 'permission_required', ...req }),
-      })
+      await emitSseEvent(stream, 'permission_required', { _tag: 'permission_required', ...req })
     },
     // 首层确认超时仅通知前端（pending 保持，重开弹窗不重发消息）。
     onPermissionTimeout: (req) => {
-      stream
-        .writeSSE({
-          event: 'permission_timeout',
-          data: JSON.stringify({
-            _tag: 'permission_timeout',
-            ...req,
-            timeoutAction: opts.timeoutAction,
-          }),
-        })
-        .catch(() => {})
+      void emitSseEvent(stream, 'permission_timeout', {
+        _tag: 'permission_timeout',
+        ...req,
+        timeoutAction: opts.timeoutAction,
+      })
     },
     // 兜底过期（提示后仍无响应，自动拒绝）：'pause' 时级联暂停 + 通知前端清理
     // 弹窗状态（run 已继续/暂停，重开弹窗/拒绝按钮均失效，必须显式清理）。
     onPermissionExpired: (req) => {
       if (opts.timeoutAction === 'pause') opts.onPauseExpired()
-      stream
-        .writeSSE({
-          event: 'permission_expired',
-          data: JSON.stringify({
-            _tag: 'permission_expired',
-            ...req,
-            timeoutAction: opts.timeoutAction,
-          }),
-        })
-        .catch(() => {})
+      void emitSseEvent(stream, 'permission_expired', {
+        _tag: 'permission_expired',
+        ...req,
+        timeoutAction: opts.timeoutAction,
+      })
     },
   })
 }

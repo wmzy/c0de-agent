@@ -10,6 +10,7 @@ import {
 } from '../../core/assist.js'
 import { createSummarizerWithFallback } from '../../core/compact.js'
 import type { Config } from '../../core/config.js'
+import { createLlmUsageListener } from '../../core/side-usage.js'
 import { fromDirectory } from '../../project/index.js'
 import { archiveOriginalEntries, listArchives } from '../../session/archive.js'
 import {
@@ -58,10 +59,6 @@ import type { Session } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { apiError } from '../middleware/error.js'
 import { uuidParamGuard } from '../middleware/uuid-param.js'
-import type { ServerContext } from '../types.js'
-import { readJsonObject } from '../util/json-body.js'
-import { getProjectOr404 } from '../util/project-guard.js'
-import { resolveSessionScope } from '../util/session-scope.js'
 import {
   getLiveSessionOr404,
   guardSessionNotBusy,
@@ -69,7 +66,11 @@ import {
   hasBusySession,
   resolveAgentCwd,
   workflowRunIdFor,
-} from './chat.js'
+} from '../runtime/session-guards.js'
+import type { ServerContext } from '../types.js'
+import { readJsonObject } from '../util/json-body.js'
+import { getProjectOr404 } from '../util/project-guard.js'
+import { resolveSessionScope } from '../util/session-scope.js'
 
 /** 会话资源本体 404 的中文口径文案：uuid 参数守卫与 GET/messages/llm-details
  *  等端点共用；DELETE 的 softDeleteSession、fork 的「源会话不存在」形态与
@@ -569,7 +570,7 @@ function createSessionRoute(ctx: ServerContext): Hono {
    *  刻意不并入。 */
   const resolveSessionSummarizer = async (
     session: Session,
-    opts?: { maxTokens?: number; signal?: AbortSignal },
+    opts?: { maxTokens?: number; signal?: AbortSignal; domain?: 'compaction' | 'assist' },
   ): Promise<{ summarizer: Summarizer; sessionConfig: Config }> => {
     let sessionConfig = ctx.config
     let sessionRegistry = ctx.llmRegistry
@@ -591,12 +592,21 @@ function createSessionRoute(ctx: ServerContext): Hono {
     const model = lastSeg?.model ?? sessionConfig.defaultModel
     // createSummarizer + fallback 接线收敛在 createSummarizerWithFallback
     //（opts 透传 assist 的 maxTokens/signal，compact 不传）。
+    // domain 只进日志（账本无 kind 列）；其余 opts 原样透传。
+    const { domain, ...summarizerOpts } = opts ?? {}
+    const onUsage = createLlmUsageListener({
+      db: ctx.db,
+      sessionId: session.id,
+      projectId: session.projectId ?? null,
+      registry: sessionRegistry,
+      domain: domain ?? 'compaction',
+    })
     const summarizer = createSummarizerWithFallback(
       sessionRegistry,
       sessionConfig,
       provider,
       model,
-      opts,
+      { ...summarizerOpts, ...(onUsage ? { onUsage } : {}) },
     )
     return { summarizer, sessionConfig }
   }
@@ -709,6 +719,7 @@ function createSessionRoute(ctx: ServerContext): Hono {
     const { summarizer } = await resolveSessionSummarizer(session, {
       maxTokens: ASSIST_MAX_TOKENS,
       signal: AbortSignal.timeout(ASSIST_DEADLINE_MS),
+      domain: 'assist',
     })
     return summarizer(prompt)
   }

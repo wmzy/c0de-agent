@@ -1,12 +1,14 @@
 import { bootstrapRuntime } from '../core/bootstrap.js'
 import type { LoopDeps } from '../core/loop.js'
 import { buildRegistryFromConfig } from '../core/provider-registry.js'
+import { createLlmUsageListener } from '../core/side-usage.js'
 import { discoverSkills } from '../core/skills.js'
 import { createDebugSpawn } from '../dap/index.js'
 import type { DB } from '../db/client.js'
 import { createSharpshooterBackend, resolveMemorySettings } from '../memory/index.js'
 import { budgetGateEnabled } from '../session/usage.js'
-import type { Config } from '../shared/types/config.js'
+import { matchPermissionRules, normalizePermissionRules } from '../shared/permission-rules.js'
+import type { Config, PermissionRule } from '../shared/types/config.js'
 import type { ToolContext, ToolDef } from '../shared/types/tool.js'
 import { createStreamRuleChecker, discoverStreamRules } from '../stream-rules/index.js'
 import { createDefaultURLRegistry } from '../tools/index.js'
@@ -33,11 +35,20 @@ const fullyAutoApproveChecker: PermissionChecker = {
  * `allowTools`（--allow 白名单）内的 ask 工具改为放行，提供「全拒 / 全放行」之间的
  * 逐工具粒度；未列出的 ask 工具仍拒绝。
  */
-function createNonInteractiveChecker(allowTools?: string[]): PermissionChecker {
+function createNonInteractiveChecker(
+  allowTools?: string[],
+  rules?: PermissionRule[],
+): PermissionChecker {
   const allowSet = new Set(allowTools ?? [])
   return {
-    check: async (tool: ToolDef, _input: unknown, _ctx: ToolContext): Promise<PermissionResult> => {
-      const result = await autoAllowChecker.check(tool, _input, _ctx)
+    check: async (tool: ToolDef, input: unknown, ctx: ToolContext): Promise<PermissionResult> => {
+      // 参数级规则：deny 压过一切；allow 让特定命令/路径免确认（不必 -y 全放）。
+      const ruleDecision = matchPermissionRules(rules ?? [], tool.name, input, ctx.cwd)
+      if (ruleDecision === 'deny') {
+        return { _tag: 'deny', reason: `非交互模式：工具 "${tool.name}" 被权限规则拒绝` }
+      }
+      if (ruleDecision === 'allow') return { _tag: 'allow' }
+      const result = await autoAllowChecker.check(tool, input, ctx)
       if (result._tag === 'ask') {
         if (allowSet.has(tool.name)) return { _tag: 'allow' }
         return {
@@ -53,6 +64,19 @@ function createNonInteractiveChecker(allowTools?: string[]): PermissionChecker {
 
 /** 无白名单的非交互安全策略（保留导出兼容既有调用方）。 */
 const nonInteractiveSafeChecker: PermissionChecker = createNonInteractiveChecker()
+
+/** -y / defaultMode=auto 的全放行 checker：仍尊重 deny 规则的硬拒绝。 */
+function createFullAutoChecker(rules?: PermissionRule[]): PermissionChecker {
+  return {
+    check: async (tool, input, ctx) => {
+      if (matchPermissionRules(rules ?? [], tool.name, input, ctx.cwd) === 'deny') {
+        return { _tag: 'deny', reason: `工具 "${tool.name}" 被权限规则拒绝（规则优先于 -y）` }
+      }
+      return { _tag: 'allow' }
+    },
+    confirm: (_toolCallId: string, _approved: boolean) => {},
+  }
+}
 
 type BuildDepsOptions = {
   db: DB
@@ -83,25 +107,33 @@ function resolvePermission(
   allowTools?: string[],
 ): ResolvedPermission {
   const listed = allowTools !== undefined && allowTools.length > 0
+  const rules = normalizePermissionRules(config.permission.rules)
+  const rulesNote = rules.length > 0 ? `；参数级规则 ${rules.length} 条` : ''
   // 定向/默认安全两态共用的结果（--allow 只在 safe 语义下起作用）。
-  const targeted: ResolvedPermission = listed
-    ? {
-        checker: createNonInteractiveChecker(allowTools),
-        waterLevel: `只读自动放行，写/执行工具定向放行：${(allowTools ?? []).join(', ')}（其余写工具将被拒绝）`,
-      }
-    : {
-        checker: nonInteractiveSafeChecker,
-        waterLevel:
-          '只读工具自动放行，写/执行工具将被拒绝（非交互）。加 -y 全量放行或 --allow <工具> 定向放行',
-      }
+  const targeted: ResolvedPermission =
+    listed || rules.length > 0
+      ? {
+          checker: createNonInteractiveChecker(allowTools, rules),
+          waterLevel: listed
+            ? `只读自动放行，写/执行工具定向放行：${(allowTools ?? []).join(', ')}（其余写工具将被拒绝）${rulesNote}`
+            : `只读工具自动放行，写/执行工具默认拒绝${rulesNote}`,
+        }
+      : {
+          checker: nonInteractiveSafeChecker,
+          waterLevel:
+            '只读工具自动放行，写/执行工具将被拒绝（非交互）。加 -y 全量放行或 --allow <工具> 定向放行',
+        }
   if (strategy === 'full-auto') {
-    return { checker: fullyAutoApproveChecker, waterLevel: '全部工具自动放行（-y）' }
+    return {
+      checker: rules.length > 0 ? createFullAutoChecker(rules) : fullyAutoApproveChecker,
+      waterLevel: `全部工具自动放行（-y）${rulesNote}`,
+    }
   }
   if (strategy === 'safe') return targeted
   if (config.permission.defaultMode === 'auto') {
     return {
-      checker: fullyAutoApproveChecker,
-      waterLevel: '全部工具自动放行（permission.defaultMode=auto）',
+      checker: rules.length > 0 ? createFullAutoChecker(rules) : fullyAutoApproveChecker,
+      waterLevel: `全部工具自动放行（permission.defaultMode=auto）${rulesNote}`,
     }
   }
   return targeted
@@ -117,7 +149,16 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
   // sharpshooter 记忆（CLI：短命进程，backend 轻量实例；注入缓存模块级共享）。
   const memoryBackend =
     resolveMemorySettings(resolvedConfig).backend === 'sharpshooter'
-      ? createSharpshooterBackend(resolvedConfig)
+      ? createSharpshooterBackend(resolvedConfig, {
+          usageListenerFor: (sessionId) =>
+            createLlmUsageListener({
+              db: opts.db,
+              sessionId,
+              projectId: null,
+              registry: llmRegistry,
+              domain: 'memory',
+            }),
+        })
       : undefined
   const deps: LoopDeps = {
     db: opts.db,

@@ -3,6 +3,7 @@ import type {
   ChatMessage,
   ChatRequest,
   ChatTool,
+  FinishReason,
   StreamChunk,
 } from '../shared/types/llm.js'
 import type { StepState } from './protocols/openai-compat.js'
@@ -252,21 +253,50 @@ const chatStream = async function* (
  *  默认吞掉流中的 error chunk（返回已累积的半截文本）——chat() 的既有口径，
  *  标题生成（fire-and-forget、错误全吞降级回退标题）等调用依赖该隐式降级；
  *  需要严格失败语义的调用方（如 compact 摘要）传 throwOnErrorChunk: true，
- *  首个 error chunk 即抛其 message。 */
-const collectStreamText = async (
+ *  首个 error chunk 即抛其 message。
+ *
+ *  collectStreamResult 是同一遍历的完整版本：额外返回 usage/finishReason，
+ *  供侧信道调用（摘要/记忆/顾问）记账——此前这些调用丢弃 usage chunk，
+ *  成本面板与预算护栏看不到它们。 */
+type CollectedStream = {
+  text: string
+  usage?: { inputTokens: number; outputTokens: number; cacheRead?: number }
+  finishReason?: FinishReason
+}
+
+const collectStreamResult = async (
   stream: AsyncIterable<StreamChunk>,
   opts?: { throwOnErrorChunk?: boolean },
-): Promise<string> => {
+): Promise<CollectedStream> => {
   let text = ''
+  let usage: CollectedStream['usage']
+  let finishReason: FinishReason | undefined
   for await (const chunk of stream) {
     if (chunk._tag === 'text') {
       text += chunk.text
+    } else if (chunk._tag === 'usage') {
+      usage = {
+        inputTokens: chunk.inputTokens,
+        outputTokens: chunk.outputTokens,
+        ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
+      }
+    } else if (chunk._tag === 'done') {
+      finishReason = chunk.finishReason
     } else if (opts?.throwOnErrorChunk === true && chunk._tag === 'error') {
       throw new Error(chunk.error.message)
     }
   }
-  return text
+  return {
+    text,
+    ...(usage ? { usage } : {}),
+    ...(finishReason ? { finishReason } : {}),
+  }
 }
+
+const collectStreamText = async (
+  stream: AsyncIterable<StreamChunk>,
+  opts?: { throwOnErrorChunk?: boolean },
+): Promise<string> => (await collectStreamResult(stream, opts)).text
 
 /** Non-streaming chat: consume the stream and return the final text. */
 const chat = async (
@@ -282,6 +312,7 @@ export {
   buildInternalRequest,
   chat,
   chatStream,
+  collectStreamResult,
   collectStreamText,
   toInternalMessage,
   toStreamChunk,

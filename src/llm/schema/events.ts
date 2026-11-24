@@ -90,7 +90,6 @@ type ToolCallEvent = {
   id: ToolCallID
   name: string
   input: unknown
-  providerExecuted?: boolean
   providerMetadata?: ProviderMetadata
 }
 type ToolResultEvent = {
@@ -98,7 +97,6 @@ type ToolResultEvent = {
   id: ToolCallID
   name: string
   result: ToolResultValue
-  providerExecuted?: boolean
   providerMetadata?: ProviderMetadata
 }
 type ToolErrorEvent = {

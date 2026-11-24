@@ -85,7 +85,9 @@ function builtinSections(): PromptSection[] {
         lines.push(`- Language: ${c.projectInfo.language}`)
         if (c.projectInfo.framework) lines.push(`- Framework: ${c.projectInfo.framework}`)
         lines.push(`- Root: ${c.projectInfo.rootDir}`)
-        if (c.projectInfo.gitBranch) lines.push(`- Git Branch: ${c.projectInfo.gitBranch}`)
+        // 刻意不渲染 git 分支：分支在会话中可能变化（新建/切换），而系统提示
+        // 任何变动都会让 provider 的整段 prompt 前缀缓存失效。需要分支时模型
+        // 用 bash/git 查询即可。
         return lines.join('\n')
       },
     },

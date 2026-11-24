@@ -94,9 +94,9 @@ import type { ToolRegistry } from './types.js'
 import { createWebSearchTool } from './websearch/websearch.js'
 
 /**
- * Create a registry pre-loaded with all builtin tools:
+ * Create a registry pre-loaded with builtin tools:
  * read, write, edit, glob, grep, bash, task, todo, websearch, the lsp/lsp_rename
- * pair, and the debug_* set.
+ * pair, and (only when config.debug.enabled) the debug_* DAP set.
  *
  * config.tools.disabled 中的工具**不注册**——registry 层过滤保证两个入口
  * （CLI print / Web chat / /api/tools 列表）统一生效，禁用的工具对 agent 完全不可见。
@@ -128,7 +128,11 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
   }
   for (const tool of lspTools) register(tool)
   register(createWebSearchTool(config.websearch))
-  for (const tool of dapTools) register(tool)
+  // DAP 调试工具族按需注册（7 个工具 schema 常驻是纯 token 开销，且大多数
+  // 会话不调试）：debug.enabled=true 才进注册表，对 agent 完全不可见。
+  if (config.debug?.enabled === true) {
+    for (const tool of dapTools) register(tool)
+  }
   return reg
 }
 

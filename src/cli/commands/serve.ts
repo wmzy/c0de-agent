@@ -3,7 +3,13 @@ import { DEFAULT_SERVE_PORT, startServer } from '../../server/index.js'
 import type { CommandArgs } from '../parser.js'
 import { openBrowser, printStartupBanner } from '../utils/output.js'
 
-type RunningHandle = { port: number; authToken?: string; close(): Promise<void> }
+type RunningHandle = {
+  port: number
+  authToken?: string
+  /** 前端静态资源是否就绪（缺省视为就绪，测试替身无需关心）。 */
+  webAssets?: boolean
+  close(): Promise<void>
+}
 
 type ServeCommandContext = {
   args: CommandArgs
@@ -36,6 +42,15 @@ async function runServeCommand(ctx: ServeCommandContext): Promise<void> {
   const tokenQuery = handle.authToken ? `?token=${encodeURIComponent(handle.authToken)}` : ''
   const url = `http://localhost:${handle.port}${tokenQuery}`
   ;(ctx.banner ?? printStartupBanner)(url)
+
+  // 前端资源缺失时明确告知（根路径会退化为 API 端点清单）：npm 安装版常见于
+  // 包不完整（dist-web 未随包发布），源码运行则是没跑 build:web。
+  if (handle.webAssets === false) {
+    console.warn(
+      '[c0de] ⚠ 未找到前端静态资源（<包根>/dist-web）：浏览器打开根路径只会看到 API 端点清单。\n' +
+        '  源码运行：先执行 pnpm build:web；npm 安装版：重装完整包（npm i -g c0de-agent）。',
+    )
+  }
 
   // 非回环监听警告：绑定 0.0.0.0/局域网 IP 时本机以外的主机均可访问，
   // 安全性完全依赖 token + allowedOrigins——默认行为已收紧为 127.0.0.1。

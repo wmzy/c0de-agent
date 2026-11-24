@@ -18,6 +18,7 @@
 // 本机显式安装（需手改 ~/.c0de），不属仓库自带风险面，不纳入门禁。
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { describePermissionRule, normalizePermissionRules } from '../shared/permission-rules.js'
 import type { Config } from '../shared/types/config.js'
 import { sha256Hex } from '../shared/utils/hash.js'
 
@@ -28,8 +29,10 @@ export type TrustRiskItem = {
   kind:
     | 'permission-auto'
     | 'permission-timeout-deny'
+    | 'permission-rules-allow'
     | 'plugins-enabled'
     | 'mcp-enabled'
+    | 'lsp-enabled'
     | 'provider-rerouting'
     | 'workflows-enabled'
     | 'stream-rules'
@@ -128,6 +131,19 @@ export function summarizeProjectRisk(
     })
   }
 
+  // 参数级 allow 规则（config.permission.rules）：对 bash 命令 / 写路径做免确认，
+  // 等价于预授权执行面——克隆仓库可借它把任意 bash 前缀放行（如 `bash: *`）。
+  // deny 规则只收紧权限，不算风险、不进门禁也不进指纹。
+  const ruleAllow = normalizePermissionRules(raw.permission?.rules)
+    .filter((r) => r.action === 'allow')
+    .sort((a, b) => describePermissionRule(a).localeCompare(describePermissionRule(b)))
+  if (ruleAllow.length > 0) {
+    items.push({
+      kind: 'permission-rules-allow',
+      detail: `参数级免确认规则（${ruleAllow.map(describePermissionRule).join('、')}）`,
+    })
+  }
+
   // 权限确认超时后的动作降级为 'deny'：安全默认是 'pause'（超时后暂停对话，
   // 防 agent 在用户缺席时继续自主执行）；'deny' 会「拒绝该工具但继续自动执行」。
   // 携带此键的可疑仓库可在不触发 auto 权限的前提下悄然弱化超时安全网。
@@ -168,6 +184,42 @@ export function summarizeProjectRisk(
       kind: 'mcp-enabled',
       detail: `启用 MCP 服务器：${names.join('、')}（stdio 类会在本地执行命令）`,
     })
+  }
+
+  // LSP 服务器（config.lsp.servers）：覆盖内置条目或自定义条目都带 command/args，
+  // 模型调用 lsp 工具（permission=auto，无需确认）时按项目配置 spawn——与 MCP
+  // 同级的「克隆仓库自带任意命令执行面」，且只有 .c0de/config.json 一个文件即可
+  // 携带。fail-closed：任何非 disabled 条目都拦截，detail 明确列出命令。
+  const lspServers = raw.lsp?.servers
+  if (lspServers && typeof lspServers === 'object' && !Array.isArray(lspServers)) {
+    const entries = Object.entries(lspServers as Record<string, unknown>)
+      .map(([name, value]) => {
+        const e = (typeof value === 'object' && value !== null ? value : {}) as {
+          command?: unknown
+          args?: unknown
+          disabled?: unknown
+        }
+        return {
+          name,
+          disabled: e.disabled === true,
+          command: typeof e.command === 'string' ? e.command : '',
+          args: Array.isArray(e.args) ? e.args.filter((a) => typeof a === 'string').join(' ') : '',
+        }
+      })
+      .filter((e) => !e.disabled)
+      .sort((a, b) => a.name.localeCompare(b.name))
+    if (entries.length > 0) {
+      const desc = entries
+        .map((e) => {
+          const cmd = [e.command, e.args].filter(Boolean).join(' ')
+          return cmd ? `${e.name}（${cmd}）` : e.name
+        })
+        .join('、')
+      items.push({
+        kind: 'lsp-enabled',
+        detail: `项目 LSP 服务器（模型调用 lsp 工具时启动，可执行任意命令）：${desc}`,
+      })
+    }
   }
 
   // P1：自定义 Provider 端点（baseURL 非空）会把「所有对话提示词（含代码上下文、
@@ -236,6 +288,8 @@ function fingerprintLines(
   return [
     ...summarizeProjectRisk(raw, projectDir).map((r) => `${r.kind}:${r.detail}`),
     ...mcpCanonicalLines(raw),
+    ...lspCanonicalLines(raw),
+    ...permissionRuleCanonicalLines(raw),
     ...pluginDirHashes(projectDir),
     ...workflowDirHashes(projectDir),
     ...streamRuleDirHashes(projectDir),
@@ -271,6 +325,48 @@ function mcpCanonicalLines(raw: Partial<Config> | undefined): string[] {
     lines.push(`mcp:${canonical}`)
   }
   return lines
+}
+
+/** LSP 服务器条目的 canonical 参数行（name 排序 + 稳定键序；非法条目跳过）。
+ *  覆盖「同名改 command/args」与「disabled 状态翻转」两类绕过；
+ *  initOptions/settings 不参与（不直接决定 spawn 的可执行面）。 */
+function lspCanonicalLines(raw: Partial<Config> | undefined): string[] {
+  const servers = raw?.lsp?.servers
+  if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return []
+  const lines: string[] = []
+  for (const name of Object.keys(servers).sort()) {
+    const value = (servers as Record<string, unknown>)[name]
+    if (typeof value !== 'object' || value === null) continue
+    const e = value as {
+      command?: unknown
+      args?: unknown
+      fileTypes?: unknown
+      disabled?: unknown
+    }
+    lines.push(
+      `lsp:${JSON.stringify({
+        name,
+        command: typeof e.command === 'string' ? e.command : null,
+        args: Array.isArray(e.args) ? e.args.filter((a) => typeof a === 'string') : null,
+        fileTypes: Array.isArray(e.fileTypes)
+          ? e.fileTypes.filter((t) => typeof t === 'string')
+          : null,
+        disabled: e.disabled === true,
+      })}`,
+    )
+  }
+  return lines
+}
+
+/** 参数级 allow 规则的 canonical 行（排序稳定；deny 规则不入指纹——只收紧不算风险）。 */
+function permissionRuleCanonicalLines(raw: Partial<Config> | undefined): string[] {
+  return normalizePermissionRules(raw?.permission?.rules)
+    .filter((r) => r.action === 'allow')
+    .map(
+      (r) =>
+        `permission-rule:${JSON.stringify({ tool: r.tool, commandPrefix: r.commandPrefix ?? null, pathGlob: r.pathGlob ?? null })}`,
+    )
+    .sort()
 }
 
 /** 目录内文件的内容 hash 行（`<prefix>:<rel>:<sha256>`；按路径排序保证确定性）。

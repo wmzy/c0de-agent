@@ -329,12 +329,12 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       // 门禁同口径（prompt 文本随 git clone 传播、直接引导模型行为）。
       projectTrusted: await resolveCwdProjectTrusted(deps.db, deps.cwd),
     }
-    // spec §16.5：edit 工具模式偏好。仅当该轮启用 edit 且某模式历史成功率
-    // 显著优于默认时，向 system prompt 追加偏好提示，引导模型选择高成功率模式。
-    let modeHint = ''
-    if (deps.config.toolMetrics.enabled) {
-      const hasEdit = state.tools.some((t) => t.name === 'edit')
-      if (hasEdit) {
+    // spec §16.5：edit 工具模式偏好。每 run 只解析一次（state.toolModeHint 缓存）：
+    // 提示追加在 system prompt 末尾，逐轮随成功率翻转会让整段对话的 prompt
+    // 前缀缓存失效；配置/指标变化在下一个 run 生效。
+    if (state.toolModeHint === undefined) {
+      state.toolModeHint = ''
+      if (deps.config.toolMetrics.enabled && state.tools.some((t) => t.name === 'edit')) {
         try {
           const ms = await getToolMetrics(deps.db, state.config.model, 'edit')
           const best = selectBestMode(ms, DEFAULT_EDIT_MODE, {
@@ -342,13 +342,14 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
             minSamples: deps.config.toolMetrics.minSamples,
           })
           if (best !== DEFAULT_EDIT_MODE) {
-            modeHint = `\n\n# Tool-mode preference\nFor the \`edit\` tool prefer the \`${best}\` mode (content-hash-anchored patch) — your historical success rate is highest with it for this model.`
+            state.toolModeHint = `\n\n# Tool-mode preference\nFor the \`edit\` tool prefer the \`${best}\` mode (content-hash-anchored patch) — your historical success rate is highest with it for this model.`
           }
         } catch {
           // metrics 查询失败非致命，跳过偏好注入
         }
       }
     }
+    const modeHint = state.toolModeHint
     // primary agent 的 role prompt 覆盖 role section（保留工具/项目等动态段）。
     // 仅当未走 config.systemPrompt 整段替换时生效。
     const baseReg = deps.promptRegistry ?? createPromptRegistry()

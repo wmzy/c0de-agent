@@ -18,12 +18,9 @@ import { createSession, getSession, listAllSessions } from '../../session/sessio
 import { getFileSnapshots } from '../../session/snapshot.js'
 import type { StreamChunk } from '../../shared/types/llm.js'
 import { createServerContext } from '../context.js'
-import {
-  createChatRoute,
-  resolveAgentCwd,
-  SSE_HEARTBEAT_INTERVAL_MS,
-  startHeartbeat,
-} from './chat.js'
+import { resolveAgentCwd } from '../runtime/session-guards.js'
+import { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat } from '../util/sse.js'
+import { createChatRoute } from './chat.js'
 import { createCommandsRoute } from './commands.js'
 
 /** 模拟 chatStream：返回简单的文本 + done。 */
@@ -532,14 +529,6 @@ describe('chat route (SSE)', () => {
     const toolNames = segments[0]?.tools.map((t) => t.name).sort()
     expect(toolNames).toEqual([
       'bash',
-      'debug_breakpoint',
-      'debug_continue',
-      'debug_eval',
-      'debug_stack',
-      'debug_start',
-      'debug_step',
-      'debug_stop',
-      'debug_vars',
       'edit',
       'glob',
       'grep',

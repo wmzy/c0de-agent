@@ -53,6 +53,21 @@ type AgentsConfig = {
 }
 
 /** 权限配置：控制工具执行授权的默认行为。 */
+/** 参数级权限规则：把「按工具名全放/全问」细化到输入（bash 命令前缀、
+ *  文件路径 glob）。优先级：deny 规则 > allow 规则 > 会话「始终允许」>
+ *  工具声明等级 > auto 模式。项目作用域的 allow 规则进入信任门禁与指纹
+ *  （等价于预授权执行）；deny 规则只收紧，不算风险。 */
+type PermissionRule = {
+  /** 工具名；'*' = 全部工具。 */
+  tool: string
+  action: 'allow' | 'deny'
+  /** 命令类工具（bash）：命令按完整词边界以任一前缀开头即命中。 */
+  commandPrefix?: string[]
+  /** 路径类工具（write/edit/read）：目标路径（相对 cwd 或绝对）匹配任一 glob。
+   *  支持 `*`（段内）、`**`（跨段）、`?`。 */
+  pathGlob?: string[]
+}
+
 type PermissionConfig = {
   /**
    * 启动时的默认授权模式：
@@ -73,6 +88,8 @@ type PermissionConfig = {
   timeoutMs?: number
   /** 首层超时后到兜底自动拒绝的宽限期（毫秒）；默认 25 分钟。 */
   expireGraceMs?: number
+  /** 参数级规则（见 PermissionRule）；缺省 = 无规则（纯按工具等级判定）。 */
+  rules?: PermissionRule[]
 }
 
 /** 自动升级配置（spec §18）。控制后台 npm registry 检查与无感知热更新行为。 */
@@ -239,6 +256,9 @@ type Config = {
   /** Magic keywords：用户消息中的独立关键词（ultrathink/orchestrate/workflowz）
    * 触发隐藏指令注入（单关键词与总开关独立可关）。 */
   magicKeywords: { enabled: boolean; ultrathink: boolean; orchestrate: boolean; workflow: boolean }
+  /** DAP 调试工具（debug_*）开关。默认关闭：7 个工具 schema 常驻对绝大多数
+   *  会话是纯开销；需要调试时显式打开。 */
+  debug?: { enabled: boolean }
   /** LSP 服务器配置：按名叠加/覆盖内置默认表（src/lsp/servers.ts）。
    * disabled=true 移除该服务器；command/fileTypes/rootMarkers 可部分覆写。 */
   lsp: { servers: Record<string, LspServerUserConfig> }
@@ -272,6 +292,7 @@ export type {
   MemoryConfig,
   MemorySharpshooterConfig,
   PermissionConfig,
+  PermissionRule,
   SecurityConfig,
   ToolMetricsConfig,
   UpdateConfig,

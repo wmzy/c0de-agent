@@ -1,6 +1,7 @@
 // src/server/app.ts
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { createAuthMiddleware } from './middleware/auth.js'
@@ -28,8 +29,25 @@ import { createUsageRoute } from './routes/usage.js'
 import { createWorkflowsRoute } from './routes/workflows.js'
 import type { ServerContext } from './types.js'
 
-/** 创建完整的 Hono 应用，挂载所有路由 + 中间件。 */
-function createApp(ctx: ServerContext): Hono {
+/**
+ * 前端静态资源目录：`<包根>/dist-web`，随 npm 包发布（package.json files）。
+ * 不能按 `ctx.cwd` 解析——全局安装时 cwd 是用户项目目录，那里通常没有 dist-web，
+ * 根路径会退化成 API 端点清单（Web 界面不可达）。源码运行（src/server/app.ts）
+ * 与发布产物（dist/server/app.js）距离包根都恰好两级。
+ */
+function resolveWebRoot(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url))
+  return path.resolve(here, '..', '..', 'dist-web')
+}
+
+/** 前端资源是否就绪（serve 启动横幅据此提示「未构建/未随包发布」）。 */
+function hasWebAssets(webRoot: string): boolean {
+  return existsSync(path.join(webRoot, 'index.html'))
+}
+
+/** 创建完整的 Hono 应用，挂载所有路由 + 中间件。
+ *  webRoot 仅测试注入（临时目录模拟有/无前端构建的两种形态）。 */
+function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   const app = new Hono()
 
   // 中间件
@@ -80,18 +98,18 @@ function createApp(ctx: ServerContext): Hono {
   // 静态文件服务（生产环境 dist-web/ 存在时启用）。
   // 根路径语义：dist-web 存在时 '/' 与所有未匹配路由回退 index.html（SPA history
   // 路由深链刷新可用）；否则 '/' 返回 API 端点列表（无前端构建的开发/CI 场景）。
-  const distWebRoot = path.resolve(ctx.cwd, 'dist-web')
+  const distWebRoot = opts.webRoot ?? resolveWebRoot()
   const indexHtmlPath = path.join(distWebRoot, 'index.html')
-  const hasWebAssets = existsSync(indexHtmlPath)
+  const webAssets = hasWebAssets(distWebRoot)
 
-  if (hasWebAssets) {
+  if (webAssets) {
     app.use('/*', serveStatic({ root: distWebRoot }))
     app.get('/*', (c) => c.html(readFileSync(indexHtmlPath, 'utf-8')))
   }
 
   // 根路径
   app.get('/', (c) => {
-    if (hasWebAssets) return c.html(readFileSync(indexHtmlPath, 'utf-8'))
+    if (webAssets) return c.html(readFileSync(indexHtmlPath, 'utf-8'))
     return c.json({
       name: 'c0de-agent',
       version: '0.1.0',
@@ -121,4 +139,4 @@ function createApp(ctx: ServerContext): Hono {
   return app
 }
 
-export { createApp }
+export { createApp, hasWebAssets, resolveWebRoot }

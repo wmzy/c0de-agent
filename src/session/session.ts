@@ -45,21 +45,33 @@ async function updateSessionMetadata(
   mutate: (meta: SessionMetadata) => SessionMetadata | null,
   opts: { bumpUpdatedAt?: boolean } = {},
 ): Promise<boolean> {
-  const [row] = await handle.db
-    .select({ metadata: sessions.metadata })
-    .from(sessions)
-    .where(eq(sessions.id, id))
-  if (!row) return false
-  const next = mutate((row.metadata ?? {}) as SessionMetadata)
-  if (next === null) return false
-  await handle.db
-    .update(sessions)
-    .set({
-      metadata: next,
-      ...(opts.bumpUpdatedAt === true ? { updatedAt: new Date() } : {}),
-    })
-    .where(eq(sessions.id, id))
-  return true
+  // 乐观锁：读-改-写以「metadata 仍是读到的值」为条件写回，冲突则重读重放。
+  // 此前无条件 UPDATE 是 last-writer-wins——并发写者（turn-end 的 lastRun、
+  // 权限白名单、segments、预算暂停标记）会静默丢键。mutate 允许就地改写
+  //（mutateSessionMetadata 即此形态），因此 WHERE 比对用的快照必须在 mutate
+  // **之前**序列化；冲突重放会重新读最新基线，变换本身需幂等（现有调用方均满足）。
+  const MAX_ATTEMPTS = 3
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const [row] = await handle.db
+      .select({ metadata: sessions.metadata })
+      .from(sessions)
+      .where(eq(sessions.id, id))
+    if (!row) return false
+    const current = (row.metadata ?? {}) as SessionMetadata
+    const snapshot = JSON.stringify(current)
+    const next = mutate(current)
+    if (next === null) return false
+    const result = await handle.db
+      .update(sessions)
+      .set({
+        metadata: next,
+        ...(opts.bumpUpdatedAt === true ? { updatedAt: new Date() } : {}),
+      })
+      .where(and(eq(sessions.id, id), sql`${sessions.metadata} = ${snapshot}::jsonb`))
+    if ((result.rowCount ?? 0) > 0) return true
+    // 冲突：其他写者先落地，重读新基线后重放本次变换。
+  }
+  return false
 }
 
 /**

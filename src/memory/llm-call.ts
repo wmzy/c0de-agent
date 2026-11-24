@@ -6,7 +6,13 @@ import { chatStream } from '../llm/provider.js'
 import { DEFAULT_MODEL_CAPABILITIES, type Registry, resolveRoute } from '../llm/registry.js'
 import { fallbackChatOptions } from '../llm/routing.js'
 import type { Config } from '../shared/types/config.js'
-import type { ChatRequest, ChatTool, FinishReason, ModelCapabilities } from '../shared/types/llm.js'
+import type {
+  ChatRequest,
+  ChatTool,
+  FinishReason,
+  LlmUsageListener,
+  ModelCapabilities,
+} from '../shared/types/llm.js'
 
 /** 管线可见的 Config 子集：模型解析 + 回退链都从这里取。 */
 export type MemoryLlmConfig = Pick<
@@ -51,9 +57,15 @@ export interface MemoryToolCallResult {
   finishReason?: FinishReason
 }
 
+/** 侧调用默认截止时间：memory/advisor 是纯旁路，provider 挂死不能永久占住
+ *  串行 runner（inFlight 链不清理会阻塞后续所有提取/审查）。 */
+const SIDE_CALL_TIMEOUT_MS = 60_000
+
 /** 单发「必须工具调用」的 LLM 请求；流中 error chunk 直接抛（管线无静默降级）。
  *  model 显式指定时优先（advisor 审查模型与 memory 覆写解耦），否则按
- *  memory.sharpshooter.model → default 解析。 */
+ *  memory.sharpshooter.model → default 解析。
+ *  onUsage：调用结束后把 usage 报给记账监听器（budget/成本面板可见）；
+ *  deadlineMs：缺省 60s，显式 0 = 不设截止（测试/特殊调用）。 */
 export async function callToolRequired(opts: {
   registry: Registry
   config: MemoryLlmConfig
@@ -63,8 +75,16 @@ export async function callToolRequired(opts: {
   maxTokens: number
   signal?: AbortSignal
   model?: { provider: string; model: string }
+  onUsage?: LlmUsageListener
+  deadlineMs?: number
 }): Promise<MemoryToolCallResult> {
   const { provider, model } = opts.model ?? resolveMemoryModel(opts.config)
+  const deadlineMs = opts.deadlineMs ?? SIDE_CALL_TIMEOUT_MS
+  const timeoutSignal = deadlineMs > 0 ? AbortSignal.timeout(deadlineMs) : undefined
+  const signal =
+    opts.signal && timeoutSignal
+      ? AbortSignal.any([opts.signal, timeoutSignal])
+      : (opts.signal ?? timeoutSignal)
   const request: ChatRequest = {
     model,
     system: opts.system,
@@ -74,7 +94,7 @@ export async function callToolRequired(opts: {
     stream: true,
     maxTokens: opts.maxTokens,
   }
-  const stream = chatStream({ registry: opts.registry, signal: opts.signal }, request, {
+  const stream = chatStream({ registry: opts.registry, signal }, request, {
     provider,
     model,
     ...fallbackChatOptions(opts.config, provider, model),
@@ -83,6 +103,7 @@ export async function callToolRequired(opts: {
   const names = new Map<string, string>()
   const toolCalls: MemoryToolCall[] = []
   let finishReason: FinishReason | undefined
+  let usage: { inputTokens: number; outputTokens: number; cacheRead?: number } | undefined
   for await (const chunk of stream) {
     switch (chunk._tag) {
       case 'tool_call_start':
@@ -103,12 +124,20 @@ export async function callToolRequired(opts: {
       case 'done':
         finishReason = chunk.finishReason
         break
+      case 'usage':
+        usage = {
+          inputTokens: chunk.inputTokens,
+          outputTokens: chunk.outputTokens,
+          ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
+        }
+        break
       case 'error':
         throw new Error(chunk.error.message)
       default:
         break
     }
   }
+  if (usage && opts.onUsage) opts.onUsage({ provider, model, ...usage })
   return { toolCalls, finishReason }
 }
 

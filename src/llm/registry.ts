@@ -1,4 +1,5 @@
 import type { ModelCapabilities, ModelOverride, ModelRole } from '../shared/types/llm.js'
+import { resolveModelCatalogEntry } from './model-catalog.js'
 import { openAICompatRoute } from './protocols/openai-compat.js'
 import { llmError } from './schema/errors.js'
 import type { Model } from './schema/options.js'
@@ -114,7 +115,11 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
       model: modelId,
     })
   }
-  const capabilities = route.models[modelId] ?? DEFAULT_MODEL_CAPABILITIES
+  // 未在配置里声明能力的模型：先查打包目录（models.dev 生成，含 contextWindow），
+  // 命中即用真实窗口；都查不到才回退保守下限。此前一律 128k 会让小窗口模型
+  // 压缩触发过晚（改由 loop 的 overflow 恢复兜底），而目录里大多是已知值。
+  const capabilities =
+    route.models[modelId] ?? catalogCapabilities(provider, route.baseURL, modelId)
   return {
     route,
     model: makeModel(modelId, provider, {
@@ -123,6 +128,24 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
     }),
     capabilities,
   }
+}
+
+/** 目录兜底能力：仅 contextWindow 取目录值，其余字段沿用默认。 */
+function catalogCapabilities(
+  provider: string,
+  baseURL: string | undefined,
+  modelId: string,
+): ModelCapabilities {
+  let contextWindow = DEFAULT_MODEL_CAPABILITIES.contextWindow
+  try {
+    const entry = resolveModelCatalogEntry({ providerId: provider, baseURL }, modelId)
+    if (typeof entry?.contextWindow === 'number' && entry.contextWindow > 0) {
+      contextWindow = entry.contextWindow
+    }
+  } catch {
+    // 目录查询 best-effort：失败保持默认
+  }
+  return { ...DEFAULT_MODEL_CAPABILITIES, contextWindow }
 }
 
 /** Resolve the (provider, model) configured for a given role. */
@@ -172,50 +195,14 @@ const rebuildRegistry = (registry: Registry, builder: (next: Registry) => void):
 }
 
 /**
- * 内置价目表版本（H3）：记录 builtinCapabilities 最近一次人工核价的日期。
- * LLM 价格频繁变动，前端在用量/成本面板展示此版本提醒「估算可能过期」；
- * 发布新版本时同步核对 builtinCapabilities 并更新此常量（release checklist）。
+ * 打包价目目录的版本标签（H3）：LLM 价格频繁变动，前端在用量/成本面板展示
+ * 此版本提醒「估算可能过期」。目录由 `pnpm gen:models` 重新生成（日期见
+ * MODEL_CATALOG_SOURCE），发版时同步更新此常量。
  */
 const PRICE_CATALOG_VERSION = '2026-09-09'
 
-/** Default role + a starter catalog of well-known models. */
-const builtinCapabilities: Record<string, Record<string, ModelCapabilities>> = {
-  openai: {
-    'gpt-4o': {
-      contextWindow: 128000,
-      maxOutput: 16384,
-      supportsTools: true,
-      supportsVision: true,
-      supportsThinking: false,
-      costPer1kInput: 0.0025,
-      costPer1kOutput: 0.01,
-    },
-  },
-  deepseek: {
-    'deepseek-chat': {
-      contextWindow: 64000,
-      maxOutput: 8192,
-      supportsTools: true,
-      supportsVision: false,
-      supportsThinking: false,
-      costPer1kInput: 0.00014,
-      costPer1kOutput: 0.00028,
-    },
-    'deepseek-reasoner': {
-      contextWindow: 64000,
-      maxOutput: 8192,
-      supportsTools: false,
-      supportsVision: false,
-      supportsThinking: true,
-      costPer1kInput: 0.00055,
-      costPer1kOutput: 0.00219,
-    },
-  },
-}
-
 export type { ProviderInput, Registry, ResolveResult, RouteEntry, RouteTable }
 export {
-  builtinCapabilities,
   createRegistry,
   DEFAULT_MODEL_CAPABILITIES,
   overrideToCapabilities,

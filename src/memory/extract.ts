@@ -7,7 +7,7 @@
 
 import { getLogger } from '../core/logger.js'
 import type { Registry } from '../llm/registry.js'
-import type { ChatTool } from '../shared/types/llm.js'
+import type { ChatTool, LlmUsageListener } from '../shared/types/llm.js'
 import { redactSecretText } from '../shared/utils/secret-redact.js'
 import { callToolRequired, type MemoryLlmCall, type MemoryLlmConfig } from './llm-call.js'
 import { EXTRACT_SYSTEM_PROMPT, renderExtractInput } from './prompts.js'
@@ -274,6 +274,8 @@ export async function runExtraction(opts: {
   llmCall?: MemoryLlmCall
   /** 每条 delta 入队后的回调（backend 借此失效注入缓存）。 */
   onDelta?: (delta: SharpshooterDelta) => void
+  /** 提取调用的用量回调（侧信道记账）。 */
+  onUsage?: LlmUsageListener
   signal?: AbortSignal
 }): Promise<number> {
   const llm = opts.llmCall ?? callToolRequired
@@ -285,6 +287,7 @@ export async function runExtraction(opts: {
     tool: RECORD_DELTAS_TOOL,
     maxTokens: EXTRACTION_MAX_TOKENS,
     ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.onUsage ? { onUsage: opts.onUsage } : {}),
   })
 
   let admitted = 0

@@ -1,23 +1,15 @@
 import type { JsonSchema, ProviderMetadata, ToolCallID } from './ids.js'
-import type {
-  CacheHint,
-  GenerationOptions,
-  HttpOptions,
-  Model,
-  ProviderOptions,
-} from './options.js'
+import type { GenerationOptions, HttpOptions, Model, ProviderOptions } from './options.js'
 
 type SystemPart = {
   type: 'text'
   text: string
-  cache?: CacheHint
   metadata?: Record<string, unknown>
 }
 
 type TextPart = {
   type: 'text'
   text: string
-  cache?: CacheHint
   providerMetadata?: ProviderMetadata
 }
 
@@ -33,7 +25,6 @@ type ToolCallPart = {
   id: ToolCallID
   name: string
   input: unknown
-  providerExecuted?: boolean
   providerMetadata?: ProviderMetadata
 }
 
@@ -47,8 +38,6 @@ type ToolResultPart = {
   id: ToolCallID
   name: string
   result: ToolResultValue
-  providerExecuted?: boolean
-  cache?: CacheHint
   providerMetadata?: ProviderMetadata
 }
 
@@ -91,7 +80,6 @@ type ToolDefinition = {
   description: string
   inputSchema: JsonSchema
   outputSchema?: JsonSchema
-  cache?: CacheHint
 }
 
 type ToolChoice =
@@ -99,8 +87,6 @@ type ToolChoice =
   | { type: 'none' }
   | { type: 'required' }
   | { type: 'tool'; name: string }
-
-type ResponseFormat = { type: 'text' } | { type: 'json'; schema: JsonSchema }
 
 type InternalRequest = {
   id?: string
@@ -112,7 +98,6 @@ type InternalRequest = {
   generation?: GenerationOptions
   providerOptions?: ProviderOptions
   http?: HttpOptions
-  responseFormat?: ResponseFormat
 }
 
 /** Immutable patch of an InternalRequest. */
@@ -128,7 +113,6 @@ export type {
   Message,
   MessageRole,
   ReasoningPart,
-  ResponseFormat,
   SystemPart,
   TextPart,
   ToolCallPart,

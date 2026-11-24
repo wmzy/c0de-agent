@@ -7,6 +7,7 @@ import { createSummarizerWithFallback } from '../compact.js'
 import { estimateBudget, shouldCompact } from '../context.js'
 import { getLogger } from '../logger.js'
 import type { LoopDeps } from '../loop.js'
+import { createLlmUsageListener } from '../side-usage.js'
 
 const logger = getLogger('core.compaction')
 
@@ -29,8 +30,17 @@ export async function* compactContext(
   const cm = state.compactionModel
   const provider = cm ? cm.provider : state.config.provider
   const model = cm ? cm.model : state.config.model
+  // 摘要调用计入成本账本（与 budget 护栏同口径；此前的 usage chunk 被丢弃）。
+  const onUsage = createLlmUsageListener({
+    db: deps.db,
+    sessionId: state.session.id,
+    projectId: state.session.projectId ?? null,
+    registry: deps.llmRegistry,
+    domain: 'compaction',
+  })
   const summarizer = createSummarizerWithFallback(deps.llmRegistry, deps.config, provider, model, {
     signal: state.abortController.signal,
+    ...(onUsage ? { onUsage } : {}),
   })
   const result = await compactSession(deps.db, state.session.id, summarizer, {
     keepRecentTokens: deps.config.compaction.keepRecentTokens,

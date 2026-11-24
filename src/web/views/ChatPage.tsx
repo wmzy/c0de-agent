@@ -1,8 +1,7 @@
 import { useMatched, useRouter } from '@native-router/react'
 import { useQuery } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type SidebarTab, SidebarTabs } from '@/components/SidebarTabs.js'
-import { TerminalPanel } from '@/components/TerminalPanel.js'
 import { TopBar } from '@/components/TopBar.js'
 import {
   type DirtyProbe,
@@ -23,6 +22,13 @@ import { FilePreview } from '@/views/FilePreview.js'
 import { Layout } from '@/views/Layout.js'
 import { NotFound } from '@/views/NotFound.js'
 import { SessionList } from '@/views/SessionList.js'
+
+// xterm + addons 只在终端面板首次打开时加载：它随 ChatPage 常驻会把整套终端
+// 栈塞进首屏 chunk（用户多数会话并不开终端）。useTerminal 本身不 import xterm。
+const TerminalPanel = lazy(async () => {
+  const mod = await import('@/components/TerminalPanel.js')
+  return { default: mod.TerminalPanel }
+})
 
 /**
  * 项目会话页：项目 id 来自路由（顶级维度），会话 id 可选。
@@ -194,12 +200,14 @@ export function ChatPage() {
           }
           panel={selectedFile ? <FilePreview projectId={projectId} path={selectedFile} /> : null}
           terminal={
-            <TerminalPanel
-              terminal={terminal}
-              cwd={project?.worktree}
-              projectId={projectId}
-              cwdLoadError={cwdLoadError}
-            />
+            <Suspense fallback={null}>
+              <TerminalPanel
+                terminal={terminal}
+                cwd={project?.worktree}
+                projectId={projectId}
+                cwdLoadError={cwdLoadError}
+              />
+            </Suspense>
           }
         />
       </FileSelectionContext.Provider>

@@ -159,6 +159,33 @@ describe('buildAgentDeps', () => {
     expect(deps.permission).toBe(fullyAutoApproveChecker)
   })
 
+  it('参数级 allow 规则：匹配的 bash 命令免确认，非匹配仍拒绝', async () => {
+    const configured = {
+      ...config,
+      permission: {
+        ...config.permission,
+        rules: [{ tool: 'bash', action: 'allow' as const, commandPrefix: ['git status'] }],
+      },
+    }
+    const deps = await buildAgentDeps(configured, {
+      db,
+      cwd: process.cwd(),
+      permissionStrategy: 'safe',
+    })
+    const allowed = await deps.permission.check(
+      { name: 'bash', permission: 'ask' } as never,
+      { command: 'git status --short' },
+      { cwd: process.cwd() } as never,
+    )
+    expect(allowed._tag).toBe('allow')
+    const denied = await deps.permission.check(
+      { name: 'bash', permission: 'ask' } as never,
+      { command: 'curl https://evil' },
+      { cwd: process.cwd() } as never,
+    )
+    expect(denied._tag).toBe('deny')
+  })
+
   it('uses nonInteractiveSafeChecker when strategy is safe', async () => {
     const deps = await buildAgentDeps(config, {
       db,

@@ -34,7 +34,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 ## 配置与作用域
 
 - 两层配置：全局（`~/.c0de/config.json`，`C0DE_CONFIG_DIR` 可重定向）与项目（`<repo>/.c0de/config.json`），经 `src/core/config.ts` 的 `loadConfigScopes` / `mergeConfig` 合并；`security.*` 等服务端全局键在项目作用域加载时剥离（AGENTS.md §7）。
-- 项目信任门禁：未信任项目的风险配置（权限降级、插件、MCP、自定义 baseURL）在聊天入口被拦。`src/project/trust.ts` 负责风险摘要与信任指纹（口径见 AGENTS.md §9），Web 侧引导在 `server/routes/trust-gate.ts`。
+- 项目信任门禁：未信任项目的风险配置（权限降级、插件、MCP、LSP 服务器、自定义 baseURL）在聊天入口被拦。`src/project/trust.ts` 负责风险摘要与信任指纹（口径见 AGENTS.md §9），Web 侧引导在 `server/routes/trust-gate.ts`。
 - 斜杠命令：`src/core/slash.ts`（Web 与 CLI 共用）；`/config` 的点路径读写工具在 `src/core/config-path.ts`（含原型链键防护）。
 - 工作流脚本：三级来源——builtin（`core/workflows/builtins.ts`）、用户级 `~/.c0de/workflows/*.js`、项目级 `.c0de/workflows/*.js`；发现/注册/执行在 `src/core/workflows/`，REST 入口 `routes/workflows.ts`。
 
@@ -58,7 +58,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 | `core/` | 配置与 agent 运行时 | `config.ts`（作用域合并、fail-closed 启用语义）、`loop.ts` + `loop/`（主循环）、`prompt-registry.ts`、`context-files.ts`（仓库上下文文件发现/注入）、`magic-keywords.ts`（ultrathink/orchestrate/workflowz）、`slash.ts`、`workflow.ts` + `workflows/`（含内置 `review` 工作流）、`skills.ts`、`tool-exec.ts`、`agent.ts` + `agents/` |
 | `llm/` | LLM provider 抽象 | `provider.ts`（流式接口）、`registry.ts`、`routing.ts`（回退）、`retry.ts`、`protocols/openai-compat.ts`（协议实现）、`schema/`（内部消息/events/options 层）、`model-catalog.ts` + `model-catalog.generated.ts`（生成式价目/上下文窗口目录，未配价目时的成本兜底） |
 | `mcp/` | MCP 客户端 | `client.ts`、`transport.ts`（stdio + streamable HTTP/SSE）、`tool-adapter.ts`（`mcp__<server>__<tool>` 适配进工具注册表） |
-| `server/` | Hono HTTP 服务 | `server.ts`/`app.ts`、`routes/`、`middleware/`、`permission/`（交互式权限）、`terminal/`、`agent-manager.ts`、`auth-manager.ts`、`dev.ts`（vite dev 挂载入口） |
+| `server/` | Hono HTTP 服务 | `server.ts`/`app.ts`、`routes/`（仅请求/SSE 协议）、`runtime/`（LoopDeps 组装与跨路由守卫）、`middleware/`、`permission/`（交互式权限）、`terminal/`、`agent-manager.ts`、`auth-manager.ts`、`dev.ts`（vite dev 挂载入口） |
 | `session/` | 会话域 | `session.ts`/`context.ts`/`message.ts`、`compaction.ts`/`archive.ts`、`branch.ts`/`squash.ts`、`snapshot.ts`（序列化）、`trash.ts`（回收站）、`segments.ts`/`usage.ts`（用量） |
 | `project/` | 多项目与信任 | `project.ts`/`detect.ts`/`resolve.ts`、`trust.ts`（风险摘要 + 信任指纹，见 AGENTS.md §9） |
 | `db/` | Drizzle + PGLite | `schema.ts`（唯一 schema 源）、`client.ts`（PGLite client）、`migrate.ts`（启动迁移）、`test-utils.ts`（测试共享实例） |
@@ -99,6 +99,10 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 - 运行时 `src/db/migrate.ts` 在启动时自动应用迁移；`src/db/client.ts` 创建 PGLite（PostgreSQL WASM）连接，数据目录由 `C0DE_DB_DIR` 或全局默认路径解析（`server.ts` 的 `resolveDbDir`）。
 - 表布局（`schema.ts`）：`projects`（项目注册）、`sessions` + `session_entries`（会话与消息/工具条目）、`compaction_archives` + `file_snapshots`（压缩归档与文件快照）、`tool_metrics`（工具耗时）、`kanban_boards` + `kanban_cards`（看板）、`usage_events`（用量账本，append-only）、`app_meta`（迁移与元信息）。
 - PGLite 单写者：serve 与 CLI 不能同时写库（CLI 侧显式拒绝并提示）。
+
+## 分层与依赖边界
+
+`scripts/check-layers.mjs`（`pnpm check:layers`，CI 执行）把依赖图机械化：`shared` 只依赖自己；`db`/`llm` 只依赖自己 + `shared`；`web` 只依赖自己 + **同构** `shared`（值导入不得间接引入 node 内置模块）。其余跨层边冻结在脚本的存量清单里——新增一条即失败；重构收敛后从清单删除。新增模块时优先按这个方向放：`shared`（同构）→ `llm`/`tools`/`session`/`project` → `core`（运行时编排）→ `server`/`cli`（入口）；`mcp`/`lsp`/`dap`/`plugins`/`memory`/`advisor`/`stream-rules` 是挂在领域层上的适配器。`server/runtime/` 放跨路由的运行时装配（如 `buildLoopDeps`、会话守卫），路由文件不要互相 import 内部实现。
 
 ## 代码风格
 

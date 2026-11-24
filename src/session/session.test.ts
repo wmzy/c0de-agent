@@ -13,8 +13,10 @@ import {
   createSession,
   getSession,
   listSessions,
+  mutateSessionMetadata,
   touchSession,
   updateSessionLastRun,
+  updateSessionMetadata,
   updateSessionTitle,
 } from './session.js'
 import {
@@ -719,5 +721,38 @@ describe('permanentlyDeleteSession', () => {
     await softDeleteSession(handle, solo.id)
     expect(await permanentlyDeleteSession(handle, solo.id)).toBe(1)
     expect(await getSession(handle, solo.id)).toBeNull()
+  })
+})
+
+describe('updateSessionMetadata — 并发读改写（乐观锁）', () => {
+  it('并发写不同键不丢更新（冲突重读重放）', async () => {
+    const session = await createSession(dbHandle, 'meta-lock')
+    const [a, b] = await Promise.all([
+      updateSessionMetadata(dbHandle, session.id, (meta) => ({
+        ...meta,
+        permissionMode: 'auto',
+      })),
+      updateSessionMetadata(dbHandle, session.id, (meta) => ({
+        ...meta,
+        alwaysAllow: ['write'],
+      })),
+    ])
+    expect(a).toBe(true)
+    expect(b).toBe(true)
+    const after = await getSession(dbHandle, session.id)
+    // 无条件 UPDATE 的旧实现会 last-writer-wins：两个键只剩一个。
+    expect(after?.metadata.permissionMode).toBe('auto')
+    expect(after?.metadata.alwaysAllow).toEqual(['write'])
+  })
+})
+
+describe('mutateSessionMetadata — 就地改写型调用方', () => {
+  it('mutate 就地改写并返回 void 时也能落库（WHERE 快照必须先于 mutate）', async () => {
+    const session = await createSession(dbHandle, 'meta-inplace')
+    const ok = await mutateSessionMetadata(dbHandle, session.id, (meta) => {
+      meta.permissionMode = 'auto'
+    })
+    expect(ok).toBe(true)
+    expect((await getSession(dbHandle, session.id))?.metadata.permissionMode).toBe('auto')
   })
 })

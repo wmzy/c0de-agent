@@ -13,7 +13,7 @@ import type { Registry } from '../llm/registry.js'
 import { callToolRequired, type MemoryLlmCall } from '../memory/llm-call.js'
 import { createLazyRegistry, createSerialRunner } from '../memory/wiring.js'
 import type { Config } from '../shared/types/config.js'
-import type { ChatTool } from '../shared/types/llm.js'
+import type { ChatTool, LlmUsageListener } from '../shared/types/llm.js'
 import { errorMessage } from '../shared/utils/string.js'
 import { AdvisorEmissionGuard } from './emission-guard.js'
 import { createDeltaRenderer } from './render.js'
@@ -101,6 +101,8 @@ export interface AdvisorRuntimeOptions {
   getRegistry?: () => Registry
   /** 依赖注入：审查的 LLM 单发调用（测试 fake，不真打 provider）。 */
   llmCall?: MemoryLlmCall
+  /** 审查调用的用量回调（侧信道记账，见 core/side-usage）。 */
+  onUsage?: LlmUsageListener
   /** 时钟（测试注入）；用于审查耗时的 debug 日志。 */
   now?: () => number
 }
@@ -157,6 +159,7 @@ export function createAdvisorRuntime(
       tool: ADVISE_TOOL,
       maxTokens: ADVISOR_MAX_TOKENS,
       model: settings.model,
+      ...(opts.onUsage ? { onUsage: opts.onUsage } : {}),
     })
     // beginUpdate 必须在串行链内（而非 onTurnEnd）：update 计数与预算槽
     // 的推进顺序和 LLM 实际完成顺序一致，冷却/预算才有确定语义。

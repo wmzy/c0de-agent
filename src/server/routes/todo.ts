@@ -13,9 +13,9 @@ import {
 import { validateInput } from '../../tools/validate.js'
 import { apiError } from '../middleware/error.js'
 import { uuidParamGuard } from '../middleware/uuid-param.js'
+import { getLiveSessionOr404 } from '../runtime/session-guards.js'
 import type { ServerContext } from '../types.js'
 import { readJsonObject } from '../util/json-body.js'
-import { getLiveSessionOr404 } from './chat.js'
 import { SESSION_NOT_FOUND_MESSAGE } from './session.js'
 
 /** 构造仅供 todo tool execute 使用的最小 ToolContext。 */

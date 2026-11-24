@@ -50,14 +50,6 @@ describe('tools index', () => {
     const names = tools.map((t) => t.name).sort()
     expect(names).toEqual([
       'bash',
-      'debug_breakpoint',
-      'debug_continue',
-      'debug_eval',
-      'debug_stack',
-      'debug_start',
-      'debug_step',
-      'debug_stop',
-      'debug_vars',
       'edit',
       'glob',
       'grep',
@@ -72,6 +64,13 @@ describe('tools index', () => {
       'write',
       'yield',
     ])
+  })
+
+  it('debug_* DAP 工具默认不注册；debug.enabled=true 才进注册表', () => {
+    expect(getTool(createDefaultRegistry(), 'debug_start')).toBeUndefined()
+    const reg = createDefaultRegistry({ ...DEFAULT_CONFIG, debug: { enabled: true } })
+    expect(getTool(reg, 'debug_start')).toBeDefined()
+    expect(listTools(reg).some((t) => t.name === 'debug_vars')).toBe(true)
   })
 
   it('createDefaultRegistry() without config still registers websearch (uses DEFAULT_CONFIG)', () => {

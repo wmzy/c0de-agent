@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { DB } from '../db/client.js'
+import { sessionEntries } from '../db/schema.js'
 import { createTestDB, resetTestDB } from '../db/test-utils.js'
 import { generateId } from '../shared/index.js'
 import type { MessageContent } from '../shared/types/message.js'
@@ -114,5 +115,44 @@ describe('message operations', () => {
     const page = await getMessages(handle, sessionId, { limit: 2, offset: 1 })
     expect(page).toHaveLength(2)
     expect(page[0]?.content[0]).toMatchObject({ text: 'msg-1' })
+  })
+})
+
+describe('畸形条目解码（旧版本/导入/手改库的形状漂移）', () => {
+  it('content 非数组 / role 非法 → 降级为占位文本而不是让会话加载 500', async () => {
+    const handle = dbHandle
+    const session = await createSession(handle, 'malformed')
+    await handle.db.insert(sessionEntries).values({
+      sessionId: session.id,
+      tag: 'message',
+      role: 'bogus-role',
+      // jsonb：写入非法形状（字符串而非 parts 数组）
+      content: 'not-an-array' as never,
+      tokenCount: 0,
+    })
+    const messages = await getMessages(handle, session.id)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]?.role).toBe('assistant')
+    expect(messages[0]?.content).toEqual([
+      { _tag: 'text', text: '[malformed message content omitted]' },
+    ])
+  })
+
+  it('部分 part 非法 → 只保留合法 part', async () => {
+    const handle = dbHandle
+    const session = await createSession(handle, 'mixed')
+    await handle.db.insert(sessionEntries).values({
+      sessionId: session.id,
+      tag: 'message',
+      role: 'user',
+      content: [
+        { _tag: 'text', text: 'ok' },
+        { nope: true },
+        { _tag: 'unknown-tag', text: 'x' },
+      ] as never,
+      tokenCount: 0,
+    })
+    const messages = await getMessages(handle, session.id)
+    expect(messages[0]?.content).toEqual([{ _tag: 'text', text: 'ok' }])
   })
 })

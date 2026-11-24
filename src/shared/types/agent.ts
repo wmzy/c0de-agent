@@ -226,6 +226,10 @@ type AgentState = {
   postCompactionMonitor?: { remaining: number; noTextStreak: number }
   /** 本次 run 开始时间戳（ms）。暂停持久化 lastRun 时回填 startedAt。 */
   lastRunStartedAt?: number
+  /** edit 工具模式偏好提示（toolMetrics 驱动）。每 run 解析一次并缓存：
+   *  该提示追加在 system prompt 末尾，逐轮随成功率翻转会让 prompt 前缀缓存
+   *  反复失效。'' 表示「本 run 已解析，无偏好」。 */
+  toolModeHint?: string
 }
 
 export type {

@@ -41,20 +41,6 @@ const modelUpdate = (m: Model, patch: Partial<ModelLimits>): Model => ({
   limits: { ...m.limits, ...patch },
 })
 
-type CacheHint = {
-  type: 'ephemeral' | 'persistent'
-  ttlSeconds?: number
-}
-
-type CachePolicyObject = {
-  tools?: boolean
-  system?: boolean
-  messages?: 'latest-user-message' | 'latest-assistant' | { tail: number }
-  ttlSeconds?: number
-}
-
-type CachePolicy = 'auto' | 'none' | CachePolicyObject
-
 type ProviderOptions = Record<string, Record<string, unknown>>
 
 type RouteDefaults = {
@@ -105,15 +91,5 @@ const mergeProviderOptions = (
   return merged
 }
 
-export type {
-  CacheHint,
-  CachePolicy,
-  CachePolicyObject,
-  GenerationOptions,
-  HttpOptions,
-  Model,
-  ModelLimits,
-  ProviderOptions,
-  RouteDefaults,
-}
+export type { GenerationOptions, HttpOptions, Model, ModelLimits, ProviderOptions, RouteDefaults }
 export { mergeGenerationOptions, mergeHttpOptions, mergeProviderOptions, model, modelUpdate }

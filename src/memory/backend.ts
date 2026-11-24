@@ -12,6 +12,7 @@ import { resolveGlobalConfigDir } from '../core/config.js'
 import { getLogger } from '../core/logger.js'
 import type { Registry } from '../llm/registry.js'
 import type { Config } from '../shared/types/config.js'
+import type { LlmUsageListener } from '../shared/types/llm.js'
 import { errorMessage } from '../shared/utils/string.js'
 import {
   type ConsolidationResult,
@@ -87,6 +88,9 @@ export function createSharpshooterBackend(
     memoriesRoot?: string
     /** 依赖注入：提取/整合的 LLM 调用（测试 fake，不真打 provider）。 */
     llmCall?: MemoryLlmCall
+    /** 侧调用记账监听器工厂：提取按会话归属（sessionId），后台整合无归属（null）。
+     *  宿主（server/CLI）注入；缺省不记账（测试/无持久库上下文）。 */
+    usageListenerFor?: (sessionId: string | null) => LlmUsageListener | undefined
   } = {},
 ): SharpshooterBackend {
   const memoriesRoot = opts.memoriesRoot ?? join(resolveGlobalConfigDir(), 'memories')
@@ -119,6 +123,10 @@ export function createSharpshooterBackend(
       cwd,
       force,
       ...(opts.llmCall ? { llmCall: opts.llmCall } : {}),
+      ...(() => {
+        const onUsage = opts.usageListenerFor?.(null)
+        return onUsage ? { onUsage } : {}
+      })(),
       onApplied: () => markDirty(cwd),
     })
     if (result.ran) markDirty(cwd)
@@ -203,6 +211,10 @@ export function createSharpshooterBackend(
               sessionId,
               envelope,
               ...(opts.llmCall ? { llmCall: opts.llmCall } : {}),
+              ...(() => {
+                const onUsage = opts.usageListenerFor?.(sessionId)
+                return onUsage ? { onUsage } : {}
+              })(),
               onDelta: () => markDirty(cwd),
             }),
           (error) => {

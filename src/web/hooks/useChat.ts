@@ -17,6 +17,7 @@ import {
   sealInFlightTools,
   TAB_ID,
 } from '@/hooks/chatState.js'
+import { invalidateGitState } from '@/hooks/gitState.js'
 import { generateId } from '@/hooks/id.js'
 import { useScopeGuard } from '@/hooks/useScopeGuard.js'
 import { agentAPI } from '@/services/agent.js'
@@ -53,16 +54,15 @@ const COMPACTION_SKIP_REASON: Record<string, string> = {
 const ATTACH_MAX_ATTEMPTS = 3
 const ATTACH_RETRY_DELAY = 3000
 
-export function useChat(sessionId: string): ChatState & ChatActions {
+export function useChat(sessionId: string, projectId?: string): ChatState & ChatActions {
   const [state, setState] = useState<ChatState>(INITIAL)
   const abortRef = useRef<AbortController | null>(null)
   /**
    * 会话世代守卫：切换会话时作废，在飞的流据此判定自己已过期。
    *
-   * 切换会话不 abort fetch——服务端把 SSE 断开当作「用户终止」
-   * （src/server/routes/chat.ts 的 stream.onAbort → agentManager.abort），
-   * abort 会连带杀掉后台 run，与「离开页面后 run 继续跑、回来用 attach 重挂」
-   * 的设计冲突。所以旧流继续读，但它的 onEvent/setState 结果必须被丢弃：
+   * 切换会话不 abort fetch——服务端已把 run 生命周期与连接解耦（断线不中止，
+   * 显式终止走 POST /api/agents/:id/abort），fetch 断开只结束「观看」。旧流
+   * 继续读，但它的 onEvent/setState 结果必须被丢弃：
    * 否则旧会话的 text_delta/tool_call 会写进刚复位成 INITIAL 的 state，
    * 经 mergeSessionMessages 渲染成**新会话时间线里上一条会话的回复**。
    *
@@ -174,6 +174,9 @@ export function useChat(sessionId: string): ChatState & ChatActions {
       // 本轮所属世代：期间切换会话（scopeGuard 作废）后，本轮的 state 写入一律作废。
       const gen = scopeGuard.token()
       const isStale = () => scopeGuard.stale(gen)
+      // 连接层中断（不是收到 done/error）：服务端 run 已与连接解耦，可能仍在跑。
+      // finally 里据此改走「附着查证」而不是广播 run 结束（见下）。
+      let connectionDropped = false
       abortRef.current = new AbortController()
       // P1：标记流式态并广播 run 启动——同会话其他标签页据此附着显示运行态。
       streamingRef.current = true
@@ -230,6 +233,10 @@ export function useChat(sessionId: string): ChatState & ChatActions {
               // 本轮 run 可能触发 compact（/compact 斜杠走同一 run 流程）产出归档：
               // ArchivePanel 已打开时列表是陈旧的，随 done/error 一并失效。
               qc.invalidateQueries({ queryKey: sessionArchivesPrefix(sessionId) })
+              // agent 经 bash/write/edit 改动工作区后，git 状态/分支/最近提交只在
+              // 用户自己的操作后刷新（CommitButton/ProjectIndicator）——run 结束
+              // 是补刷的唯一可靠时点，否则提交面板展示的是旧脏文件集。
+              if (projectId) invalidateGitState(qc, projectId)
             }
           },
           abortRef.current.signal,
@@ -237,7 +244,8 @@ export function useChat(sessionId: string): ChatState & ChatActions {
         )
         if (isStale()) return false
         if (!result.done && !gotError) {
-          // SSE 结束但未收到 done 也无 error → 连接中断（服务重启等）
+          // SSE 结束但未收到 done 也无 error → 连接中断（watchdog/断网/服务重启）
+          connectionDropped = true
           lastFailureRef.current = { reason: INTERRUPTED_REASON, gate: null }
           setState((s) => ({
             ...s,
@@ -403,7 +411,9 @@ export function useChat(sessionId: string): ChatState & ChatActions {
             }
           })
         } else {
-          // 无 status：fetch 本身失败（服务不可达）或请求在途被打断 → 视为中断
+          // 无 status：fetch 本身失败（服务不可达）或请求在途被打断 → 视为中断。
+          // 服务端 run 可能仍在跑（断线不再中止），同样走附着查证。
+          connectionDropped = true
           lastFailureRef.current = { reason: INTERRUPTED_REASON, gate: null }
           setState((s) => ({
             ...s,
@@ -414,12 +424,18 @@ export function useChat(sessionId: string): ChatState & ChatActions {
         }
         return false
       } finally {
-        // P1：无论正常完成/错误/中止，广播 run 结束——他页附着者据此停止轮询刷新。
         streamingRef.current = false
-        broadcastRunState({ sessionId, active: false })
+        if (connectionDropped) {
+          // 断流≠run 结束：附着查证（active 时进入轮询并重挂挂起权限）。
+          // 不广播 active:false，否则其他标签页的附着会被错误收尾。
+          void attachRef.current()
+        } else {
+          // 正常完成/错误/显式中止：广播 run 结束——他页附着者据此停止轮询刷新。
+          broadcastRunState({ sessionId, active: false })
+        }
       }
     },
-    [sessionId, qc, scopeGuard.token, scopeGuard.stale],
+    [sessionId, projectId, qc, scopeGuard.token, scopeGuard.stale],
   )
 
   const sendMessage = useCallback(
@@ -863,7 +879,9 @@ export function useChat(sessionId: string): ChatState & ChatActions {
     }))
     qc.invalidateQueries({ queryKey: sessionMessagesKey(sessionId) })
     qc.invalidateQueries({ queryKey: llmDetailsKey(sessionId) })
-  }, [qc, sessionId, stopPoll])
+    // 附着到的 run 结束：与被本页发起的 run 同口径补刷 git 派生查询。
+    if (projectId) invalidateGitState(qc, projectId)
+  }, [qc, sessionId, projectId, stopPoll])
 
   /** 附着态同步挂起权限：以服务端 store 为准。附着页没有本次 run 的 SSE 流
    *  （permission_required 只在发起流的标签页送得到），权限请求只能从
@@ -988,6 +1006,9 @@ export function useChat(sessionId: string): ChatState & ChatActions {
         attachedRun: !paused,
         runPaused: paused,
         runPauseReason: paused ? (st.pauseReason ?? null) : null,
+        // 附着成功说明 run 仍活着：此前因断流置的「中断，重发上一条」入口必须撤掉
+        //（重发会撞 409 RUN_ACTIVE）。
+        interrupted: false,
         error: null,
         attachError: null,
         ...(pend?.pending ? { pendingPermission: pend.pending, permissionTimeout: null } : {}),

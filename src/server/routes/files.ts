@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path'
 import { type Context, Hono } from 'hono'
 import trash from 'trash'
 import { createSummarizerWithFallback } from '../../core/compact.js'
+import { createLlmUsageListener } from '../../core/side-usage.js'
 import {
   appendToGitignore,
   checkIgnored,
@@ -354,12 +355,20 @@ ${headChars(summary.diff, 8000)}`
     try {
       // createSummarizer + buildFallbackChain 组合收敛在 createSummarizerWithFallback
       //（与 session.ts POST /:id/compact 同一份构造骨架；此处额外限 maxTokens）。
+      // 提交信息生成没有会话归属：只进全局预算口径（项目预算不含本次调用）。
+      const onUsage = createLlmUsageListener({
+        db: ctx.db,
+        sessionId: null,
+        projectId: null,
+        registry: projectRegistry,
+        domain: 'commit',
+      })
       const summarizer = createSummarizerWithFallback(
         projectRegistry,
         projectConfig,
         provider,
         model,
-        { maxTokens: 400 },
+        { maxTokens: 400, ...(onUsage ? { onUsage } : {}) },
       )
       raw = (await summarizer(prompt)).trim()
     } catch (err) {

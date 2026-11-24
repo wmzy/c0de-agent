@@ -13,6 +13,7 @@
 import { and, eq, gte } from 'drizzle-orm'
 import type { DB } from '../db/client.js'
 import { appMeta, sessions, usageEvents } from '../db/schema.js'
+import { generateId } from '../shared/index.js'
 import { roundTo } from '../shared/round.js'
 import type { UsageConfig } from '../shared/types/config.js'
 
@@ -266,4 +267,43 @@ export async function backfillUsageEventsOnce(handle: DB): Promise<number> {
   const added = await backfillUsageEvents(handle)
   await handle.db.insert(appMeta).values({ key: USAGE_BACKFILL_MARKER, value: String(Date.now()) })
   return added
+}
+
+/**
+ * 侧信道 LLM 调用的单行账本写入（摘要/记忆/顾问/assist/commit message）。
+ *
+ * 主循环的调用经 segments + manageSegment 落账；旁路调用没有 segments 行，
+ * 在调用完成后直接写 usage_events（append-only，与会话生命周期解耦）。
+ * sessionId/projectId 允许为空：后台整合（memory consolidate）没有会话归属，
+ * 只进全局预算口径。写失败由调用方（createLlmUsageListener）告警降级。
+ */
+export async function recordDirectUsage(
+  handle: DB,
+  rec: {
+    sessionId?: string | null
+    projectId?: string | null
+    provider: string
+    model: string
+    inputTokens?: number
+    outputTokens?: number
+    cacheRead?: number
+    cost?: number | null
+    timestamp?: number
+  },
+): Promise<void> {
+  await handle.db
+    .insert(usageEvents)
+    .values({
+      callId: generateId(),
+      sessionId: rec.sessionId ?? null,
+      projectId: rec.projectId ?? null,
+      provider: rec.provider,
+      model: rec.model,
+      inputTokens: rec.inputTokens ?? 0,
+      outputTokens: rec.outputTokens ?? 0,
+      cacheRead: rec.cacheRead ?? 0,
+      cost: rec.cost ?? null,
+      timestamp: rec.timestamp ?? Date.now(),
+    })
+    .onConflictDoNothing()
 }

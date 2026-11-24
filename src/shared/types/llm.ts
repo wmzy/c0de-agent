@@ -105,12 +105,30 @@ type StreamChunk =
       error: { message: string; retryable?: boolean; classification?: 'context-overflow' }
     }
 
+/**
+ * 一次 LLM 调用的用量 + 归属（侧信道调用记账用）。
+ * 主循环经 manageSegment 记账；memory/advisor/compaction/assist 等旁路调用
+ * 经 LlmUsageListener 把用量补进 usage_events，预算护栏与成本面板才看得到。
+ */
+type LlmCallUsage = {
+  provider: string
+  model: string
+  inputTokens: number
+  outputTokens: number
+  cacheRead?: number
+}
+
+/** 侧信道调用的用量回调（同步，写入失败由监听器自行降级）。 */
+type LlmUsageListener = (usage: LlmCallUsage) => void
+
 export type {
   ChatMessage,
   ChatRequest,
   ChatTool,
   ContentPart,
   FinishReason,
+  LlmCallUsage,
+  LlmUsageListener,
   ModelCapabilities,
   ModelOverride,
   ModelRole,

@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { getLogger } from '../core/logger.js'
 import type { Registry } from '../llm/registry.js'
 import { estimateTokens } from '../llm/token.js'
-import type { ChatTool } from '../shared/types/llm.js'
+import type { ChatTool, LlmUsageListener } from '../shared/types/llm.js'
 import { redactSecretText } from '../shared/utils/secret-redact.js'
 import { errorMessage, truncateHead } from '../shared/utils/string.js'
 import {
@@ -177,6 +177,8 @@ export async function runConsolidation(opts: {
   llmCall?: MemoryLlmCall
   /** 成功应用后的回调（backend 借此失效注入缓存）。 */
   onApplied?: () => void
+  /** 整合调用的用量回调（侧信道记账）。 */
+  onUsage?: LlmUsageListener
   signal?: AbortSignal
 }): Promise<ConsolidationResult> {
   try {
@@ -202,6 +204,7 @@ async function consolidateLocked(opts: {
   force?: boolean
   llmCall?: MemoryLlmCall
   onApplied?: () => void
+  onUsage?: LlmUsageListener
   signal?: AbortSignal
 }): Promise<ConsolidationResult> {
   const { memoriesRoot, cwd } = opts
@@ -247,6 +250,7 @@ async function consolidateLocked(opts: {
       tool: REPLACE_MEMORY_FILES_TOOL,
       maxTokens,
       ...(opts.signal ? { signal: opts.signal } : {}),
+      ...(opts.onUsage ? { onUsage: opts.onUsage } : {}),
     })
     if (response.finishReason === 'length') {
       throw new Error(`consolidation response truncated at the ${maxTokens}-token output limit`)

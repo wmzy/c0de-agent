@@ -10,6 +10,7 @@ import { collectAssistantText } from '../../core/loop/stream-collect.js'
 import type { LoopDeps } from '../../core/loop.js'
 import { buildMagicKeywordNotices } from '../../core/magic-keywords.js'
 import { preflightRoute } from '../../core/provider-registry.js'
+import { createLlmUsageListener } from '../../core/side-usage.js'
 import { injectSteering } from '../../core/steering.js'
 import { BUILTIN_WORKFLOWS } from '../../core/workflows/index.js'
 import { createSharpshooterBackend, resolveMemorySettings } from '../../memory/index.js'
@@ -159,8 +160,16 @@ async function runPrintMode(
   // Advisor 影子审查（advisor.enabled）：CLI 同口径，note 经 steering 注入。
   let advisorRuntime: AdvisorRuntimeHandle | undefined
   if (resolveAdvisorSettings(deps.config).enabled) {
+    const advisorUsage = createLlmUsageListener({
+      db: deps.db,
+      sessionId: session.id,
+      projectId: session.projectId ?? null,
+      registry: deps.llmRegistry,
+      domain: 'advisor',
+    })
     advisorRuntime = createAdvisorRuntime(deps.config, {
       onNote: (note) => injectSteering(state, renderAdvisoryNote(note)),
+      ...(advisorUsage ? { onUsage: advisorUsage } : {}),
     })
     deps.advisorRuntime = advisorRuntime
   }

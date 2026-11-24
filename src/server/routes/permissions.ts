@@ -10,10 +10,10 @@ import {
 import { errorMessage } from '../../shared/utils/string.js'
 import { apiError } from '../middleware/error.js'
 import { uuidParamOr404 } from '../middleware/uuid-param.js'
+import { getLiveSessionOr404 } from '../runtime/session-guards.js'
 import type { ServerContext } from '../types.js'
 import { rebuildServerConfig } from '../util/config-sync.js'
 import { readJsonObject } from '../util/json-body.js'
-import { getLiveSessionOr404 } from './chat.js'
 import { SESSION_NOT_FOUND_MESSAGE } from './session.js'
 
 const permissionsLogger = getLogger('server.permissions')

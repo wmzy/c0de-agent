@@ -55,6 +55,9 @@ type SessionMetadata = {
   lastRecap?: { anchorId: string; text: string; createdAt: number }
   /** P2：会话级授权模式覆盖（'auto'/'default'），跨重启持久化。 */
   permissionMode?: 'auto' | 'default'
+  /** 会话级「始终允许」工具白名单（PUT /api/permissions 写入，checker 经 getter
+   *  实时读取；fork 继承、导出默认剥离）。此前只存在于运行期 cast 里，类型缺失。 */
+  alwaysAllow?: string[]
   /** 回收站条目首次被用户看到的时间戳（ms）。回收站保留期自此起算，而非删除时间——
    *  避免「删除后长期不开服务，重启即被静默物理清除、从未见过倒计时」的墙钟缺陷。
    *  只标记一次（touchTrashSeen 不重置），保证倒计时稳定可预期。 */

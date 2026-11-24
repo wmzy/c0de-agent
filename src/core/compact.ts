@@ -1,8 +1,8 @@
-import { chatStream, collectStreamText } from '../llm/provider.js'
+import { chatStream, collectStreamResult } from '../llm/provider.js'
 import type { Registry } from '../llm/registry.js'
 import { type FallbackChain, fallbackChatOptions } from '../llm/routing.js'
 import type { Summarizer } from '../session/types.js'
-import type { ChatRequest } from '../shared/types/llm.js'
+import type { ChatRequest, LlmUsageListener } from '../shared/types/llm.js'
 import type { Config } from './config.js'
 
 /** Create a Summarizer backed by an LLM streaming call. */
@@ -10,7 +10,13 @@ function createSummarizer(
   registry: Registry,
   provider: string,
   model: string,
-  opts?: { maxTokens?: number; signal?: AbortSignal; fallback?: FallbackChain },
+  opts?: {
+    maxTokens?: number
+    signal?: AbortSignal
+    fallback?: FallbackChain
+    /** 摘要调用的用量回调（侧信道记账，见 core/side-usage）。 */
+    onUsage?: LlmUsageListener
+  },
 ): Summarizer {
   return async (prompt: string): Promise<string> => {
     const request: ChatRequest = {
@@ -21,7 +27,7 @@ function createSummarizer(
     }
     // 摘要是持久化压缩的输入：流中 error chunk 必须抛错，不能像 chat() 那样
     // 静默返回半截文本（否则压缩会写入残缺 summary）。
-    return collectStreamText(
+    const collected = await collectStreamResult(
       chatStream({ registry, signal: opts?.signal }, request, {
         provider,
         model,
@@ -29,6 +35,10 @@ function createSummarizer(
       }),
       { throwOnErrorChunk: true },
     )
+    if (collected.usage && opts?.onUsage) {
+      opts.onUsage({ provider, model, ...collected.usage })
+    }
+    return collected.text
   }
 }
 
@@ -45,7 +55,7 @@ function createSummarizerWithFallback(
   config: Pick<Config, 'providers' | 'fallback'>,
   provider: string,
   model: string,
-  opts?: { maxTokens?: number; signal?: AbortSignal },
+  opts?: { maxTokens?: number; signal?: AbortSignal; onUsage?: LlmUsageListener },
 ): Summarizer {
   return createSummarizer(registry, provider, model, {
     ...(opts ?? {}),

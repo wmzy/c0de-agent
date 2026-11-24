@@ -1,6 +1,7 @@
 // src/server/permission/interactive.test.ts
 import { getEventListeners } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
+import type { PermissionRule } from '../../shared/types/config.js'
 import type { ToolContext, ToolDef } from '../../shared/types/tool.js'
 import { createInteractivePermissionChecker } from './interactive.js'
 import { createPermissionStore, DEFAULT_PERMISSION_TIMEOUT_MS } from './store.js'
@@ -40,6 +41,7 @@ function makeChecker(
   opts: {
     alwaysAllow?: string[]
     alwaysDeny?: string[]
+    rules?: PermissionRule[]
     getMode?: () => 'default' | 'auto'
     timeoutMs?: number
     onPermissionRequired?: (req: {
@@ -612,5 +614,54 @@ describe('PermissionStore 超时', () => {
     await new Promise((r) => setTimeout(r, 10))
     expect(resolve1).toHaveBeenCalledTimes(1)
     expect(resolve2).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('createInteractivePermissionChecker — 参数级规则', () => {
+  const bashTool: ToolDef = {
+    name: 'bash',
+    description: 'run shell command',
+    parameters: { type: 'object', properties: {} },
+    permission: 'ask',
+    execute: async () => ({ _tag: 'success', output: '' }),
+  }
+
+  it('allow 规则命中 bash 命令前缀 → 直接放行（不进入待确认队列）', async () => {
+    const checker = makeChecker({
+      rules: [{ tool: 'bash', action: 'allow', commandPrefix: ['git status'] }],
+    })
+    const result = await checker.check(bashTool, { command: 'git status --short' }, ctx)
+    expect(result).toEqual({ _tag: 'allow' })
+    expect(checker.pendingCount()).toBe(0)
+  })
+
+  it('allow 规则不命中 → 仍阻塞在交互确认', async () => {
+    let requiredId: string | undefined
+    const checker = makeChecker({
+      rules: [{ tool: 'bash', action: 'allow', commandPrefix: ['git status'] }],
+      onPermissionRequired: (req) => {
+        requiredId = req.toolCallId
+      },
+    })
+    const pending = checker.check(bashTool, { command: 'curl https://evil' }, ctx)
+    await vi.waitFor(() => expect(requiredId).toBeTruthy())
+    expect(checker.pendingCount()).toBe(1)
+    checker.confirm(requiredId as string, false)
+    await expect(pending).resolves.toMatchObject({ _tag: 'deny' })
+  })
+
+  it('deny 规则压过 auto 工具与会话 auto 模式', async () => {
+    const checker = makeChecker({
+      rules: [{ tool: 'read', action: 'deny' }],
+      getMode: () => 'auto',
+    })
+    const result = await checker.check(autoTool, {}, ctx)
+    expect(result._tag).toBe('deny')
+  })
+
+  it('tool.permission=deny 优先于 allow 规则（工具级禁用不可被规则绕过）', async () => {
+    const checker = makeChecker({ rules: [{ tool: 'danger', action: 'allow' }] })
+    const result = await checker.check(denyTool, {}, ctx)
+    expect(result._tag).toBe('deny')
   })
 })

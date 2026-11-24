@@ -2,8 +2,6 @@ import type { Context } from 'hono'
 import { type SSEStreamingApi, streamSSE } from 'hono/streaming'
 import { createAgent } from '../../core/agent.js'
 import type { Config } from '../../core/config.js'
-import type { LoopDeps } from '../../core/loop.js'
-import { discoverSkills } from '../../core/skills.js'
 import type { CommandResult } from '../../core/types.js'
 import {
   buildWorkflowAgentConfig,
@@ -12,29 +10,32 @@ import {
 } from '../../core/workflows/index.js'
 import type { WorkflowRegistry } from '../../core/workflows/registry.js'
 import type { WorkflowEntry } from '../../core/workflows/types.js'
-import { createDebugSpawn } from '../../dap/index.js'
 import type { Registry } from '../../llm/registry.js'
-import { resolveCwdProjectTrusted } from '../../project/index.js'
 import { createSession, updateSessionLastRun } from '../../session/session.js'
-import { budgetGateEnabled } from '../../session/usage.js'
-import { createStreamRuleChecker, discoverStreamRules } from '../../stream-rules/index.js'
 import { apiError } from '../middleware/error.js'
 import {
   createStreamPermissionChecker,
   resolvePermissionTimeoutAction,
 } from '../permission/stream-checker.js'
+import { buildLoopDeps } from '../runtime/loop-deps.js'
 import type { ServerContext } from '../types.js'
-import { commandResultText, emitSseDone, emitSseError, emitSseText } from '../util/sse.js'
-import { childRunBridge, startHeartbeat } from './chat.js'
+import {
+  commandResultText,
+  emitSseDone,
+  emitSseError,
+  emitSseEvent,
+  emitSseText,
+  startHeartbeat,
+} from '../util/sse.js'
 
 /**
  * 工作流执行共享通道（斜杠 /workflow run 与 REST POST /api/workflows/:name/run 的
  * 单点实现）。此前两份 ~230 行完整复制已发生漂移（斜杠 deps 缺 skills/debugSpawn）。
  *
  * 本模块负责：busy-scope 并发守卫 + tryAcquire、工作流会话创建/占用标记、
- * lastRun 持久化、交互式权限 checker（超时/过期级联暂停）、LoopDeps 单点组装
- * （skills/debugSpawn 只在此注入一次）、createAgent/register/stream.onAbort(abort)、
+ * lastRun 持久化、交互式权限 checker（超时/过期级联暂停）、createAgent/register、
  * executeWorkflow、进度与终态事件发射、finally 清理（unregister/completed/释放占用）。
+ * LoopDeps 组装在 server/runtime/loop-deps.ts（与主 chat 通道共用）。
  *
  * 各通道保留的部分（调用方实现）：入口校验、entry 解析（信任门禁口径不同）、
  * 会话级配置/注册表解析、以及 SSE 线上协议——斜杠发 `_tag` 形状 + done 收尾，
@@ -52,10 +53,7 @@ interface WorkflowChannelEmitter {
 function createSlashWorkflowEmitter(stream: SSEStreamingApi): WorkflowChannelEmitter {
   return {
     progress: async (message, detail) => {
-      await stream.writeSSE({
-        event: 'progress',
-        data: JSON.stringify({ _tag: 'progress', message, detail }),
-      })
+      await emitSseEvent(stream, 'progress', { _tag: 'progress', message, detail })
     },
     result: async (result) => {
       if (result._tag === 'error') {
@@ -77,10 +75,10 @@ function createSlashWorkflowEmitter(stream: SSEStreamingApi): WorkflowChannelEmi
 function createRestWorkflowEmitter(stream: SSEStreamingApi): WorkflowChannelEmitter {
   return {
     progress: async (message, detail) => {
-      await stream.writeSSE({ event: 'progress', data: JSON.stringify({ message, detail }) })
+      await emitSseEvent(stream, 'progress', { message, detail })
     },
     result: async (result) => {
-      await stream.writeSSE({ event: 'result', data: JSON.stringify(result) })
+      await emitSseEvent(stream, 'result', result)
     },
     error: async (e) => {
       await emitSseError(stream, e, { flat: true, swallow: true })
@@ -121,73 +119,6 @@ interface RunWorkflowChannelOptions {
   permissionPauseReason: string
   /** SSE 事件发射器工厂（通道各自的线上协议）。 */
   createEmitter: (stream: SSEStreamingApi) => WorkflowChannelEmitter
-}
-
-/**
- * LoopDeps 完整字段清单单点组装：主 chat 通道（chat.ts streamAgentRun）与本
- * 工作流通道此前两份手写，斜杠副本曾漂移（缺 skills/debugSpawn）。差异全部
- * 显式参数化：执行目录、会话级注册表/配置、权限 checker；chatStream 仅主
- * chat 通道注入（ctx.chatStream 测试替身，工作流通道用生产默认）。chat.ts
- * dispatchSlashCommand 的 commandCtx.deps 是有意为之的**非完整** LoopDeps
- * （列表/查询类命令消费），不经此组装。
- */
-export async function buildLoopDeps(
-  ctx: ServerContext,
-  opts: {
-    cwd: string
-    llmRegistry: Registry
-    config: Config
-    permission: LoopDeps['permission']
-    chatStream?: LoopDeps['chatStream']
-  },
-): Promise<LoopDeps> {
-  // TTSR 流规则：run 启动时发现一次（项目规则需项目当前可信任——与提示词
-  // 覆写/插件同 fail-closed 口径；信任指纹已含 .c0de/rules 内容 hash）。
-  // 无激活规则时不注入 checker，流收集零开销。
-  const projectTrusted = await resolveCwdProjectTrusted(ctx.db, opts.cwd)
-  const { rules } = discoverStreamRules(opts.cwd, { projectTrusted })
-  return {
-    db: ctx.db,
-    llmRegistry: opts.llmRegistry,
-    toolRegistry: ctx.toolRegistry,
-    urlRegistry: ctx.urlRegistry,
-    hookRunner: ctx.hookRunner,
-    permission: opts.permission,
-    config: opts.config,
-    agentRegistry: ctx.agentRegistry,
-    registerChildRun: childRunBridge(ctx.agentManager),
-    cwd: opts.cwd,
-    // 技能发现（system prompt ## Loaded Skills 段数据源）。
-    skills: discoverSkills(opts.cwd),
-    // DAP（spec §21）：Web 宿主注入真实适配器 spawn（与 CLI 同口径）。
-    debugSpawn: createDebugSpawn() as LoopDeps['debugSpawn'],
-    // send 工具投递通道：桥接 agentManager.steer（runs 表含子 agent run，
-    // P1 起子 run 已注册——按 sessionId 即可寻址运行中的任意 agent）。
-    steerAgent: (sessionId, message) => {
-      const delivered = ctx.agentManager.steer(sessionId, message)
-      return {
-        delivered,
-        detail: delivered
-          ? 'The target agent consumes it at its next turn boundary.'
-          : 'Target session has no active run (finished, aborted, or never started). Only running agents can receive messages.',
-      }
-    },
-    // P3 成本护栏：会话项目配置任一轴动作为 'pause'/'abort' 时启用预算检查。
-    // 具体 pause/abort 由 budgetOverageParts 按超支轴配置动作判定（abort >
-    // pause），此处仅注入「启用」门禁——修 P1 双轴动作坍缩（此前 pause 分支
-    // 优先，金额=abort+token=pause 等混合配置被静默降级为暂停）。
-    ...(budgetGateEnabled(opts.config.usage) ? { budgetPause: true } : {}),
-    ...(opts.chatStream ? { chatStream: opts.chatStream } : {}),
-    ...(rules.length > 0 ? { streamRuleChecker: createStreamRuleChecker(rules) } : {}),
-    // 跨会话记忆注入：backend 存在时 loop 每轮读取（内部有 per-bank 缓存）。
-    // 先捕获到局部 const——闭包里再读可选属性会得到 Promise|null 联合类型。
-    ...(() => {
-      const memoryBackend = ctx.memoryBackend
-      return memoryBackend
-        ? { loadMemoryContext: (cwd: string) => memoryBackend.loadContext(cwd) }
-        : {}
-    })(),
-  }
 }
 
 /** 执行工作流并返回 SSE 响应（见模块注释；调用方保留各自的外壳与文案）。 */
@@ -295,6 +226,7 @@ async function runWorkflowChannel(
           sessionId: permissionSessionId,
           defaultMode: opts.sessionDefaultMode,
           timeoutAction: permissionTimeoutAction,
+          rules: opts.sessionConfig.permission.rules ?? [],
           // P1 级联暂停：仅暂停父 run 会让子 agent 在用户缺席时继续执行。
           onPauseExpired: () =>
             ctx.agentManager.pauseCascade(workflowSession.id, opts.permissionPauseReason),
@@ -310,9 +242,8 @@ async function runWorkflowChannel(
 
         const parent = await createAgent(workflowSession, agentConfig, deps)
         ctx.agentManager.register({ sessionId: workflowSession.id, state: parent, deps })
-        stream.onAbort(() => {
-          ctx.agentManager.abort(workflowSession.id)
-        })
+        // 断线不中止工作流（与主 chat 同口径）：busy 占位保持到实际结束，显式
+        // 终止走控制端点；写入失败只影响本连接的观看。
 
         const result = await executeWorkflow({
           registry,
