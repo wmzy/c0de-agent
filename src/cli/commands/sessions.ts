@@ -2,7 +2,8 @@
 //
 // c0de chat 每次运行都创建 source='cli' 会话且被 Web 会话树排除，
 // 此前无任何 CLI 途径列出/清理，垃圾数据只增不减。
-// 复用 withAgentDeps 的持久库生命周期（serve 占用时退化为内存库则明确报错）。
+// serve 运行中由 dispatch 先探测并走客户端模式（cli/client/remote-sessions.ts，REST）；
+// 本地路径复用 withAgentDeps 的持久库生命周期（serve 未运行时独占写库）。
 //
 // P1 闭环修复：delete 移入回收站后必须有 CLI 恢复途径（此前文案承诺
 // 「60 天内可恢复」但 CLI 无 restore 子命令，恢复只能绕道 Web 界面）。

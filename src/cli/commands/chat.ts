@@ -1,6 +1,9 @@
 import type { LoopDeps } from '../../core/loop.js'
 import { budgetGateEnabled, budgetOverageParts } from '../../session/usage.js'
+import type { AgentEvent } from '../../shared/types/agent.js'
 import type { Config } from '../../shared/types/config.js'
+import { resolveRemoteContinueLast, runRemotePrint } from '../client/remote-print.js'
+import type { RemotePermissionPolicy, ServeEndpoint } from '../client/serve-client.js'
 import { runPrintMode } from '../modes/print.js'
 import type { CommandArgs } from '../parser.js'
 import { resolveStderr, resolveStdout } from './io.js'
@@ -8,13 +11,23 @@ import { resolveStderr, resolveStdout } from './io.js'
 type ChatCommandContext = {
   args: CommandArgs
   config: Config
-  deps: LoopDeps
+  /** 本地模式依赖；远程模式（serve 运行中）为 undefined。 */
+  deps?: LoopDeps
+  /** 远程模式端点（serve 运行中自动进入客户端模式）。 */
+  remote?: ServeEndpoint
+  /** 远程模式权限策略（与本地 -y/--allow 同义）。 */
+  permission?: RemotePermissionPolicy
+  /** 本地/远程共用：工作目录（远程模式用于会话目录校验）。 */
+  cwd: string
   /** 权限水位横幅文案（P1-1）：dispatch 经 deps.resolvePermission 的单一决策树
    *  产出（与实际放行 checker 同源），本命令只负责打印。 */
   waterLevel: string
   stdout?: (s: string) => void
   stderr?: (s: string) => void
 }
+
+/** 本地斜杠拦截需要 deps（远程模式由服务端处理斜杠命令）。 */
+type LocalChatCommandContext = ChatCommandContext & { deps: LoopDeps }
 
 /**
  * CLI 斜杠命令拦截：与 Web chat 路由同语义（P1 跨端一致性）。
@@ -25,7 +38,7 @@ type ChatCommandContext = {
 async function runSlashCommand(
   message: string,
   continueId: string | undefined,
-  ctx: ChatCommandContext,
+  ctx: LocalChatCommandContext,
 ): Promise<boolean> {
   const { createSlashRegistry, isSlashCommandEnabled, parseSlashInput } = await import(
     '../../core/slash.js'
@@ -114,33 +127,41 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
 
   // --continue last：续接最近一次会话，免手抄 UUID（P3 产品发现性）。
   if (continueId === 'last') {
-    const { listAllSessions } = await import('../../session/session.js')
-    const sessions = await listAllSessions(ctx.deps.db)
-    if (sessions.length === 0) {
-      throw new Error('chat: no sessions to continue (run c0de chat once first)')
+    if (ctx.remote) {
+      continueId = await resolveRemoteContinueLast(ctx.remote)
+    } else if (ctx.deps) {
+      const { listAllSessions } = await import('../../session/session.js')
+      const sessions = await listAllSessions(ctx.deps.db)
+      if (sessions.length === 0) {
+        throw new Error('chat: no sessions to continue (run c0de chat once first)')
+      }
+      sessions.sort((a, b) => b.updatedAt - a.updatedAt)
+      continueId = sessions[0]?.id
+      if (!continueId) throw new Error('chat: no sessions to continue')
+    } else {
+      throw new Error('chat: internal — local or remote mode required')
     }
-    sessions.sort((a, b) => b.updatedAt - a.updatedAt)
-    continueId = sessions[0]?.id
-    if (!continueId) throw new Error('chat: no sessions to continue')
   }
 
-  // 斜杠命令拦截：命中则执行本地语义，不把命令文本发给 LLM。
-  if (await runSlashCommand(message, continueId, ctx)) return
+  // 斜杠命令拦截：本地模式在本地执行（与 Web 同语义）；远程模式把原文发给
+  // 服务端，由服务端 chat 路由的斜杠通道执行（会话上下文在服务端）。
+  if (ctx.deps && (await runSlashCommand(message, continueId, { ...ctx, deps: ctx.deps }))) return
 
   // P1-4：CLI 无可恢复的「暂停」交互，budgetAction='pause'/'abort' 时在单次询问前拦截——
   // 当月金额/token 预算超支则明确拒绝并给出操作路径，而非静默放行继续烧钱。
   // 与 Web 端暂停语义对齐（Web 暂停可恢复、CLI 直接拒绝本次执行）。
   // 启用判定统一走 budgetGateEnabled（金额/token 任一轴动作会阻断）。
-  if (budgetGateEnabled(ctx.config.usage)) {
+  if (ctx.deps && budgetGateEnabled(ctx.config.usage)) {
+    const localDeps = ctx.deps
     // 项目预算仅在 cwd 能解析到项目时检查；未归属目录的调用只受全局预算兜底。
     const { getByDirectory } = await import('../../project/index.js')
     let projectId: string | null = null
     try {
-      projectId = (await getByDirectory(ctx.deps.db, ctx.deps.cwd))?.id ?? null
+      projectId = (await getByDirectory(localDeps.db, localDeps.cwd))?.id ?? null
     } catch {
       projectId = null
     }
-    const over = await budgetOverageParts(ctx.deps.db, ctx.config.usage, projectId)
+    const over = await budgetOverageParts(localDeps.db, ctx.config.usage, projectId)
     if (over.parts.length > 0) {
       throw new Error(
         `chat: 月度预算已超支（${over.parts.join('；')}）。` +
@@ -159,22 +180,34 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
   // 文案由 dispatch 侧 resolvePermission 的单一决策树产出（与实际放行同源）。
   err(`[c0de] 权限水位：${ctx.waterLevel}\n`)
 
-  const text = await runPrintMode(ctx.config, message, ctx.deps, {
-    ...(model ? { model } : {}),
-    ...(continueId ? { sessionId: continueId } : {}),
-    onEvent: (e) => {
-      if (e._tag === 'tool_call_start') err(`[tool] ${e.tool}\n`)
-      else if (e._tag === 'thinking') err(`[thinking] ${e.text}\n`)
-      else if (e._tag === 'tool_call_end') {
-        // P2-17：非交互模式被拒绝的工具调用，把拒绝原因直接可见地输出给用户
-        //（拒绝原因本身含 -y / serve 指引），而不是只留给模型转述。
-        const result = e.result as { _tag?: string; reason?: string }
-        if (result?._tag === 'deny') {
-          err(`[tool] 工具调用已拒绝：${result.reason ?? '需要确认'}\n`)
-        }
+  const onEvent = (e: AgentEvent): void => {
+    if (e._tag === 'tool_call_start') err(`[tool] ${e.tool}\n`)
+    else if (e._tag === 'thinking') err(`[thinking] ${e.text}\n`)
+    else if (e._tag === 'tool_call_end') {
+      // P2-17：非交互模式被拒绝的工具调用，把拒绝原因直接可见地输出给用户
+      //（拒绝原因本身含 -y / serve 指引），而不是只留给模型转述。
+      const result = e.result as { _tag?: string; reason?: string }
+      if (result?._tag === 'deny') {
+        err(`[tool] 工具调用已拒绝：${result.reason ?? '需要确认'}\n`)
       }
-    },
-  })
+    }
+  }
+
+  // 本地模式：进程内 agent；远程模式：serve 的 run（权限请求按策略回传）。
+  const text = ctx.deps
+    ? await runPrintMode(ctx.config, message, ctx.deps, {
+        ...(model ? { model } : {}),
+        ...(continueId ? { sessionId: continueId } : {}),
+        onEvent,
+      })
+    : await runRemotePrint(ctx.remote as ServeEndpoint, message, {
+        cwd: ctx.cwd,
+        permission: ctx.permission ?? 'deny-all',
+        ...(model ? { model } : {}),
+        ...(continueId ? { sessionId: continueId } : {}),
+        onEvent,
+        stderr: err,
+      })
 
   if (format === 'json') {
     out(`${JSON.stringify({ text })}\n`)

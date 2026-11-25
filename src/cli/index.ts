@@ -11,6 +11,8 @@ import { readServeInfo } from '../server/server.js'
 import { budgetGateEnabled } from '../session/usage.js'
 import type { Config } from '../shared/types/config.js'
 import { errorMessage } from '../shared/utils/string.js'
+import { runSessionsCommandRemote } from './client/remote-sessions.js'
+import { discoverServe } from './client/serve-client.js'
 import { runAcpCommand } from './commands/acp.js'
 import { runAuthCommand } from './commands/auth.js'
 import { runChatCommand } from './commands/chat.js'
@@ -137,6 +139,8 @@ type AgentDepsOptions = {
 }
 
 /** 封装 agent 依赖生命周期：加载配置 → 建库迁移 → 组装 deps → 使用后关库。
+ *  仅用于**本地模式**：dispatch 会先 discoverServe()，serve 运行中的
+ *  chat/acp/sessions/trust 改走客户端模式（cli/client/），不打开数据库。
  *  chat / acp 两个命令复用同一套逻辑（此前在 dispatch 中各写一份）。
  *  数据库优先用全局 dataDir 持久库（会话可恢复，--continue 可用）；
  *  持久库生命周期（建目录/锁/建库迁移/关闭）收敛在 withPersistentDb
@@ -272,6 +276,33 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       const budgetAction = parseBudgetActionOption(
         args.options['budget-action'] as string | undefined,
       )
+      // serve 运行中 → 客户端模式（持久库被单写者占用，本地模式必然失败）。
+      // --temp 是显式「本地不落库」逃生口，优先于客户端模式。
+      const remote = allowTemp ? null : await discoverServe()
+      if (remote) {
+        if (budgetAction) {
+          throw new Error(
+            'serve 运行中：--budget-action 由服务端配置决定，客户端模式无法覆盖。' +
+              '请调整服务端配置，或加 --temp 使用本地临时模式。',
+          )
+        }
+        const config = await loadConfig(cwd)
+        const permission =
+          strategy === 'full-auto'
+            ? ('approve-all' as const)
+            : allowTools && allowTools.length > 0
+              ? { allow: allowTools }
+              : ('deny-all' as const)
+        await runChatCommand({
+          args,
+          config,
+          cwd,
+          remote,
+          permission,
+          waterLevel: resolvePermission(config, strategy, allowTools).waterLevel,
+        })
+        return
+      }
       await withAgentDeps(
         cwd,
         {
@@ -286,6 +317,7 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
             args,
             config,
             deps,
+            cwd,
             waterLevel: resolvePermission(config, strategy, allowTools).waterLevel,
           }),
       )
@@ -308,14 +340,24 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       return
     }
     case 'sessions': {
-      // 需要持久库列出/清理会话；serve 运行时内存库不含数据，直接失败而不是列空表。
+      // serve 运行中 → 客户端模式（REST）；否则本地库（serve 未运行时可独占写）。
+      const remote = await discoverServe()
+      if (remote) {
+        await runSessionsCommandRemote({ args, endpoint: remote })
+        return
+      }
       await withAgentDeps(cwd, { requirePersistent: true, skipTrustGate: true }, (_config, deps) =>
         runSessionsCommand({ args, db: deps.db }),
       )
       return
     }
     case 'trust': {
-      // 与 sessions 同约束：持久库落盘 trustedAt；serve 运行时引导走 Web 信任弹窗。
+      // serve 运行中 → 远程注册并落盘信任；否则本地库。
+      const remote = await discoverServe()
+      if (remote) {
+        await runTrustCommand({ args, cwd, remote })
+        return
+      }
       await withAgentDeps(cwd, { requirePersistent: true, skipTrustGate: true }, (_config, deps) =>
         runTrustCommand({ args, db: deps.db, cwd }),
       )
@@ -326,6 +368,18 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       const budgetAction = parseBudgetActionOption(
         args.options['budget-action'] as string | undefined,
       )
+      const remote = args.options.temp === true ? null : await discoverServe()
+      if (remote) {
+        if (budgetAction) {
+          throw new Error(
+            'serve 运行中：--budget-action 由服务端配置决定，客户端模式无法覆盖。' +
+              '请调整服务端配置，或加 --temp 使用本地临时模式。',
+          )
+        }
+        const config = await loadConfig(cwd)
+        await runAcpCommand({ config, cwd, remote })
+        return
+      }
       await withAgentDeps(
         cwd,
         {
@@ -333,7 +387,7 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
           ...(args.options.temp === true ? { allowTemp: true } : {}),
           ...(budgetAction ? { budgetAction } : {}),
         },
-        (config, deps) => runAcpCommand({ config, deps }),
+        (config, deps) => runAcpCommand({ config, deps, cwd }),
       )
       return
     }

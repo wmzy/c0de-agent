@@ -25,7 +25,9 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 ### `c0de chat`（打印模式）
 
-`src/cli/commands/chat.ts` → `src/cli/modes/print.ts`：单次问答、不启动服务。PGLite 单写者——serve 运行期间默认拒绝（提示用 `--temp` 走临时会话）。
+`src/cli/commands/chat.ts` → `src/cli/modes/print.ts`：单次问答、不启动服务。
+
+**serve 运行时的客户端模式**：`dispatch` 在打开持久库之前先 `discoverServe()`（`src/cli/client/serve-client.ts`：读 `serve-info.json` → PID 存活 → `/api/health` 探测）。命中则 `c0de chat` / `c0de acp` / `c0de sessions` / `c0de trust` 改走运行中实例的 REST/SSE（`cli/client/remote-print.ts`、`remote-sessions.ts`），不再受 PGLite 单写者互斥影响；`--temp` 仍强制本地内存模式。凭据是 serve 启动时写入 `<数据目录>/cli-token` 的本机 CLI token（`src/server/cli-token.ts`），只允许 `/api/{sessions,chat,permissions,tools,agents}` 与项目解析/信任端点，不接受 query token/终端 WS/handoff。`c0de chat` 的远程会话照常以 `source=cli` + `agentType=print` 落库（30 天临时清理），`-y`/`--allow` 映射为对服务端权限请求的批准策略。未命中（serve 未运行）时保持旧行为：本地库、单写者锁冲突提示 `--temp`。注意 `pnpm dev`（vite 进程内挂载 `/api`）不写 `serve-info.json`，客户端模式面向 `c0de serve`；dev 环境配合 CLI 请使用安装版 serve 或其数据目录。
 
 ### `c0de acp`
 
@@ -54,7 +56,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 | 目录 | 职责 | 关键文件 |
 | --- | --- | --- |
-| `cli/` | CLI 入口与命令 | `index.ts` + `parser.ts`（命令解析）、`commands/`（serve/chat/config/trust/sessions/auth 等）、`modes/`（print/acp） |
+| `cli/` | CLI 入口与命令 | `index.ts` + `parser.ts`（命令解析）、`commands/`（serve/chat/config/trust/sessions/auth 等）、`modes/`（print/acp）、`client/`（serve 运行时的 REST/SSE 客户端模式） |
 | `core/` | 配置与 agent 运行时 | `config.ts`（作用域合并、fail-closed 启用语义）、`loop.ts` + `loop/`（主循环）、`prompt-registry.ts`、`context-files.ts`（仓库上下文文件发现/注入）、`magic-keywords.ts`（ultrathink/orchestrate/workflowz）、`slash.ts`、`workflow.ts` + `workflows/`（含内置 `review` 工作流）、`skills.ts`、`tool-exec.ts`、`agent.ts` + `agents/` |
 | `llm/` | LLM provider 抽象 | `provider.ts`（流式接口）、`registry.ts`、`routing.ts`（回退）、`retry.ts`、`protocols/openai-compat.ts`（协议实现）、`schema/`（内部消息/events/options 层）、`model-catalog.ts` + `model-catalog.generated.ts`（生成式价目/上下文窗口目录，未配价目时的成本兜底） |
 | `mcp/` | MCP 客户端 | `client.ts`、`transport.ts`（stdio + streamable HTTP/SSE）、`tool-adapter.ts`（`mcp__<server>__<tool>` 适配进工具注册表） |

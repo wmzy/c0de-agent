@@ -53,6 +53,9 @@ type ServerContext = {
   authToken?: string
   /** 认证管理器（token 轮换 + 设备配对审批，P2-16）。authEnabled=false 或测试上下文为 undefined。 */
   authManager?: AuthManager
+  /** 本机 CLI 凭据（认证开启时随 serve 进程生成，写入 <数据目录>/cli-token）。
+   *  仅接受 Authorization 头且限 CLI 端点路径；不参与 query token/WS/handoff。 */
+  cliToken?: string
   /** 主 HTTP 服务实际绑定端口（startServer 绑定后回填；热更新 spawn 新实例复用）。 */
   port?: number
   /** 主 HTTP 服务绑定地址（startServer 回填；热更新 spawn 新实例须复用同一地址）。 */

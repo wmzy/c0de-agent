@@ -16,6 +16,12 @@ export type AuthOptions = {
    *  WebSocket 的 query token 同口径）。仅当 Authorization 头缺失/无效时才
    *  检查 query token——头优先，不会因路径匹配而放行任意 query token。 */
   queryTokenPath?: (path: string) => boolean
+  /** 本机 CLI 凭据（`<dataDir>/cli-token`，serve 启动时生成）。只接受
+   *  Authorization 头、且仅限 localTokenPath 命中的路径——不参与 query token、
+   *  终端 WebSocket 与 handoff（权限面窄于设备 token）。 */
+  localToken?: string
+  /** localToken 可访问的路径判定；缺省时 localToken 等价于全 API 凭据。 */
+  localTokenPath?: (path: string) => boolean
 }
 
 /**
@@ -59,9 +65,13 @@ export function createAuthMiddleware(
       return
     }
     const headerAuth = c.req.header('Authorization') ?? ''
-    let ok = opts.verify
-      ? opts.verify(headerAuth.replace(/^Bearer\s+/i, ''))
-      : headerAuth === expected
+    const presented = headerAuth.replace(/^Bearer\s+/i, '')
+    const localOk =
+      !!opts.localToken &&
+      opts.localToken.length > 0 &&
+      presented === opts.localToken &&
+      (opts.localTokenPath?.(c.req.path) ?? true)
+    let ok = localOk || (opts.verify ? opts.verify(presented) : headerAuth === expected)
     // P1 媒体预览：浏览器媒体元素无 Authorization 头——对判定命中的路径尝试
     // query token 认证。头已有效则不再检查（头优先）；路径不匹配时 query token
     // 不参与判定，仅在白名单路径上接受 query 认证。

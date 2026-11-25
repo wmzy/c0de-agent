@@ -180,3 +180,56 @@ describe('createAuthMiddleware', () => {
     })
   })
 })
+
+describe('createAuthMiddleware — 本机 CLI 凭据（localToken）', () => {
+  const LOCAL = 'cli-local-token'
+  const DEVICE = 'device-token'
+  function appWithLocal() {
+    const app = new Hono()
+    app.use(
+      '/api/*',
+      createAuthMiddleware(undefined, {
+        verify: (t) => t === DEVICE,
+        localToken: LOCAL,
+        localTokenPath: (p) => p.startsWith('/api/sessions') || p.startsWith('/api/chat'),
+      }),
+    )
+    app.get('/api/sessions', (c) => c.json({ ok: true }))
+    app.get('/api/chat', (c) => c.json({ ok: true }))
+    app.get('/api/terminal', (c) => c.json({ ok: true }))
+    return app
+  }
+
+  it('CLI 凭据在允许前缀上放行（设备 verify 之外的第二凭据）', async () => {
+    const res = await appWithLocal().request('/api/sessions', {
+      headers: { Authorization: `Bearer ${LOCAL}` },
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('CLI 凭据在允许前缀之外 → 401（最小权限）', async () => {
+    const res = await appWithLocal().request('/api/terminal', {
+      headers: { Authorization: `Bearer ${LOCAL}` },
+    })
+    expect(res.status).toBe(401)
+  })
+
+  it('CLI 凭据不接受 query token（凭据只走 Authorization 头）', async () => {
+    const res = await appWithLocal().request(`/api/sessions?token=${LOCAL}`)
+    expect(res.status).toBe(401)
+  })
+
+  it('设备 token 仍全路径可用', async () => {
+    const res = await appWithLocal().request('/api/terminal', {
+      headers: { Authorization: `Bearer ${DEVICE}` },
+    })
+    expect(res.status).toBe(200)
+  })
+
+  it('错误 token → 401', async () => {
+    const res = await appWithLocal().request('/api/sessions', {
+      headers: { Authorization: 'Bearer nope' },
+    })
+    expect(res.status).toBe(401)
+  })
+})

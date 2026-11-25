@@ -55,6 +55,47 @@ describe('session route', () => {
     expect(session.projectId).toBe(TEST_PROJECT)
   })
 
+  it('POST / 接受 CLI 客户端标记（source=cli + agentType=print），默认列表不回显、?all=1 可见', async () => {
+    const { app } = await setup()
+    const createRes = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'cli-print',
+        projectId: TEST_PROJECT,
+        source: 'cli',
+        agentType: 'print',
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const created = (await createRes.json()) as Session
+    expect(created.source).toBe('cli')
+    expect(created.agentType).toBe('print')
+
+    const web = (await (await app.request('/')).json()) as Session[]
+    expect(web.some((s) => s.id === created.id)).toBe(false)
+    const all = (await (await app.request('/?all=1')).json()) as Session[]
+    expect(all.some((s) => s.id === created.id)).toBe(true)
+  })
+
+  it('POST / 拒绝任意 agentType/source（只接受白名单值）', async () => {
+    const { app } = await setup()
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: 'x',
+        projectId: TEST_PROJECT,
+        source: 'evil',
+        agentType: 'workflow',
+      }),
+    })
+    expect(res.status).toBe(201)
+    const created = (await res.json()) as Session
+    expect(created.source).toBeNull()
+    expect(created.agentType).toBeNull()
+  })
+
   it('POST / without projectId → 400 PROJECT_REQUIRED', async () => {
     const { app } = await setup()
     const res = await app.request('/', {

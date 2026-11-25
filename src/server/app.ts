@@ -45,6 +45,24 @@ function hasWebAssets(webRoot: string): boolean {
   return existsSync(path.join(webRoot, 'index.html'))
 }
 
+/** CLI 凭据可访问的 API 前缀（最小权限）：会话、聊天控制、权限确认、工具确认、
+ *  代理控制；项目域只放行「按目录解析」与「信任」（不开放删除/重定位/改名）。
+ *  其余端点（终端、配置写、文件、项目删除等）仍只认设备 token。 */
+const CLI_TOKEN_PATH_PREFIXES = [
+  '/api/sessions',
+  '/api/chat',
+  '/api/permissions',
+  '/api/tools',
+  '/api/agents',
+]
+const CLI_TOKEN_PROJECT_PATH = /^\/api\/projects\/[^/]+\/trust$/
+
+function cliTokenAllowedPath(path: string): boolean {
+  if (path === '/api/projects/from-directory') return true
+  if (CLI_TOKEN_PROJECT_PATH.test(path)) return true
+  return CLI_TOKEN_PATH_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+}
+
 /** 创建完整的 Hono 应用，挂载所有路由 + 中间件。
  *  webRoot 仅测试注入（临时目录模拟有/无前端构建的两种形态）。 */
 function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
@@ -70,6 +88,13 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
       // 无法携带 Authorization 头，接受 ?token= query 认证（仅 GET raw 路径）。
       queryTokenPath: (p) => p.startsWith('/api/files/') && p.endsWith('/raw'),
       ...(ctx.authManager ? { verify: (t) => ctx.authManager?.verify(t) ?? false } : {}),
+      // 本机 CLI 凭据：仅限上述前缀（头认证，不接受 query token）。
+      ...(ctx.cliToken
+        ? {
+            localToken: ctx.cliToken,
+            localTokenPath: cliTokenAllowedPath,
+          }
+        : {}),
     }),
   )
 

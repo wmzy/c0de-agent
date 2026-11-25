@@ -62,6 +62,7 @@ pnpm add -g c0de-agent
   - 显式关闭：`security.authEnabled: false`（本机单用户且端口仅本机可达时）。
   - **设备管理**：`c0de auth list` 列出已授权设备；`c0de auth revoke <id>` 撤销设备（运行中的服务立即生效）；`c0de auth reset` 清除全部设备与 token。运行中的服务会热加载 `devices.json` 的变更。
   - **丢失唯一设备的恢复**：若唯一设备的浏览器数据被清空（设备 token 丢失），配对流程因无已授权设备可批准而无法完成。恢复步骤：`c0de auth reset` → 重启 `c0de serve` → 打开启动日志打印的带 `?token=` 的 URL 重新注册首台设备。新设备的配对界面检测到服务端**零已授权设备**时会直接展示上述恢复指引（并停止无意义的审批轮询），不再干等一个不可能到来的批准。
+- **本机 CLI 凭据（`cli-token`）**：认证开启时 `c0de serve` 在数据目录写 `cli-token`（`chmod 600`，每次启动轮换，热更新时只清理本实例写入的值），供同机 CLI 子命令以 Bearer 头访问**受限端点**：`/api/sessions`、`/api/chat`、`/api/permissions`、`/api/tools`、`/api/agents`，以及项目域的 `from-directory` 与 `:id/trust`。它**不接受** query token、不参与终端 WebSocket 与热更新 handoff 握手，也不能访问配置写/文件/终端/项目删除等端点（更窄于浏览器设备 token）。能读该文件的进程与当前用户等价（能直接读写数据库/杀进程），凭据边界即「同机同用户」。
 - **CORS/Origin 校验**：仅放行本机回环 origin 与 `security.allowedOrigins` 中显式配置的 origin；WebSocket 升级在服务端独立校验 Origin（浏览器 WS 不受 CORS 约束）。**认证关闭（`authEnabled: false`）时另有跨域写防线**：携带非本地/未配置 Origin 的 POST/PUT/PATCH/DELETE 请求会被 403 拒绝（CORS 回显只拦「读」，恶意网页仍可对本地服务盲发副作用请求；带合法 token 时由 token 防线覆盖）。无 Origin 的请求（curl/CLI/脚本）不受影响。
 - **监听地址**：默认绑定 `127.0.0.1`（仅本机可达，安全默认）。容器/远程访问需显式 `c0de serve --host 0.0.0.0`（或局域网 IP）——启动时会打印**醒目警告**，此时安全性由 token + allowedOrigins 保证；需要时可用 `security.allowedOrigins` 收紧或自行反向代理限制。
 - **热更新交接**：新实例经环境变量继承 token，请求旧实例 `/handoff` 时须携带匹配的 Bearer token，防止任意本地进程借 handoff 杀掉服务。
@@ -81,7 +82,8 @@ c0de serve --restore snapshot.json
 # 打印模式（单次问答，不启动服务）
 c0de chat "解释这段代码"
 
-# serve 运行时打印模式默认拒绝（对话无法持久化），显式接受临时模式：
+# serve 运行中：自动作为客户端通过其 REST/SSE 执行（会话照常落库）；
+# 只有显式 --temp 才退回本地内存模式（不落库、不经过 serve）：
 c0de chat --temp "解释这段代码"
 
 # 打印模式默认拒绝写工具；--allow 定向放行指定写工具（或用 -y 全量放行）
@@ -104,10 +106,14 @@ c0de trust /path/to/cloned-repo --yes
 > （`[cli]`/`[web]` 标注），并可删除/恢复/彻底删除任意会话（`c0de sessions purge <id> --yes`
 > 永久删除、`--all --yes` 清空回收站；`deleted` 子命令列出回收站并启动 60 天保留期倒计时，
 > 与 Web 打开回收站同口径；`--project <路径>` 可把「看到」标记与列表限定到单个项目）。
-> 注意：数据库为单写者，`c0de sessions` / `c0de chat`（非 `--temp`）在 serve 运行期间会报错拒绝
-> （CLI 管理需先停止 serve）——报错会直接给出**运行中 serve 的 Web 地址**，打开浏览器即可继续。
+> **serve 运行时的 CLI 客户端模式**：`c0de chat` / `c0de acp` / `c0de sessions` / `c0de trust`
+> 检测到运行中的 serve（`serve-info.json` + 健康探测）后自动改用其 REST/SSE，会话照常落库，
+> 无需先停止 serve（PGLite 单写者限制只作用于本地直连库的命令）。`c0de chat` 的一次性会话
+> 仍带 `source=cli` + `agentType=print`（30 天临时清理），`-y` / `--allow` 在客户端模式下映射
+> 为对服务端权限请求的自动批准/定向批准，`--temp` 仍表示「本地内存模式」。CLI 凭据是
+> serve 启动时写入数据目录的 `cli-token`（`chmod 600`，进程级轮换；见「安全」）。
 > 已删除（在回收站中）的会话不可被 `--continue` 续接——报错会给出恢复途径
-> （Web 回收站恢复，或停止 serve 后 `c0de sessions restore <id>`）。
+> （Web 回收站恢复，或 `c0de sessions restore <id>`）。
 > 恢复的会话若原项目目录已不存在（孤儿会话），可用 `c0de sessions restore <id> --project <路径>`
 > 显式归属到项目。两者存于同一数据库。`c0de chat --continue` 续接过的 CLI 会话不会被自动清理；
 > 未续接的一次性问答会话 30 天后自动移入回收站。

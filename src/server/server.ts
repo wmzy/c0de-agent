@@ -62,6 +62,7 @@ import type { HandoffError } from '../update/ipc.js'
 import { createAgentManager } from './agent-manager.js'
 import { createApp, hasWebAssets, resolveWebRoot } from './app.js'
 import { createAuthManager, readDevicesFile, readTokenFile } from './auth-manager.js'
+import { newCliToken, removeCliToken, writeCliToken } from './cli-token.js'
 import { isAllowedOrigin } from './middleware/cors.js'
 import { createPermissionStore } from './permission/store.js'
 import { PTYManager } from './terminal/pty-manager.js'
@@ -311,6 +312,10 @@ async function buildServerContext(
       ? { firstDeviceTtlMs: resolvedConfig.security.firstDeviceTtlMs }
       : {}),
   })
+  // 本机 CLI 凭据：仅认证开启时发放（关闭时 CLI 无需凭据）。随进程生命周期生成，
+  // 落盘 0o600；热更新由新实例覆盖，旧实例 dispose 只删自己的值。
+  const cliToken = resolvedToken ? newCliToken() : undefined
+  if (cliToken) writeCliToken(dataDir, cliToken)
 
   const ptyManager = new PTYManager()
   // P1：热更新恢复——按快照元信息原位重建终端 shell（同 id，前端布局无感重连）。
@@ -368,6 +373,7 @@ async function buildServerContext(
     workflowBusyByScope: new Map(),
     authToken: resolvedToken,
     authManager: resolvedConfig.security.authEnabled === false ? undefined : authManager,
+    ...(cliToken ? { cliToken } : {}),
     // Agent 注册表：内置 4 个默认 agent；项目/用户自定义 agent 可在启动后补充加载。
     agentRegistry: (() => {
       const reg = createAgentRegistry()
@@ -407,6 +413,7 @@ async function buildServerContext(
       ctx.updateScheduler.stop()
       ctx.ptyManager.dispose()
       ctx.authManager?.dispose()
+      if (cliToken) removeCliToken(dataDir, cliToken)
       for (const session of ctx.mcpSessions ?? []) disconnectMCPServer(session)
     },
   }
@@ -475,11 +482,12 @@ const SERVE_INFO_FILE = 'serve-info.json'
 
 /** serve 运行信息落盘（port + pid）：CLI 在锁冲突（serve 占用持久库）时读取，
  *  引导用户直接打开 Web 界面继续对话，而不是给出无从下手的报错。不落 token。 */
-function writeServeInfo(dataDir: string, port: number): void {
+function writeServeInfo(dataDir: string, port: number, host: string): void {
   try {
     writeJsonFileSafe(join(dataDir, SERVE_INFO_FILE), {
       pid: process.pid,
       port,
+      host,
       startedAt: Date.now(),
     })
   } catch {
@@ -499,11 +507,17 @@ function removeServeInfo(dataDir: string): void {
   }
 }
 
-/** 读取运行中 serve 的端口（CLI 锁冲突引导用）。文件缺失/损坏 → null。 */
-function readServeInfo(dataDir: string): { pid: number; port: number } | null {
-  const parsed = readJsonFileSafe<{ pid?: unknown; port?: unknown }>(join(dataDir, SERVE_INFO_FILE))
+/** 读取运行中 serve 的端口/监听地址（CLI 客户端模式与锁冲突引导用）。文件缺失/损坏 → null。 */
+function readServeInfo(dataDir: string): { pid: number; port: number; host?: string } | null {
+  const parsed = readJsonFileSafe<{ pid?: unknown; port?: unknown; host?: unknown }>(
+    join(dataDir, SERVE_INFO_FILE),
+  )
   if (typeof parsed?.pid === 'number' && typeof parsed.port === 'number') {
-    return { pid: parsed.pid, port: parsed.port }
+    return {
+      pid: parsed.pid,
+      port: parsed.port,
+      ...(typeof parsed.host === 'string' && parsed.host.length > 0 ? { host: parsed.host } : {}),
+    }
   }
   return null
 }
@@ -790,7 +804,7 @@ async function startServer(opts: StartServerOptions = {}): Promise<RunningServer
     const server = serve({ fetch: app.fetch, port, hostname: host }) as unknown as NodeServer
     ctx.port = port
     ctx.host = host
-    writeServeInfo(resolveDbDir(), port)
+    writeServeInfo(resolveDbDir(), port, host)
 
     // WebSocket：终端双向流。Hono v2 无原生 WS，用 ws 包直接挂载到 HTTP server。
     const wss = new WebSocketServer({ noServer: true })

@@ -26,6 +26,7 @@ import { getLLMSegments } from '../../session/segments.js'
 import {
   createSession,
   getSession,
+  listAllSessions,
   listSessions,
   listSessionsByProject,
   sanitizePermissionMetadata,
@@ -219,12 +220,17 @@ function createSessionRoute(ctx: ServerContext): Hono {
       const target = await getProjectOr404(ctx.db, c, explicitProjectId, '目标项目不存在')
       if (!target.ok) return target.response
     }
+    // CLI 客户端模式：允许携带来源/临时标记，与本地 print 会话语义一致
+    // （source='cli' 用于展示，agentType='print' 参与 30 天临时清理）。
+    // 白名单化：不接受任意 agentType/source（'workflow' 等由服务端自建）。
+    const source = body.source === 'cli' ? 'cli' : undefined
+    const agentType = body.agentType === 'print' ? 'print' : undefined
     const session = await createSession(
       ctx.db,
       title,
       projectId,
-      undefined,
-      undefined,
+      agentType,
+      source,
       undefined,
       undefined,
       undefined,
@@ -236,6 +242,13 @@ function createSessionRoute(ctx: ServerContext): Hono {
   // 列出会话
   app.get('/', async (c) => {
     const projectId = c.req.query('projectId')
+    // CLI 客户端模式需要与本地 `c0de sessions list` 同集合（含 CLI 来源的
+    // print/workflow 会话）；Web 树口径仍是默认（webVisibleSessionCondition）。
+    const all = c.req.query('all') === '1' || c.req.query('all') === 'true'
+    if (all) {
+      const sessions = await listAllSessions(ctx.db)
+      return c.json(projectId ? sessions.filter((s) => s.projectId === projectId) : sessions)
+    }
     const sessions = projectId
       ? await listSessionsByProject(ctx.db, projectId)
       : await listSessions(ctx.db)

@@ -69,6 +69,7 @@ describe('runChatCommand', () => {
       config,
       deps,
       waterLevel: WATER_LEVEL,
+      cwd: process.cwd(),
       stdout: (s: string) => lines.push(s),
       stderr: () => {},
     })
@@ -84,6 +85,7 @@ describe('runChatCommand', () => {
       config,
       deps,
       waterLevel: WATER_LEVEL,
+      cwd: process.cwd(),
       stdout: (s: string) => lines.push(s),
       stderr: (s: string) => errs.push(s),
     })
@@ -101,6 +103,7 @@ describe('runChatCommand', () => {
         config,
         deps,
         waterLevel: WATER_LEVEL,
+        cwd: process.cwd(),
         stdout: () => {},
         stderr: () => {},
       }),
@@ -117,6 +120,7 @@ describe('runChatCommand', () => {
         config,
         deps,
         waterLevel: WATER_LEVEL,
+        cwd: process.cwd(),
         stdout: (s: string) => lines.push(s),
         stderr: (s: string) => errs.push(s),
       })
@@ -135,6 +139,7 @@ describe('runChatCommand', () => {
         config,
         deps,
         waterLevel: WATER_LEVEL,
+        cwd: process.cwd(),
         stdout: (s: string) => lines.push(s),
       })
       expect(lines.join('')).toContain('demo-model')
@@ -149,6 +154,7 @@ describe('runChatCommand', () => {
         config,
         deps,
         waterLevel: WATER_LEVEL,
+        cwd: process.cwd(),
         stdout: (s: string) => lines.push(s),
         stderr: (s: string) => errs.push(s),
       })
@@ -164,6 +170,7 @@ describe('runChatCommand', () => {
         config,
         deps,
         waterLevel: WATER_LEVEL,
+        cwd: process.cwd(),
         stdout: (s: string) => lines.push(s),
       })
       expect(lines.join('')).toContain('answer')
@@ -191,6 +198,7 @@ describe('runChatCommand', () => {
           config,
           deps,
           waterLevel: WATER_LEVEL,
+          cwd: process.cwd(),
           stdout: (s: string) => lines.push(s),
           stderr: () => {},
         })
