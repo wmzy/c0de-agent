@@ -5,7 +5,10 @@ import type { StreamChunk } from '../shared/types/llm.js'
 import { callToolRequired } from './llm-call.js'
 
 const { chatStreamMock } = vi.hoisted(() => ({ chatStreamMock: vi.fn() }))
-vi.mock('../llm/provider.js', () => ({ chatStream: chatStreamMock }))
+vi.mock('../llm/provider.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../llm/provider.js')>()),
+  chatStream: chatStreamMock,
+}))
 
 afterEach(() => {
   chatStreamMock.mockReset()

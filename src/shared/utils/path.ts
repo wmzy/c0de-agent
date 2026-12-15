@@ -1,5 +1,5 @@
-import { existsSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, relative, resolve, sep } from 'node:path'
+import { lstatSync, readlinkSync, realpathSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 
 /**
  * 各处目录遍历统一跳过的目录名：依赖与构建产物噪音（单一来源，消费方：
@@ -41,19 +41,48 @@ function safeResolve(root: string, requestPath: string): string | null {
 
   try {
     const rootReal = realpathSync(root)
-    let probe = resolved
-    while (!existsSync(probe)) {
-      const parent = dirname(probe)
-      if (parent === probe) break
-      probe = parent
-    }
-    const probeReal = realpathSync(probe)
+    const probeReal = realpathOfNearestExisting(resolved)
     if (probeReal !== rootReal && !probeReal.startsWith(rootReal + sep)) return null
   } catch {
     // realpath 失败（root 不存在等）：保持原有 relative 判定结果
   }
 
   return resolved
+}
+
+/**
+ * 真实路径：目标（或其最近已存在祖先）经 realpath，再把尚不存在的尾段接回——
+ * 写目标常是尚不存在的文件，但其中间目录可以是 symlink。工具路径的防逃逸判定
+ * （safeResolve）与参数级路径规则（permission-rules）共用。悬空 symlink
+ * （`x -> .env` 而 .env 尚不存在）按链接文本解析目标：写入经它会创建目标文件，
+ * 安全判定必须按目标路径进行。链接循环有深度上限，超限回退词法路径。
+ */
+function realpathOfNearestExisting(absPath: string, depth = 0): string {
+  const tail: string[] = []
+  let probe = absPath
+  for (;;) {
+    try {
+      lstatSync(probe)
+      break
+    } catch {
+      const parent = dirname(probe)
+      if (parent === probe) return absPath
+      tail.unshift(basename(probe))
+      probe = parent
+    }
+  }
+  try {
+    const real = realpathSync(probe)
+    return tail.length > 0 ? join(real, ...tail) : real
+  } catch {
+    if (depth >= 8) return absPath
+    try {
+      const target = resolve(dirname(probe), readlinkSync(probe))
+      return realpathOfNearestExisting(tail.length > 0 ? join(target, ...tail) : target, depth + 1)
+    } catch {
+      return absPath
+    }
+  }
 }
 
 /** 绝对路径按 cwd 展示为相对路径（越界或恰为 cwd 本身时回退绝对路径——
@@ -63,4 +92,4 @@ function displayPath(absolutePath: string, cwd: string): string {
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) ? rel : absolutePath
 }
 
-export { displayPath, IGNORED_DIR_NAMES, safeResolve }
+export { displayPath, IGNORED_DIR_NAMES, realpathOfNearestExisting, safeResolve }

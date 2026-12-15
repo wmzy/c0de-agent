@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, ChatRequest } from '../shared/types/llm.js'
 import { bodyFrom } from './protocols/openai-compat.js'
 import { buildInternalRequest, chat, chatStream, toInternalMessage } from './provider.js'
@@ -160,6 +160,40 @@ describe('provider chat (non-streaming)', () => {
     const ctx = setup(sse)
     const text = await chat(ctx, request(), { provider: 'mock', model: 'm1' })
     expect(text).toBe('foobar')
+  })
+
+  it('reports stream usage to onUsage with the request route as owner', async () => {
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"foo"}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}',
+    ]
+      .map((l) => `${l}\n\n`)
+      .join('')
+    const ctx = setup(sse)
+    const onUsage = vi.fn()
+    const text = await chat(ctx, request(), { provider: 'mock', model: 'm1' }, { onUsage })
+    expect(text).toBe('foo')
+    expect(onUsage).toHaveBeenCalledTimes(1)
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'mock',
+      model: 'm1',
+      inputTokens: 3,
+      outputTokens: 2,
+    })
+  })
+
+  it('does not report usage when the stream carries no usage chunk', async () => {
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"foo"}}]}',
+      'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+    ]
+      .map((l) => `${l}\n\n`)
+      .join('')
+    const ctx = setup(sse)
+    const onUsage = vi.fn()
+    await chat(ctx, request(), { provider: 'mock', model: 'm1' }, { onUsage })
+    expect(onUsage).not.toHaveBeenCalled()
   })
 })
 

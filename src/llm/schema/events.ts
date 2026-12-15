@@ -1,14 +1,11 @@
 import type {
   ContentBlockID,
   FinishReason,
-  ProtocolID,
   ProviderMetadata,
   ResponseID,
-  RouteID,
   ToolCallID,
 } from './ids.js'
 import type { ToolResultValue } from './messages.js'
-import type { Model } from './options.js'
 
 type Usage = {
   inputTokens?: number
@@ -99,13 +96,6 @@ type ToolResultEvent = {
   result: ToolResultValue
   providerMetadata?: ProviderMetadata
 }
-type ToolErrorEvent = {
-  type: 'tool-error'
-  id: ToolCallID
-  name: string
-  message: string
-  providerMetadata?: ProviderMetadata
-}
 type StepFinish = {
   type: 'step-finish'
   index: number
@@ -141,54 +131,12 @@ type StreamEvent =
   | ToolInputEnd
   | ToolCallEvent
   | ToolResultEvent
-  | ToolErrorEvent
   | StepFinish
   | FinishEvent
   | ProviderErrorEvent
 
-type PreparedRequest = {
-  id: string
-  route: RouteID
-  protocol: ProtocolID
-  model: Model
-  body: unknown
-}
-
-type LLMResponse = {
-  events: StreamEvent[]
-  usage?: Usage
-}
-
-/** Fold a list of events into an LLMResponse (used by non-streaming chat). */
-const foldResponse = (events: StreamEvent[]): LLMResponse => {
-  let usage: Usage | undefined
-  for (const event of events) {
-    if ((event.type === 'finish' || event.type === 'step-finish') && event.usage !== undefined) {
-      usage = event.usage
-    }
-  }
-  return { events, usage }
-}
-
-const responseText = (res: LLMResponse): string =>
-  res.events
-    .filter((e): e is TextDelta => e.type === 'text-delta')
-    .map((e) => e.text)
-    .join('')
-
-const responseReasoning = (res: LLMResponse): string =>
-  res.events
-    .filter((e): e is ReasoningDelta => e.type === 'reasoning-delta')
-    .map((e) => e.text)
-    .join('')
-
-const responseToolCalls = (res: LLMResponse): ToolCallEvent[] =>
-  res.events.filter((e): e is ToolCallEvent => e.type === 'tool-call')
-
 export type {
   FinishEvent,
-  LLMResponse,
-  PreparedRequest,
   ProviderErrorEvent,
   ReasoningDelta,
   ReasoningEnd,
@@ -200,7 +148,6 @@ export type {
   TextEnd,
   TextStart,
   ToolCallEvent,
-  ToolErrorEvent,
   ToolInputDelta,
   ToolInputEnd,
   ToolInputStart,
@@ -208,11 +155,4 @@ export type {
   Usage,
   UsageInput,
 }
-export {
-  foldResponse,
-  responseReasoning,
-  responseText,
-  responseToolCalls,
-  usageFrom,
-  visibleOutputTokens,
-}
+export { usageFrom, visibleOutputTokens }

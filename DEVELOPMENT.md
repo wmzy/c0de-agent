@@ -27,7 +27,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 `src/cli/commands/chat.ts` → `src/cli/modes/print.ts`：单次问答、不启动服务。
 
-**serve 运行时的客户端模式**：`dispatch` 在打开持久库之前先 `discoverServe()`（`src/cli/client/serve-client.ts`：读 `serve-info.json` → PID 存活 → `/api/health` 探测）。命中则 `c0de chat` / `c0de acp` / `c0de sessions` / `c0de trust` 改走运行中实例的 REST/SSE（`cli/client/remote-print.ts`、`remote-sessions.ts`），不再受 PGLite 单写者互斥影响；`--temp` 仍强制本地内存模式。凭据是 serve 启动时写入 `<数据目录>/cli-token` 的本机 CLI token（`src/server/cli-token.ts`），只允许 `/api/{sessions,chat,permissions,tools,agents}` 与项目解析/信任端点，不接受 query token/终端 WS/handoff。`c0de chat` 的远程会话照常以 `source=cli` + `agentType=print` 落库（30 天临时清理），`-y`/`--allow` 映射为对服务端权限请求的批准策略。未命中（serve 未运行）时保持旧行为：本地库、单写者锁冲突提示 `--temp`。注意 `pnpm dev`（vite 进程内挂载 `/api`）不写 `serve-info.json`，客户端模式面向 `c0de serve`；dev 环境配合 CLI 请使用安装版 serve 或其数据目录。
+**serve 运行时的客户端模式**：`dispatch` 在打开持久库之前先 `discoverServe()`（`src/cli/client/serve-client.ts`：读 `serve-info.json` → PID 存活 → `/api/health` 探测）。命中则 `c0de chat` / `c0de acp` / `c0de sessions` / `c0de trust` 改走运行中实例的 REST/SSE（`cli/client/remote-print.ts`、`remote-sessions.ts`），不再受 PGLite 单写者互斥影响；`--temp` 仍强制本地内存模式。凭据是 serve 启动时写入 `<数据目录>/cli-token` 的本机 CLI token（`src/server/cli-token.ts`），只允许 `/api/{sessions,chat,tools}` 与项目解析/信任端点，不接受 query token/终端 WS/handoff。`c0de chat` 的远程会话照常以 `source=cli` + `agentType=print` 落库（30 天临时清理），`worktreePath` 记录发起目录（工具在该目录执行；该目录已注册为项目时才绑定项目，与本地模式一致），`-y`/`--allow` 映射为对服务端权限请求的批准策略。未命中（serve 未运行）时保持旧行为：本地库、单写者锁冲突提示 `--temp`。注意 `pnpm dev`（vite 进程内挂载 `/api`）不写 `serve-info.json`，客户端模式面向 `c0de serve`；dev 环境配合 CLI 请使用安装版 serve 或其数据目录。
 
 ### `c0de acp`
 

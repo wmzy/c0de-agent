@@ -56,7 +56,10 @@ type AgentsConfig = {
 /** 参数级权限规则：把「按工具名全放/全问」细化到输入（bash 命令前缀、
  *  文件路径 glob）。优先级：deny 规则 > allow 规则 > 会话「始终允许」>
  *  工具声明等级 > auto 模式。项目作用域的 allow 规则进入信任门禁与指纹
- *  （等价于预授权执行）；deny 规则只收紧，不算风险。 */
+ *  （等价于预授权执行）；deny 规则不算风险、不进门禁，但同样入指纹
+ *  （有效免确认面 = allow 减 deny）。allow 的命令前缀遇到 shell 元字符或
+ *  非空 `env` 入参不命中（退回确认）；路径规则按真实路径（realpath）判定，
+ *  符号链接既不能绕过 deny、也不能借 allow 写到 glob 之外。 */
 type PermissionRule = {
   /** 工具名；'*' = 全部工具。 */
   tool: string

@@ -44,6 +44,8 @@ export interface SharpshooterBackend {
   /** fire-and-forget 提取入口（chat/print 在用户 prompt 提交后调用）。 */
   startExtractor: (opts: {
     sessionId: string
+    /** 会话所属项目：提取调用记账的项目归属（预算的项目口径）；无归属会话为 null。 */
+    projectId: string | null
     cwd: string
     messages: readonly MemoryMessage[]
     current?: MemoryMessage
@@ -88,9 +90,12 @@ export function createSharpshooterBackend(
     memoriesRoot?: string
     /** 依赖注入：提取/整合的 LLM 调用（测试 fake，不真打 provider）。 */
     llmCall?: MemoryLlmCall
-    /** 侧调用记账监听器工厂：提取按会话归属（sessionId），后台整合无归属（null）。
-     *  宿主（server/CLI）注入；缺省不记账（测试/无持久库上下文）。 */
-    usageListenerFor?: (sessionId: string | null) => LlmUsageListener | undefined
+    /** 侧调用记账监听器工厂：提取按会话归属（sessionId + 会话所属项目），后台
+     *  整合无归属（null, null）。宿主（server/CLI）注入；缺省不记账（测试/无持久库上下文）。 */
+    usageListenerFor?: (
+      sessionId: string | null,
+      projectId: string | null,
+    ) => LlmUsageListener | undefined
   } = {},
 ): SharpshooterBackend {
   const memoriesRoot = opts.memoriesRoot ?? join(resolveGlobalConfigDir(), 'memories')
@@ -124,7 +129,7 @@ export function createSharpshooterBackend(
       force,
       ...(opts.llmCall ? { llmCall: opts.llmCall } : {}),
       ...(() => {
-        const onUsage = opts.usageListenerFor?.(null)
+        const onUsage = opts.usageListenerFor?.(null, null)
         return onUsage ? { onUsage } : {}
       })(),
       onApplied: () => markDirty(cwd),
@@ -193,7 +198,7 @@ export function createSharpshooterBackend(
       sharedContextCache.set(key, { text, dirty: false })
       return text
     },
-    startExtractor({ sessionId, cwd, messages, current }) {
+    startExtractor({ sessionId, projectId, cwd, messages, current }) {
       try {
         const envelope = buildExtractionEnvelope(messages, current)
         if (!envelope) return
@@ -212,7 +217,7 @@ export function createSharpshooterBackend(
               envelope,
               ...(opts.llmCall ? { llmCall: opts.llmCall } : {}),
               ...(() => {
-                const onUsage = opts.usageListenerFor?.(sessionId)
+                const onUsage = opts.usageListenerFor?.(sessionId, projectId)
                 return onUsage ? { onUsage } : {}
               })(),
               onDelta: () => markDirty(cwd),

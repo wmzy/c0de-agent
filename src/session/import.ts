@@ -4,6 +4,7 @@ import { compactionArchives, sessionEntries, sessions } from '../db/schema.js'
 import { generateId } from '../shared/index.js'
 import type { MessageRole } from '../shared/types/base.js'
 import type { MessageContent } from '../shared/types/message.js'
+import { isWellFormedPart } from './message.js'
 import { createSession } from './session.js'
 
 /** 导入消息的宽松形状（导出 JSON 反序列化后，字段可能缺失/类型漂移）。 */
@@ -57,51 +58,14 @@ function toDate(value: number | string | undefined): Date {
   return new Date(ms ?? Date.now())
 }
 
-/**
- * 按 MessageContent 判别字段的形状校验每个分片。
- * 此前只校验 `_tag` 是字符串：`{_tag:'text', text:123}` 等类型违规分片原样入库，
- * 后续续聊在 estimateTokens(123) 处 TypeError（历史会话每次对话都 500），
- * 且 token/protocol 层被迫对缺字段形状逐个打补丁。导入是未受信 JSON 的唯一
- * 入库入口——在此收敛：结构违规的分片整体丢弃（宁少勿坏）。
- */
-function isWellFormedPart(p: Record<string, unknown>): boolean {
-  switch (p._tag) {
-    case 'text':
-    case 'thinking':
-    case 'steering':
-      return typeof p.text === 'string'
-    case 'tool_call':
-      return (
-        typeof p.id === 'string' &&
-        typeof p.tool === 'string' &&
-        (p.input === undefined ||
-          (typeof p.input === 'object' && p.input !== null && !Array.isArray(p.input)))
-      )
-    case 'tool_result':
-      return (
-        typeof p.id === 'string' &&
-        typeof p.tool === 'string' &&
-        typeof p.output === 'object' &&
-        p.output !== null &&
-        !Array.isArray(p.output)
-      )
-    case 'image':
-      return typeof p.mediaType === 'string' && typeof p.data === 'string'
-    default:
-      // 未知分片类型：丢弃（宁少勿坏）
-      return false
-  }
-}
-
 function sanitizeContent(content: unknown): MessageContent[] {
   if (Array.isArray(content)) {
-    // 只保留结构完整的分片；其余丢弃（导入宁少勿坏）
+    // 只保留结构完整的分片（形状口径与 jsonb 读取共用 isWellFormedPart）；其余丢弃（导入宁少勿坏）
     return content.filter(
       (p): p is MessageContent =>
         p !== null &&
         typeof p === 'object' &&
         !Array.isArray(p) &&
-        typeof (p as { _tag?: unknown })._tag === 'string' &&
         isWellFormedPart(p as Record<string, unknown>),
     )
   }

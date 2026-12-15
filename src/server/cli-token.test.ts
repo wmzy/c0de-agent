@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   CLI_TOKEN_FILE,
+  cliTokenAllowedPath,
   newCliToken,
   readCliToken,
   removeCliToken,
@@ -13,6 +14,33 @@ import {
 function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'c0de-cli-token-'))
 }
+
+describe('cliTokenAllowedPath — CLI 凭据的最小权限面', () => {
+  it.each([
+    ['/api/sessions', true],
+    ['/api/sessions/s1/restore', true],
+    ['/api/chat', true],
+    ['/api/chat/abort', true],
+    ['/api/tools/confirm', true],
+    ['/api/projects/from-directory', true],
+    ['/api/projects/p1/trust', true],
+    // 前缀陷阱与越界路径
+    ['/api/sessions-x', false],
+    ['/api/chatbot', false],
+    ['/api/permissions', false],
+    ['/api/permissions/s1', false],
+    ['/api/agents/s1/abort', false],
+    ['/api/projects', false],
+    ['/api/projects/p1', false],
+    ['/api/projects/p1/relocate', false],
+    ['/api/config', false],
+    ['/api/terminal', false],
+    ['/api/files/a/raw', false],
+    ['/api/health', false],
+  ])('%s → %s', (path, allowed) => {
+    expect(cliTokenAllowedPath(path)).toBe(allowed)
+  })
+})
 
 describe('cli-token', () => {
   it('newCliToken 生成 64 位 hex', () => {

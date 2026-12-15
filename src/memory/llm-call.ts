@@ -2,7 +2,7 @@
 // required，逼模型以唯一工具调用产出结构化结果。参照 core/compact.ts 的
 // summarizer 形态（registry + fallbackChatOptions），但按工具调用而非纯文本收口。
 
-import { chatStream } from '../llm/provider.js'
+import { chatStream, usageOfChunk } from '../llm/provider.js'
 import { DEFAULT_MODEL_CAPABILITIES, type Registry, resolveRoute } from '../llm/registry.js'
 import { fallbackChatOptions } from '../llm/routing.js'
 import type { Config } from '../shared/types/config.js'
@@ -103,7 +103,7 @@ export async function callToolRequired(opts: {
   const names = new Map<string, string>()
   const toolCalls: MemoryToolCall[] = []
   let finishReason: FinishReason | undefined
-  let usage: { inputTokens: number; outputTokens: number; cacheRead?: number } | undefined
+  let usage: ReturnType<typeof usageOfChunk>
   for await (const chunk of stream) {
     switch (chunk._tag) {
       case 'tool_call_start':
@@ -125,11 +125,7 @@ export async function callToolRequired(opts: {
         finishReason = chunk.finishReason
         break
       case 'usage':
-        usage = {
-          inputTokens: chunk.inputTokens,
-          outputTokens: chunk.outputTokens,
-          ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
-        }
+        usage = usageOfChunk(chunk)
         break
       case 'error':
         throw new Error(chunk.error.message)

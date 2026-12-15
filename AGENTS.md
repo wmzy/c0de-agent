@@ -65,7 +65,7 @@ vite 8 不再把 `.env` 合并进 `process.env`（只进 `import.meta.env`）；
 
 ### 9. 项目信任指纹的覆盖面
 
-信任指纹（`computeProjectRiskFingerprint`，`src/project/trust.ts`）= 风险配置键 canonical 行 + MCP 服务器全参数（name+command+args+transport+url）+ LSP 服务器参数（name+command+args+fileTypes+disabled，`lsp` 工具按项目配置 spawn）+ `.c0de/plugins` 目录全部文件内容 hash + `.c0de/workflows` 目录文件内容 hash + `.c0de/rules` 流规则文件内容 hash（后三者防「同名改代码/改 args/改规则条件」绕过复检）+ 参数级 allow 规则（`permission.rules` 中 action=allow 的 tool/commandPrefix/pathGlob；deny 规则只收紧权限，不入指纹）。任何新增「仓库自带可执行内容」的机制都必须纳入指纹口径，否则信任边界出现静默缺口。
+信任指纹（`computeProjectRiskFingerprint`，`src/project/trust.ts`）= 风险配置键 canonical 行 + MCP 服务器全参数（name+command+args+transport+url）+ LSP 服务器完整定义（含 command/args/fileTypes/rootMarkers/initOptions/settings/disabled，规范化 JSON；`lsp` 工具按项目配置 spawn，initOptions/settings 原样发给被 spawn 的服务器）+ `.c0de/plugins` 目录全部文件内容 hash + `.c0de/workflows` 目录文件内容 hash + `.c0de/rules` 流规则文件内容 hash（后三者防「同名改代码/改 args/改规则条件」绕过复检）+ 参数级权限规则的全部条目（`permission.rules` 的 tool/commandPrefix/pathGlob；allow 与 deny 都入指纹——有效免确认面是 allow 减 deny，删除 deny 行即扩大自动放行面；deny 规则仍不进风险展示与门禁）。指纹内所有排序用码元序（`.sort()`），禁用 `localeCompare`（随进程 locale 漂移会造成无谓复检）。任何新增「仓库自带可执行内容」的机制都必须纳入指纹口径，否则信任边界出现静默缺口。
 
 ### 10. TS 源码一律 .js 后缀 ESM 导入
 

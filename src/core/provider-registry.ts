@@ -67,7 +67,11 @@ function registerProviderFromConfig(registry: Registry, p: ProviderConfig): void
     ...(path ? { path } : {}),
     // 传递用户配置的 per-model capabilities（contextWindow 等），
     // 否则 resolveRoute 回退到 DEFAULT_MODEL_CAPABILITIES，可能导致预算过小。
-    ...(p.models ? { models: overrideToCapabilities(p.models) } : {}),
+    // 带上路由归属：稀疏覆写缺 contextWindow 时按打包目录取真实窗口（与
+    // 目录兜底价目同源），只配了价格的声明模型不再卡在 128k 下限。
+    ...(p.models
+      ? { models: overrideToCapabilities(p.models, { providerId: name, baseURL: p.baseURL }) }
+      : {}),
   })
 }
 

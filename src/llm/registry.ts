@@ -1,5 +1,5 @@
 import type { ModelCapabilities, ModelOverride, ModelRole } from '../shared/types/llm.js'
-import { resolveModelCatalogEntry } from './model-catalog.js'
+import { type ProviderRef, resolveModelCatalogEntry } from './model-catalog.js'
 import { openAICompatRoute } from './protocols/openai-compat.js'
 import { llmError } from './schema/errors.js'
 import type { Model } from './schema/options.js'
@@ -80,16 +80,21 @@ const DEFAULT_MODEL_CAPABILITIES: ModelCapabilities = {
 /**
  * Merge sparse per-model overrides from config (ModelOverride) into full
  * ModelCapabilities by filling gaps with DEFAULT_MODEL_CAPABILITIES.
- * Strips `enabled` (a UI-only concern) — the registry tracks all models
- * regardless of selector visibility.
+ * contextWindow is the one gap that consults the bundled catalog first (via
+ * `route`, the provider the models are declared under): a model declared with
+ * only a price used to keep the 128k floor although the catalog knows its real
+ * window — while costUsdForCall already priced that very override from the
+ * catalog. Strips `enabled` (a UI-only concern) — the registry tracks all
+ * models regardless of selector visibility.
  */
 function overrideToCapabilities(
   overrides: Record<string, ModelOverride>,
+  route: ProviderRef = {},
 ): Record<string, ModelCapabilities> {
   const result: Record<string, ModelCapabilities> = {}
   for (const [name, o] of Object.entries(overrides)) {
     result[name] = {
-      contextWindow: o.contextWindow ?? DEFAULT_MODEL_CAPABILITIES.contextWindow,
+      contextWindow: o.contextWindow ?? catalogCapabilities(route, name).contextWindow,
       maxOutput: o.maxOutput ?? DEFAULT_MODEL_CAPABILITIES.maxOutput,
       supportsTools: o.supportsTools ?? DEFAULT_MODEL_CAPABILITIES.supportsTools,
       supportsVision: o.supportsVision ?? DEFAULT_MODEL_CAPABILITIES.supportsVision,
@@ -119,7 +124,8 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
   // 命中即用真实窗口；都查不到才回退保守下限。此前一律 128k 会让小窗口模型
   // 压缩触发过晚（改由 loop 的 overflow 恢复兜底），而目录里大多是已知值。
   const capabilities =
-    route.models[modelId] ?? catalogCapabilities(provider, route.baseURL, modelId)
+    route.models[modelId] ??
+    catalogCapabilities({ providerId: provider, baseURL: route.baseURL }, modelId)
   return {
     route,
     model: makeModel(modelId, provider, {
@@ -130,15 +136,12 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
   }
 }
 
-/** 目录兜底能力：仅 contextWindow 取目录值，其余字段沿用默认。 */
-function catalogCapabilities(
-  provider: string,
-  baseURL: string | undefined,
-  modelId: string,
-): ModelCapabilities {
+/** 目录兜底能力：仅 contextWindow 取目录值，其余字段沿用默认。route 是模型
+ *  声明/解析所用的 provider 归属（name/baseURL），目录按同一口径找 provider 桶。 */
+function catalogCapabilities(route: ProviderRef, modelId: string): ModelCapabilities {
   let contextWindow = DEFAULT_MODEL_CAPABILITIES.contextWindow
   try {
-    const entry = resolveModelCatalogEntry({ providerId: provider, baseURL }, modelId)
+    const entry = resolveModelCatalogEntry(route, modelId)
     if (typeof entry?.contextWindow === 'number' && entry.contextWindow > 0) {
       contextWindow = entry.contextWindow
     }
@@ -194,19 +197,11 @@ const rebuildRegistry = (registry: Registry, builder: (next: Registry) => void):
   registry.table = next.table
 }
 
-/**
- * 打包价目目录的版本标签（H3）：LLM 价格频繁变动，前端在用量/成本面板展示
- * 此版本提醒「估算可能过期」。目录由 `pnpm gen:models` 重新生成（日期见
- * MODEL_CATALOG_SOURCE），发版时同步更新此常量。
- */
-const PRICE_CATALOG_VERSION = '2026-09-09'
-
 export type { ProviderInput, Registry, ResolveResult, RouteEntry, RouteTable }
 export {
   createRegistry,
   DEFAULT_MODEL_CAPABILITIES,
   overrideToCapabilities,
-  PRICE_CATALOG_VERSION,
   rebuildRegistry,
   registerProvider,
   resolveModelByRole,

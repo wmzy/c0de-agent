@@ -1,7 +1,7 @@
 // src/core/side-usage.ts
 // 侧信道 LLM 调用的统一记账：memory（提取/整合）、advisor、compaction 摘要、
-// assist（预测/回顾）、commit message 都在主循环之外发请求。此前它们的 usage
-// chunk 被丢弃，usage_events 只有主循环调用——成本面板系统性偏低，预算护栏
+// assist（预测/回顾）、commit message、标题生成都在主循环之外发请求。此前它们的
+// usage chunk 被丢弃，usage_events 只有主循环调用——成本面板系统性偏低，预算护栏
 // （金额/token 双轴）看不到这些花费。本模块把「解析价格 + 落账」收敛成一处，
 // 各域只需在组装点提供 db/会话归属与 registry。
 
@@ -16,7 +16,7 @@ import { getLogger } from './logger.js'
 const logger = getLogger('core.side-usage')
 
 /** 侧调用来源（仅诊断日志；账本行无 kind 列，按 provider/model 归属）。 */
-type SideUsageDomain = 'memory' | 'advisor' | 'compaction' | 'assist' | 'commit'
+type SideUsageDomain = 'memory' | 'advisor' | 'compaction' | 'assist' | 'commit' | 'title'
 
 type SideUsageOptions = {
   /** 缺省（无持久库的测试/预览上下文）返回 undefined，调用方零开销。 */

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { cliTokenAllowedPath } from './cli-token.js'
 import { createAuthMiddleware } from './middleware/auth.js'
 import { createCORSMiddleware } from './middleware/cors.js'
 import { errorHandler } from './middleware/error.js'
@@ -43,24 +44,6 @@ function resolveWebRoot(): string {
 /** 前端资源是否就绪（serve 启动横幅据此提示「未构建/未随包发布」）。 */
 function hasWebAssets(webRoot: string): boolean {
   return existsSync(path.join(webRoot, 'index.html'))
-}
-
-/** CLI 凭据可访问的 API 前缀（最小权限）：会话、聊天控制、权限确认、工具确认、
- *  代理控制；项目域只放行「按目录解析」与「信任」（不开放删除/重定位/改名）。
- *  其余端点（终端、配置写、文件、项目删除等）仍只认设备 token。 */
-const CLI_TOKEN_PATH_PREFIXES = [
-  '/api/sessions',
-  '/api/chat',
-  '/api/permissions',
-  '/api/tools',
-  '/api/agents',
-]
-const CLI_TOKEN_PROJECT_PATH = /^\/api\/projects\/[^/]+\/trust$/
-
-function cliTokenAllowedPath(path: string): boolean {
-  if (path === '/api/projects/from-directory') return true
-  if (CLI_TOKEN_PROJECT_PATH.test(path)) return true
-  return CLI_TOKEN_PATH_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
 }
 
 /** 创建完整的 Hono 应用，挂载所有路由 + 中间件。

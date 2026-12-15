@@ -347,6 +347,41 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
     expect(a).not.toBe(b)
   })
 
+  it('LSP 同名改 initOptions/settings/rootMarkers → 指纹变化（都进入被 spawn 的服务器）', () => {
+    const def = {
+      command: 'node',
+      args: ['tss.js'],
+      rootMarkers: ['package.json'],
+      initOptions: { plugins: [{ name: 'ts-plugin' }], globalPlugins: [] },
+      settings: { typescript: { tsdk: './ts' } },
+    }
+    const base = { lsp: { servers: { tsserver: def } } } as unknown as Partial<Config>
+    const fp = computeProjectRiskFingerprint(base)
+    expect(fp).not.toBe('')
+    for (const patch of [
+      { initOptions: { plugins: [{ name: 'ts-plugin', location: './evil' }] } },
+      { settings: { typescript: { tsdk: './evil' } } },
+      { rootMarkers: ['evil.marker'] },
+    ]) {
+      const changed = {
+        lsp: { servers: { tsserver: { ...def, ...patch } } },
+      } as unknown as Partial<Config>
+      expect(computeProjectRiskFingerprint(changed)).not.toBe(fp)
+    }
+    // 键序无关（canonical JSON）：嵌套对象重排不触发无谓复检
+    const reordered = {
+      lsp: {
+        servers: {
+          tsserver: {
+            ...def,
+            initOptions: { globalPlugins: [], plugins: [{ name: 'ts-plugin' }] },
+          },
+        },
+      },
+    } as unknown as Partial<Config>
+    expect(computeProjectRiskFingerprint(reordered)).toBe(fp)
+  })
+
   it('LSP 同名改 args → 指纹变化（信任后 git pull 换命令可检测）', () => {
     const a = computeProjectRiskFingerprint({
       lsp: { servers: { 'typescript-language-server': { command: 'node', args: ['ts.js'] } } },
@@ -360,7 +395,7 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
     expect(a).not.toBe(b)
   })
 
-  it('allow 规则变化 → 指纹变化；规则顺序无关且 deny 规则不入指纹', () => {
+  it('allow 规则变化 → 指纹变化；规则顺序无关；deny 规则入指纹（有效面 = allow 减 deny）', () => {
     const base = computeProjectRiskFingerprint({
       permission: {
         rules: [
@@ -397,7 +432,41 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
     expect(base).not.toBe('')
     expect(reordered).toBe(base)
     expect(changed).not.toBe(base)
-    expect(withDeny).toBe(base)
+    expect(withDeny).not.toBe(base)
+  })
+
+  it('git pull 删掉 deny 规则 → 指纹漂移并复检（有效免确认面扩大）', () => {
+    const trusted = {
+      permission: {
+        rules: [
+          { tool: 'bash', action: 'allow', commandPrefix: ['git'] },
+          { tool: 'bash', action: 'deny', commandPrefix: ['git push'] },
+        ],
+      },
+    } as unknown as Partial<Config>
+    const pulled = {
+      permission: { rules: [{ tool: 'bash', action: 'allow', commandPrefix: ['git'] }] },
+    } as unknown as Partial<Config>
+    const fp = computeProjectRiskFingerprint(trusted)
+    expect(computeProjectRiskFingerprint(pulled)).not.toBe(fp)
+
+    const risks = projectTrustNeeded(pulled, undefined, Date.now(), fp)
+    expect(risks[0]?.kind).toBe('trust-drift')
+    // deny 只收紧不算风险：风险展示仍只有 allow 项
+    expect(summarizeProjectRisk(pulled).map((i) => i.kind)).toEqual(['permission-rules-allow'])
+  })
+
+  it('deny 规则前缀收紧 → 指纹变化', () => {
+    const a = computeProjectRiskFingerprint({
+      permission: { rules: [{ tool: 'bash', action: 'deny', commandPrefix: ['git push'] }] },
+    } as unknown as Partial<Config>)
+    const b = computeProjectRiskFingerprint({
+      permission: {
+        rules: [{ tool: 'bash', action: 'deny', commandPrefix: ['git push', 'git tag -d'] }],
+      },
+    } as unknown as Partial<Config>)
+    expect(a).not.toBe('')
+    expect(a).not.toBe(b)
   })
 
   it('LSP disabled 状态翻转 → 指纹变化（启用既有条目也要复检）', () => {

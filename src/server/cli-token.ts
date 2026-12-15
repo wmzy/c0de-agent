@@ -9,11 +9,27 @@
 //  - 认证关闭（security.authEnabled=false）时不发放：CLI 无需凭据即可连接本机服务。
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { unlinkSync } from 'node:fs'
 import { join } from 'node:path'
+import { readTokenFile, writeTokenFile } from './token-file.js'
 
 /** 数据目录下的 CLI 凭据文件名。 */
 export const CLI_TOKEN_FILE = 'cli-token'
+
+/** CLI 凭据可访问的 API 前缀（最小权限）：会话、聊天控制、工具确认——权限请求
+ *  经聊天 SSE 下发，CLI 只需经 /api/tools/confirm 回传答复。不放行 /api/permissions
+ *  （其 PUT / 会改写所有会话的默认确认模式并落盘全局配置）与 /api/agents；
+ *  项目域只放行「按目录解析」与「信任」（不开放列表/删除/重定位/改名）。
+ *  其余端点（终端、配置写、文件、项目删除等）仍只认设备 token。 */
+const CLI_TOKEN_PATH_PREFIXES = ['/api/sessions', '/api/chat', '/api/tools']
+const CLI_TOKEN_PROJECT_PATH = /^\/api\/projects\/[^/]+\/trust$/
+
+/** CLI 凭据的路径判定：前缀须是精确路径或 `前缀/`（`/api/sessions-x` 不命中）。 */
+export function cliTokenAllowedPath(path: string): boolean {
+  if (path === '/api/projects/from-directory') return true
+  if (CLI_TOKEN_PROJECT_PATH.test(path)) return true
+  return CLI_TOKEN_PATH_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
+}
 
 /** 生成新的 CLI 凭据（32 字节 hex）。 */
 export function newCliToken(): string {
@@ -23,8 +39,7 @@ export function newCliToken(): string {
 /** 落盘（best-effort：失败不影响服务运行，仅本次 CLI 客户端模式不可用）。 */
 export function writeCliToken(dataDir: string, token: string): void {
   try {
-    mkdirSync(dataDir, { recursive: true })
-    writeFileSync(join(dataDir, CLI_TOKEN_FILE), token, { mode: 0o600 })
+    writeTokenFile(join(dataDir, CLI_TOKEN_FILE), token)
   } catch {
     /* best-effort */
   }
@@ -32,12 +47,7 @@ export function writeCliToken(dataDir: string, token: string): void {
 
 /** 读取 CLI 凭据：缺失/空串/不可读 → undefined。 */
 export function readCliToken(dataDir: string): string | undefined {
-  try {
-    const token = readFileSync(join(dataDir, CLI_TOKEN_FILE), 'utf8').trim()
-    return token.length > 0 ? token : undefined
-  } catch {
-    return undefined
-  }
+  return readTokenFile(join(dataDir, CLI_TOKEN_FILE))
 }
 
 /**

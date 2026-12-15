@@ -4,7 +4,12 @@ export type { HandoffServer } from './ipc.js'
 export { confirmHandoff, createHandoffServer, requestHandoff } from './ipc.js'
 export type { UpdateScheduler, UpdateSchedulerOptions } from './scheduler.js'
 export { createUpdateScheduler } from './scheduler.js'
-export type { SerializedEntry, SerializedSession, SessionSnapshot } from './snapshot.js'
+export type {
+  SerializedEntry,
+  SerializedSession,
+  SerializedTerminal,
+  SessionSnapshot,
+} from './snapshot.js'
 export { restoreSessions, serializeSessions } from './snapshot.js'
 export type {
   HotUpdateOptions,

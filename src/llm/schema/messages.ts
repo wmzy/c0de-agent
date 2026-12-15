@@ -70,11 +70,6 @@ const messageAssistant = (text: string): Message => ({
   content: [{ type: 'text', text }],
 })
 
-const messageSystem = (text: string): Message => ({
-  role: 'system',
-  content: [{ type: 'text', text }],
-})
-
 type ToolDefinition = {
   name: string
   description: string
@@ -100,12 +95,6 @@ type InternalRequest = {
   http?: HttpOptions
 }
 
-/** Immutable patch of an InternalRequest. */
-const requestUpdate = (req: InternalRequest, patch: Partial<InternalRequest>): InternalRequest => ({
-  ...req,
-  ...patch,
-})
-
 export type {
   ContentPart,
   ImagePart,
@@ -113,7 +102,6 @@ export type {
   Message,
   MessageRole,
   ReasoningPart,
-  SystemPart,
   TextPart,
   ToolCallPart,
   ToolChoice,
@@ -121,4 +109,4 @@ export type {
   ToolResultPart,
   ToolResultValue,
 }
-export { messageAssistant, messageSystem, messageUser, requestUpdate }
+export { messageAssistant, messageUser }

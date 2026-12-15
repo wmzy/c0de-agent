@@ -141,6 +141,7 @@ async function runPrintMode(
     try {
       memoryBackend.startExtractor({
         sessionId: session.id,
+        projectId: session.projectId,
         cwd: deps.cwd,
         // DB Message → 提取器扁平 {role, content}（只取文本）。
         messages: state.messages.map((m) => ({

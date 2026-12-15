@@ -19,6 +19,7 @@ import type { ChatMessage, ChatRequest } from '../shared/types/llm.js'
 import { errorMessage, truncateHead } from '../shared/utils/string.js'
 import type { Config } from './config.js'
 import { getLogger } from './logger.js'
+import { createLlmUsageListener } from './side-usage.js'
 
 const logger = getLogger('core.title')
 
@@ -86,6 +87,8 @@ type TitleDeps = {
   db: DB
   llmRegistry: Registry
   config: Config
+  /** 会话所属项目：标题调用的记账归属（预算按项目聚合）；无归属传 null。 */
+  projectId?: string | null
   /** 可选注入 chat 实现；默认走真实 llm/provider。 */
   chatFn?: ChatFn
 }
@@ -135,7 +138,7 @@ function isDefaultTitle(title: string): boolean {
  * 为会话生成标题并持久化。fire-and-forget 语义：任何错误都被吞掉，
  * 绝不向调用方抛出，绝不覆盖一个已存在的非默认标题。
  *
- * @param deps          最小依赖（含可注入的 chatFn）
+ * @param deps          最小依赖（含可注入的 chatFn 与记账归属 projectId）
  * @param sessionId     目标会话 id
  * @param firstMessage  第一条用户消息原文
  * @param chatProvider  会话实际使用的 LLM provider（AgentConfig.provider）
@@ -148,7 +151,7 @@ async function generateSessionTitle(
   chatProvider: string,
   chatModel: string,
 ): Promise<void> {
-  const { db, llmRegistry, config, chatFn = defaultChat } = deps
+  const { db, llmRegistry, config, projectId, chatFn = defaultChat } = deps
   try {
     const { provider, model } = resolveTitleModel(config, chatProvider, chatModel)
     const messages: ChatMessage[] = [
@@ -160,11 +163,21 @@ async function generateSessionTitle(
       stream: true,
       system: TITLE_PROMPT,
     }
-    const text = await chatFn({ registry: llmRegistry }, request, {
-      provider,
-      model,
-      ...fallbackChatOptions(config, provider, model),
+    // 标题调用计入成本账本：与 compaction/assist 同款接线——组装点提供
+    // db/会话归属/registry，监听器内部 fire-and-forget 落账，失败只 warn。
+    const onUsage = createLlmUsageListener({
+      db,
+      sessionId,
+      projectId: projectId ?? null,
+      registry: llmRegistry,
+      domain: 'title',
     })
+    const text = await chatFn(
+      { registry: llmRegistry },
+      request,
+      { provider, model, ...fallbackChatOptions(config, provider, model) },
+      { onUsage },
+    )
     const title = cleanTitle(text)
     if (title.length === 0) return
     await updateSessionTitle(db, sessionId, title)

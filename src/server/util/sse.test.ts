@@ -7,23 +7,21 @@ function fakeStream(writeSSE: (payload: unknown) => Promise<void>): SSEStreaming
 }
 
 describe('emitSseEvent', () => {
-  it('正常写入返回 true（事件名 + JSON 载荷）', async () => {
+  it('写入事件名 + JSON 载荷，无返回值', async () => {
     const write = vi.fn(async () => {})
-    const ok = await emitSseEvent(fakeStream(write), 'text_delta', {
-      _tag: 'text_delta',
-      text: 'x',
-    })
-    expect(ok).toBe(true)
+    await expect(
+      emitSseEvent(fakeStream(write), 'text_delta', { _tag: 'text_delta', text: 'x' }),
+    ).resolves.toBeUndefined()
     expect(write).toHaveBeenCalledWith({
       event: 'text_delta',
       data: JSON.stringify({ _tag: 'text_delta', text: 'x' }),
     })
   })
 
-  it('客户端断开（writeSSE reject）返回 false 且不抛——run 必须继续', async () => {
+  it('writeSSE reject（客户端断开）被吞掉、不抛——run 必须继续', async () => {
     const write = vi.fn(async () => {
       throw new Error('aborted')
     })
-    await expect(emitSseEvent(fakeStream(write), 'done', { _tag: 'done' })).resolves.toBe(false)
+    await expect(emitSseEvent(fakeStream(write), 'done', { _tag: 'done' })).resolves.toBeUndefined()
   })
 })

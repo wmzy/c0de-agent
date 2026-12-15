@@ -61,7 +61,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
    * 会话世代守卫：切换会话时作废，在飞的流据此判定自己已过期。
    *
    * 切换会话不 abort fetch——服务端已把 run 生命周期与连接解耦（断线不中止，
-   * 显式终止走 POST /api/agents/:id/abort），fetch 断开只结束「观看」。旧流
+   *  显式终止走 POST /api/chat/abort），fetch 断开只结束「观看」。旧流
    * 继续读，但它的 onEvent/setState 结果必须被丢弃：
    * 否则旧会话的 text_delta/tool_call 会写进刚复位成 INITIAL 的 state，
    * 经 mergeSessionMessages 渲染成**新会话时间线里上一条会话的回复**。
@@ -82,6 +82,8 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
   const streamingRef = useRef(false)
   const attachedRef = useRef(false)
   const attachingRef = useRef(false)
+  // 实例是否仍挂载：卸载后断流的 finally 不许再拉起附着（见 attach 入口与 finally）。
+  const mountedRef = useRef(true)
   const pollGuard = useScopeGuard()
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   /**
@@ -159,7 +161,11 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
   // 卸载时停止附着轮询与重试链：tick 链每轮自行续期，不清理的话组件卸载后仍会
   // 持续请求 /status（暂停态下 run 可长期挂着，链无自然终止点）。
   useEffect(() => {
+    // StrictMode 的挂载→清理→再挂载复用同一实例：体里必须复位，否则模拟卸载后
+    // attach 永远 no-op。
+    mountedRef.current = true
     return () => {
+      mountedRef.current = false
       stopPoll()
       stopAttachRetry()
     }
@@ -177,7 +183,14 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       // 连接层中断（不是收到 done/error）：服务端 run 已与连接解耦，可能仍在跑。
       // finally 里据此改走「附着查证」而不是广播 run 结束（见下）。
       let connectionDropped = false
-      abortRef.current = new AbortController()
+      // 409 RUN_ACTIVE：该会话确有活跃 run，只是不是本流发起的（他页先发）。
+      // 本流启动时已广播过 active:true，收尾不得再广播 active:false——那会让
+      // 附着在该 run 上的他页 finishAttach，停在一个仍在跑的 run 面前显示空闲。
+      let runOwnedElsewhere = false
+      // 本流自己的控制器：abortRef 可能被同实例的新一轮流替换，catch 里判断
+      // 「显式中止」必须读这条流的控制器，而不是读已可能属于别的流的 abortRef。
+      const controller = new AbortController()
+      abortRef.current = controller
       // P1：标记流式态并广播 run 启动——同会话其他标签页据此附着显示运行态。
       streamingRef.current = true
       // 新一轮开始：清掉上轮的失败原因
@@ -239,13 +252,15 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
               if (projectId) invalidateGitState(qc, projectId)
             }
           },
-          abortRef.current.signal,
+          controller.signal,
           opts,
         )
+        // 断流判定先于过期早退：过期流的 finally 同样会跑，而断流时服务端 run
+        // 可能仍在执行——finally 据此走附着查证而不是广播 run 结束（见 finally）。
+        if (!result.done && !gotError) connectionDropped = true
         if (isStale()) return false
-        if (!result.done && !gotError) {
+        if (connectionDropped) {
           // SSE 结束但未收到 done 也无 error → 连接中断（watchdog/断网/服务重启）
-          connectionDropped = true
           lastFailureRef.current = { reason: INTERRUPTED_REASON, gate: null }
           setState((s) => ({
             ...s,
@@ -265,6 +280,10 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         return result.done
       } catch (err) {
         const e = err as unknown as APIError
+        // 连接层中断（无 status、非本流显式中止）的判定先于过期早退，理由同上：
+        // 过期流的 finally 仍会跑，不能对可能仍在执行的 run 广播结束。
+        const aborted = controller.signal.aborted
+        if (!aborted && typeof e.status !== 'number') connectionDropped = true
         // 本轮已随会话切换作废：一条状态都不写——包括待发弹窗（pendingTrust/
         // pendingSegmentBreak）与乐观消息撤回：后者作用在**新会话**的 state 上
         // 会删错消息。返回 false 让调用方照旧把草稿还给用户（发送未必送达）。
@@ -288,6 +307,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
           // cleanupEmptySessionOnFailure 在 sendMessage 的 .then 微任务里读它，
           // 写晚了草稿页横幅就退化为兜底文案（与相邻分支的写法一致）。
           lastFailureRef.current = { reason: '该会话已有进行中的对话', gate: null }
+          runOwnedElsewhere = true
           setState((s) => {
             const msgs = withdraw(s.messages)
             return { ...s, messages: msgs, isStreaming: false, error: '该会话已有进行中的对话' }
@@ -377,7 +397,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
           setState((s) => ({ ...s, isStreaming: false, pendingSegmentBreak: pending }))
           return false
         }
-        if (abortRef.current.signal.aborted) {
+        if (aborted) {
           if (llmDetailTimerRef.current) {
             clearTimeout(llmDetailTimerRef.current)
             llmDetailTimerRef.current = null
@@ -411,9 +431,9 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
             }
           })
         } else {
-          // 无 status：fetch 本身失败（服务不可达）或请求在途被打断 → 视为中断。
+          // 无 status：fetch 本身失败（服务不可达）或请求在途被打断 → 视为中断
+          // （connectionDropped 已在 catch 开头判定）。
           // 服务端 run 可能仍在跑（断线不再中止），同样走附着查证。
-          connectionDropped = true
           lastFailureRef.current = { reason: INTERRUPTED_REASON, gate: null }
           setState((s) => ({
             ...s,
@@ -424,12 +444,16 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         }
         return false
       } finally {
-        streamingRef.current = false
+        // 过期流不碰当前会话的流式态：切会话时复位 effect 已清过，这里的 false
+        // 只会误伤**新会话**自己起的流（steer 入口按它判定「对话已结束」）。
+        if (!isStale()) streamingRef.current = false
         if (connectionDropped) {
           // 断流≠run 结束：附着查证（active 时进入轮询并重挂挂起权限）。
           // 不广播 active:false，否则其他标签页的附着会被错误收尾。
-          void attachRef.current()
-        } else {
+          // 过期流（attachRef 已是新会话的闭包）与已卸载实例不附着：后者重新
+          // 拉起的轮询链没有自然终止点（暂停的 run 可长期挂着）。
+          if (!isStale() && mountedRef.current) void attachRef.current()
+        } else if (!runOwnedElsewhere) {
           // 正常完成/错误/显式中止：广播 run 结束——他页附着者据此停止轮询刷新。
           broadcastRunState({ sessionId, active: false })
         }
@@ -961,8 +985,9 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
    */
   const attach = useCallback(async () => {
     // attachingRef 同步占位：attach 内有 await，StrictMode/依赖变化下的重入
-    // 若不拦截会并发多份查询与轮询。
-    if (streamingRef.current || attachingRef.current) return
+    // 若不拦截会并发多份查询与轮询。mountedRef：卸载后不得再附着——断流收尾
+    // 在卸载时仍会走到 finally，重新拉起的轮询链没有自然终止点。
+    if (!mountedRef.current || streamingRef.current || attachingRef.current) return
     attachingRef.current = true
     const gen = attachGuard.token()
     try {

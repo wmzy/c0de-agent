@@ -11,7 +11,6 @@ import {
   type RemotePermissionPolicy,
   type RemoteSession,
   remoteRequest,
-  resolveRemoteProjectId,
   type ServeEndpoint,
   streamRemoteChat,
 } from './serve-client.js'
@@ -24,11 +23,16 @@ type RemotePrintOptions = {
   onEvent?: (event: AgentEvent) => void
   stderr?: (line: string) => void
   signal?: AbortSignal
+  /** 流空闲超时（毫秒）；缺省 90s。服务端静默超过阈值即断开并报超时。 */
+  idleTimeoutMs?: number
+  /** 新建会话后回调（调用方据此善后，如服务端斜杠通道处理完的空会话）。 */
+  onSessionCreated?: (sessionId: string) => void
 }
 
 /**
  * 远程执行一次 print 问答。未给 sessionId 时新建一次性 CLI 会话
- * （source=cli + agentType=print，30 天临时清理语义与本地模式一致）。
+ * （source=cli + agentType=print，30 天临时清理语义与本地模式一致）；
+ * worktreePath 落盘 cwd，工具在该目录执行、--continue 时据此校验目录一致。
  */
 async function runRemotePrint(
   endpoint: ServeEndpoint,
@@ -49,13 +53,13 @@ async function runRemotePrint(
       )
     }
   } else {
-    const projectId = await resolveRemoteProjectId(endpoint, opts.cwd)
     const session = await createRemoteSession(endpoint, {
       title: 'cli-print',
-      projectId,
+      worktreePath: opts.cwd,
       agentType: 'print',
     })
     sessionId = session.id
+    opts.onSessionCreated?.(session.id)
   }
   return streamRemoteChat(endpoint, {
     sessionId,
@@ -65,6 +69,7 @@ async function runRemotePrint(
     ...(opts.onEvent ? { onEvent: opts.onEvent } : {}),
     ...(opts.stderr ? { stderr: opts.stderr } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.idleTimeoutMs !== undefined ? { idleTimeoutMs: opts.idleTimeoutMs } : {}),
   })
 }
 
@@ -73,17 +78,5 @@ async function listRemoteAllSessions(endpoint: ServeEndpoint): Promise<RemoteSes
   return remoteRequest<RemoteSession[]>(endpoint, 'GET', '/api/sessions?all=1')
 }
 
-/** `--continue last`：取最近更新的会话 id（与本地 listAllSessions 排序同口径）。 */
-async function resolveRemoteContinueLast(endpoint: ServeEndpoint): Promise<string> {
-  const sessions = await listRemoteAllSessions(endpoint)
-  if (sessions.length === 0) {
-    throw new Error('chat: no sessions to continue (run c0de chat once first)')
-  }
-  sessions.sort((a, b) => b.updatedAt - a.updatedAt)
-  const id = sessions[0]?.id
-  if (!id) throw new Error('chat: no sessions to continue')
-  return id
-}
-
 export type { RemotePrintOptions }
-export { listRemoteAllSessions, resolveRemoteContinueLast, runRemotePrint }
+export { listRemoteAllSessions, runRemotePrint }

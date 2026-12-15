@@ -3,7 +3,8 @@ import type {
   ChatMessage,
   ChatRequest,
   ChatTool,
-  FinishReason,
+  LlmCallUsage,
+  LlmUsageListener,
   StreamChunk,
 } from '../shared/types/llm.js'
 import type { StepState } from './protocols/openai-compat.js'
@@ -255,57 +256,62 @@ const chatStream = async function* (
  *  需要严格失败语义的调用方（如 compact 摘要）传 throwOnErrorChunk: true，
  *  首个 error chunk 即抛其 message。
  *
- *  collectStreamResult 是同一遍历的完整版本：额外返回 usage/finishReason，
- *  供侧信道调用（摘要/记忆/顾问）记账——此前这些调用丢弃 usage chunk，
- *  成本面板与预算护栏看不到它们。 */
+ *  collectStreamResult 是同一遍历的完整版本：额外返回 usage，供侧信道调用
+ *  （摘要/记忆/顾问/标题）记账——此前这些调用丢弃 usage chunk，成本面板与
+ *  预算护栏看不到它们。 */
+type UsageTokens = Omit<LlmCallUsage, 'provider' | 'model'>
+
 type CollectedStream = {
   text: string
-  usage?: { inputTokens: number; outputTokens: number; cacheRead?: number }
-  finishReason?: FinishReason
+  usage?: UsageTokens
 }
+
+/** 账本记录（LlmCallUsage）去掉路由归属后的 token 部分；provider/model 由记账
+ *  边界（chat 的 onUsage / 各侧调用点）补上。 */
+const usageOfChunk = (chunk: StreamChunk): UsageTokens | undefined =>
+  chunk._tag === 'usage'
+    ? {
+        inputTokens: chunk.inputTokens,
+        outputTokens: chunk.outputTokens,
+        ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
+      }
+    : undefined
 
 const collectStreamResult = async (
   stream: AsyncIterable<StreamChunk>,
   opts?: { throwOnErrorChunk?: boolean },
 ): Promise<CollectedStream> => {
   let text = ''
-  let usage: CollectedStream['usage']
-  let finishReason: FinishReason | undefined
+  let usage: UsageTokens | undefined
   for await (const chunk of stream) {
     if (chunk._tag === 'text') {
       text += chunk.text
     } else if (chunk._tag === 'usage') {
-      usage = {
-        inputTokens: chunk.inputTokens,
-        outputTokens: chunk.outputTokens,
-        ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
-      }
-    } else if (chunk._tag === 'done') {
-      finishReason = chunk.finishReason
+      usage = usageOfChunk(chunk)
     } else if (opts?.throwOnErrorChunk === true && chunk._tag === 'error') {
       throw new Error(chunk.error.message)
     }
   }
-  return {
-    text,
-    ...(usage ? { usage } : {}),
-    ...(finishReason ? { finishReason } : {}),
-  }
+  return { text, ...(usage ? { usage } : {}) }
 }
 
-const collectStreamText = async (
-  stream: AsyncIterable<StreamChunk>,
-  opts?: { throwOnErrorChunk?: boolean },
-): Promise<string> => (await collectStreamResult(stream, opts)).text
-
-/** Non-streaming chat: consume the stream and return the final text. */
+/** Non-streaming chat: consume the stream and return the final text.
+ *  不传 throwOnErrorChunk：保持吞错现状（error chunk 静默终止累积、返回半截文本）。
+ *  onUsage：流中的 usage 按本次请求的路由归属上报（标题生成等侧信道调用经此
+ *  记账，归属口径与 compact/memory 侧调用一致）；监听器同步且自行降级。 */
 const chat = async (
   ctx: ProviderContext,
   request: ChatRequest,
   options: ChatOptions,
-): Promise<string> =>
-  // 不传 opts：保持吞错现状（error chunk 静默终止累积、返回半截文本）。
-  collectStreamText(chatStream(ctx, request, options))
+  opts?: { onUsage?: LlmUsageListener },
+): Promise<string> => {
+  const collected = await collectStreamResult(chatStream(ctx, request, options))
+  const usage = collected.usage
+  if (usage && opts?.onUsage) {
+    opts.onUsage({ provider: options.provider, model: options.model, ...usage })
+  }
+  return collected.text
+}
 
 export type { ChatOptions, ProviderContext }
 export {
@@ -313,7 +319,7 @@ export {
   chat,
   chatStream,
   collectStreamResult,
-  collectStreamText,
   toInternalMessage,
   toStreamChunk,
+  usageOfChunk,
 }

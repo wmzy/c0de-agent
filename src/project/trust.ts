@@ -133,14 +133,18 @@ export function summarizeProjectRisk(
 
   // 参数级 allow 规则（config.permission.rules）：对 bash 命令 / 写路径做免确认，
   // 等价于预授权执行面——克隆仓库可借它把任意 bash 前缀放行（如 `bash: *`）。
-  // deny 规则只收紧权限，不算风险、不进门禁也不进指纹。
+  // deny 规则只收紧权限，不算风险、不进风险展示与门禁；但入指纹（有效免确认面
+  // 是 allow 减 deny，见 permissionRuleCanonicalLines）。
+  // 排序用码元序（.sort() 默认）：localeCompare 随进程 locale（LANG/LC_ALL 的
+  // ICU 默认排序）变化，同一仓库在终端与 systemd 下会排出不同 detail → 指纹漂移。
   const ruleAllow = normalizePermissionRules(raw.permission?.rules)
     .filter((r) => r.action === 'allow')
-    .sort((a, b) => describePermissionRule(a).localeCompare(describePermissionRule(b)))
+    .map(describePermissionRule)
+    .sort()
   if (ruleAllow.length > 0) {
     items.push({
       kind: 'permission-rules-allow',
-      detail: `参数级免确认规则（${ruleAllow.map(describePermissionRule).join('、')}）`,
+      detail: `参数级免确认规则（${ruleAllow.join('、')}）`,
     })
   }
 
@@ -192,8 +196,12 @@ export function summarizeProjectRisk(
   // 携带。fail-closed：任何非 disabled 条目都拦截，detail 明确列出命令。
   const lspServers = raw.lsp?.servers
   if (lspServers && typeof lspServers === 'object' && !Array.isArray(lspServers)) {
-    const entries = Object.entries(lspServers as Record<string, unknown>)
-      .map(([name, value]) => {
+    const entries = Object.keys(lspServers as Record<string, unknown>)
+      // 码元序（.sort() 默认）：localeCompare 随进程 locale 漂移，而 LSP 名会进入
+      // 指纹的 detail 行（同一仓库在终端与 systemd 下指纹不同 = 无谓复检）。
+      .sort()
+      .map((name) => {
+        const value = (lspServers as Record<string, unknown>)[name]
         const e = (typeof value === 'object' && value !== null ? value : {}) as {
           command?: unknown
           args?: unknown
@@ -207,7 +215,6 @@ export function summarizeProjectRisk(
         }
       })
       .filter((e) => !e.disabled)
-      .sort((a, b) => a.name.localeCompare(b.name))
     if (entries.length > 0) {
       const desc = entries
         .map((e) => {
@@ -263,14 +270,20 @@ export function summarizeProjectRisk(
  *
  * P0（代码面覆盖）：指纹不再只是配置键的 hash——已信任仓库 `git pull` 修改
  * 插件代码（同名）或 MCP `args`（同名）此前不会触发复检，下次 serve 重启即
- * 静默加载执行新代码。现在指纹由三部分组成：
+ * 静默加载执行新代码。现在指纹由以下部分组成：
  *  1. 风险项 canonical 行（kind:detail，配置键漂移）；
  *  2. MCP 服务器 canonical 参数（name+command+args+transport+url 全量，
  *     防「同名改 args」绕过）；
- *  3. 项目插件目录全部文件内容 hash（插件可 import 同目录其它文件，
- *     内容面覆盖整个插件目录，防「同名改代码」绕过）。
- * 无风险项、无 MCP、无插件 → ''（空串）。
- * 升级后旧指纹（仅配置键）与含插件/MCP 的新口径不一致 → 一次性重新确认，
+ *  3. LSP 服务器 canonical 全定义（command/args/fileTypes/rootMarkers/
+ *     initOptions/settings/disabled 及未声明键；键序规范化）——initOptions
+ *     与 settings 原样发给被 spawn 的服务器，防「同名改 initOptions」绕过；
+ *  4. 参数级权限规则 canonical 行（allow 与 deny 都入：有效免确认面是
+ *     allow 减 deny，deny 行消失同样是执行面扩大）；
+ *  5. 项目插件目录全部文件内容 hash（插件可 import 同目录其它文件，
+ *     内容面覆盖整个插件目录，防「同名改代码」绕过）；
+ *  6. 项目工作流 `.js` 与流规则 `.md` 文件内容 hash。
+ * 全部为空 → ''（空串）。
+ * 升级后旧指纹（仅配置键/部分参数面）与新口径不一致 → 一次性重新确认，
  * 属预期行为（漂移复检）。
  */
 export function computeProjectRiskFingerprint(
@@ -280,7 +293,8 @@ export function computeProjectRiskFingerprint(
   return hashLines(fingerprintLines(raw, opts?.projectDir))
 }
 
-/** 指纹的 canonical 行集合（排序前）：风险项 + MCP 参数 + 插件/工作流文件内容。 */
+/** 指纹的 canonical 行集合（排序前）：风险项 + MCP/LSP 参数 + 权限规则 +
+ *  插件/工作流/流规则文件内容。 */
 function fingerprintLines(
   raw: Partial<Config> | undefined,
   projectDir: string | undefined,
@@ -327,9 +341,30 @@ function mcpCanonicalLines(raw: Partial<Config> | undefined): string[] {
   return lines
 }
 
-/** LSP 服务器条目的 canonical 参数行（name 排序 + 稳定键序；非法条目跳过）。
- *  覆盖「同名改 command/args」与「disabled 状态翻转」两类绕过；
- *  initOptions/settings 不参与（不直接决定 spawn 的可执行面）。 */
+/** 规范化 JSON：对象键递归按码元序排序（数组保序）。配置条目整体进指纹用——
+ *  键序/空白差异不得造成指纹漂移，未声明的新键也自动纳入。 */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeysDeep(value))
+}
+
+function sortKeysDeep(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sortKeysDeep)
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .map((k) => [k, sortKeysDeep((value as Record<string, unknown>)[k])]),
+    )
+  }
+  return value
+}
+
+/** LSP 服务器条目的 canonical 行（name 码元序；条目**完整定义**经规范化 JSON；
+ *  非法条目跳过）。initOptions（initialize 请求的 initializationOptions）与
+ *  settings（workspace/didChangeConfiguration）原样发给被 spawn 的服务器——
+ *  tsserver 可借 plugins/全局参数加载任意模块；rootMarkers 决定 workspaceRoot
+ *  （rootUri 与 node_modules/.bin 查找根）。三者都是可执行面，必须入指纹。
+ *  未声明的键一并入行：解析侧（lsp/servers.ts）未来消费的键自动受指纹保护。 */
 function lspCanonicalLines(raw: Partial<Config> | undefined): string[] {
   const servers = raw?.lsp?.servers
   if (!servers || typeof servers !== 'object' || Array.isArray(servers)) return []
@@ -337,35 +372,26 @@ function lspCanonicalLines(raw: Partial<Config> | undefined): string[] {
   for (const name of Object.keys(servers).sort()) {
     const value = (servers as Record<string, unknown>)[name]
     if (typeof value !== 'object' || value === null) continue
-    const e = value as {
-      command?: unknown
-      args?: unknown
-      fileTypes?: unknown
-      disabled?: unknown
-    }
-    lines.push(
-      `lsp:${JSON.stringify({
-        name,
-        command: typeof e.command === 'string' ? e.command : null,
-        args: Array.isArray(e.args) ? e.args.filter((a) => typeof a === 'string') : null,
-        fileTypes: Array.isArray(e.fileTypes)
-          ? e.fileTypes.filter((t) => typeof t === 'string')
-          : null,
-        disabled: e.disabled === true,
-      })}`,
-    )
+    lines.push(`lsp:${canonicalJson({ ...value, name })}`)
   }
   return lines
 }
 
-/** 参数级 allow 规则的 canonical 行（排序稳定；deny 规则不入指纹——只收紧不算风险）。 */
+/** 参数级规则的 canonical 行（allow 与 deny 都入，排序稳定）。有效免确认面是
+ *  「allow 减 deny」：deny 行消失（信任后 git pull 删掉 `deny bash git push`）
+ *  同样是执行面扩大，必须触发复检。allow 行保持历史前缀与键序（既有信任指纹
+ *  不变）；deny 行用独立前缀区分动作。deny 规则仍不进风险展示/门禁（只收紧
+ *  不算风险，见 summarizeProjectRisk）。 */
 function permissionRuleCanonicalLines(raw: Partial<Config> | undefined): string[] {
   return normalizePermissionRules(raw?.permission?.rules)
-    .filter((r) => r.action === 'allow')
-    .map(
-      (r) =>
-        `permission-rule:${JSON.stringify({ tool: r.tool, commandPrefix: r.commandPrefix ?? null, pathGlob: r.pathGlob ?? null })}`,
-    )
+    .map((r) => {
+      const body = JSON.stringify({
+        tool: r.tool,
+        commandPrefix: r.commandPrefix ?? null,
+        pathGlob: r.pathGlob ?? null,
+      })
+      return `${r.action === 'deny' ? 'permission-deny-rule' : 'permission-rule'}:${body}`
+    })
     .sort()
 }
 
@@ -467,8 +493,9 @@ function streamRuleDirHashes(projectDir: string | undefined): string[] {
  * 门禁条件：
  *  - 未信任：项目风险 或 全局权限风险（auto / timeoutAction=deny）任一存在即拦。
  *    全局权限风险兜底「仓库未携带 .c0de 但本机已全局 auto」的裸奔场景。
- *  - 已信任：仅当项目作用域指纹漂移（git pull 新增风险键 / MCP 参数变更 /
- *    插件或工作流代码变更）时复检——返回项目风险项 + 前置 trust-drift 说明项，
+ *  - 已信任：仅当项目作用域指纹漂移（git pull 新增风险键 / MCP 定义变更 /
+ *    LSP 定义或权限规则（含 deny）变更 / 插件、工作流或流规则文件变更）时
+ *    复检——返回项目风险项 + 前置 trust-drift 说明项，
  *    用户能看到「为什么又要确认」；全局配置是用户本机显式选择，不因漂移重新门禁。
  * projectDir 提供时插件/工作流文件内容纳入指纹（serve 启动的插件加载门禁与
  * 聊天入口使用同一口径）。
@@ -499,7 +526,7 @@ export function projectTrustNeeded(
       {
         kind: 'trust-drift',
         detail:
-          '自上次信任以来，项目风险配置、MCP 参数、插件代码或工作流文件已变更（如仓库 git pull 更新）——需重新确认信任后才会放行',
+          '自上次信任以来，项目风险配置、MCP/LSP 定义、权限规则、插件代码或工作流/流规则文件已变更（如仓库 git pull 更新）——需重新确认信任后才会放行',
       },
       ...projectRisks,
     ]

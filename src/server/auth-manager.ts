@@ -10,19 +10,12 @@
 //   - authEnabled=false 时不启用。
 
 import { randomBytes } from 'node:crypto'
-import {
-  existsSync,
-  type FSWatcher,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  watch,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, type FSWatcher, mkdirSync, statSync, watch, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { timingSafeEqualString } from '../shared/utils/constant-time.js'
 import { sha256Hex } from '../shared/utils/hash.js'
 import { readJsonFileSafe, writeJsonFileSafe } from '../shared/utils/json-file.js'
+import { readTokenFile } from './token-file.js'
 
 const DEVICES_FILENAME = 'devices.json'
 
@@ -155,19 +148,6 @@ export function readDevicesFile(path: string): DeviceRecord[] {
  */
 export function writeDevicesFile(path: string, devices: DeviceRecord[]): void {
   writeJsonFileSafe(path, { version: 1, devices } satisfies DevicesFile, { pretty: true })
-}
-
-/** 读取 token 文件（auth-token）内容：缺失/空白/读失败 → undefined。
- *  bootstrap 加载与 serve handoff 握手共用——此前 server.ts 与本文件各持一份
- *  逐字同形实现（existsSync + readFileSync + trim + 空判），收敛单源防漂移。 */
-export function readTokenFile(path: string): string | undefined {
-  try {
-    if (!existsSync(path)) return undefined
-    const t = readFileSync(path, 'utf-8').trim()
-    return t.length > 0 ? t : undefined
-  } catch {
-    return undefined
-  }
 }
 
 export function createAuthManager(opts: AuthManagerOptions): AuthManager {

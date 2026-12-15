@@ -191,6 +191,7 @@ describe('注入缓存失效', () => {
     // 队列 delta 本身不进注入文本，等整合落到文件后才可见）。
     backend.startExtractor({
       sessionId: 's1',
+      projectId: null,
       cwd: '/proj',
       messages: [{ role: 'user', content: 'please never store secrets in memory files' }],
     })
@@ -223,11 +224,13 @@ describe('startExtractor', () => {
     })
     backend.startExtractor({
       sessionId: 's1',
+      projectId: null,
       cwd: '/proj',
       messages: [{ role: 'user', content: '/compact' }],
     })
     backend.startExtractor({
       sessionId: 's1',
+      projectId: null,
       cwd: '/proj',
       messages: [{ role: 'user', content: 'ok' }],
     })
@@ -248,6 +251,7 @@ describe('startExtractor', () => {
     })
     backend.startExtractor({
       sessionId: 's1',
+      projectId: null,
       cwd: '/proj',
       messages: [{ role: 'user', content: 'we decided postgres over sqlite for durability' }],
     })
@@ -256,6 +260,7 @@ describe('startExtractor', () => {
     // 第二次提取照常发起（失败不粘住管线）。
     backend.startExtractor({
       sessionId: 's1',
+      projectId: null,
       cwd: '/proj',
       messages: [{ role: 'user', content: 'another decision about the product scope' }],
     })

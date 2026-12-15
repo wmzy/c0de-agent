@@ -54,6 +54,7 @@ import {
   createUpdateScheduler,
   requestHandoff,
   restoreSessions,
+  type SerializedTerminal,
   type SessionSnapshot,
 } from '../update/index.js'
 // HandoffError 经深导入（而非 update/index.js barrel）获取：barrel 归 update
@@ -61,11 +62,12 @@ import {
 import type { HandoffError } from '../update/ipc.js'
 import { createAgentManager } from './agent-manager.js'
 import { createApp, hasWebAssets, resolveWebRoot } from './app.js'
-import { createAuthManager, readDevicesFile, readTokenFile } from './auth-manager.js'
+import { createAuthManager, readDevicesFile } from './auth-manager.js'
 import { newCliToken, removeCliToken, writeCliToken } from './cli-token.js'
 import { isAllowedOrigin } from './middleware/cors.js'
 import { createPermissionStore } from './permission/store.js'
 import { PTYManager } from './terminal/pty-manager.js'
+import { readTokenFile, writeTokenFile } from './token-file.js'
 import type { HandoffServer, ServerContext } from './types.js'
 
 // Background diagnostics go to the structured file log (stderr echo for
@@ -150,11 +152,10 @@ function resolveAuthToken(config: Config, dataDir: string): string | undefined {
   const tokenFile = join(dataDir, 'auth-token')
   const envToken = process.env.C0DE_AUTH_TOKEN
 
-  /** token 落盘（0o600）；失败不影响本次运行——仍可用内存 token。 */
+  /** token 落盘（0o600，token-file 单源）；失败不影响本次运行——仍可用内存 token。 */
   const persistToken = (value: string): void => {
     try {
-      mkdirSync(dataDir, { recursive: true })
-      writeFileSync(tokenFile, value, { mode: 0o600 })
+      writeTokenFile(tokenFile, value)
     } catch {
       // 落盘失败不影响本次运行，仍可用内存 token
     }
@@ -166,7 +167,7 @@ function resolveAuthToken(config: Config, dataDir: string): string | undefined {
   }
 
   // 已有设备 → 复用 auth-token 文件，保持跨重启稳定（已授权设备经 devices.json 认 token）。
-  // 读取单源 auth-manager 的 readTokenFile（缺失/空白/读失败 → undefined，走生成分支）。
+  // 读取单源 token-file 的 readTokenFile（缺失/空白/读失败 → undefined，走生成分支）。
   if (hasRegisteredDevices(dataDir)) {
     const existing = readTokenFile(tokenFile)
     if (existing) return existing
@@ -185,7 +186,7 @@ function hasRegisteredDevices(dataDir: string): boolean {
 }
 
 /** handoff 握手 token：updater spawn 时经 C0DE_AUTH_TOKEN 环境变量传入，
- *  否则读 auth-token 文件（读取单源 auth-manager 的 readTokenFile，与 bootstrap
+ *  否则读 auth-token 文件（读取单源 token-file 的 readTokenFile，与 bootstrap
  *  加载同实现）。仅握手读取，语义窄于 resolveAuthToken（不含其配置解析/
  *  bootstrap 生成等多分支逻辑——握手只消费既有凭据，绝不生成）。 */
 function handoffHandshakeToken(): string | undefined {
@@ -232,14 +233,7 @@ async function buildServerContext(
 
   // P1：快照携带的终端元信息——新实例原位重建 shell（同 id）。提前解析出来，
   // ptyManager 创建后立即恢复；旧快照无 terminals 字段时为空。
-  let restoredTerminals: Array<{
-    id: string
-    shell: string
-    cwd: string
-    title: string
-    projectId?: string
-    command?: string
-  }> = []
+  let restoredTerminals: SerializedTerminal[] = []
 
   if (opts.restoreFrom) {
     const snapshot = JSON.parse(readFileSync(opts.restoreFrom, 'utf8')) as SessionSnapshot
@@ -278,13 +272,13 @@ async function buildServerContext(
     memorySettings.backend === 'sharpshooter'
       ? createSharpshooterBackend(resolvedConfig, {
           getRegistry: () => llmRegistry,
-          // 侧调用记账：提取按会话归属；后台整合无会话归属（sessionId=null），
-          // 只进全局预算口径。
-          usageListenerFor: (sessionId) =>
+          // 侧调用记账：提取按会话归属（会话 + 会话所属项目，进项目预算口径）；
+          // 后台整合无会话归属（null, null），只进全局预算口径。
+          usageListenerFor: (sessionId, projectId) =>
             createLlmUsageListener({
               db,
               sessionId,
-              projectId: null,
+              projectId,
               registry: llmRegistry,
               domain: 'memory',
             }),

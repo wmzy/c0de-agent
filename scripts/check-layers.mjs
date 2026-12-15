@@ -11,6 +11,7 @@
 // 仅统计非测试源码；测试文件允许跨层 import。
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { builtinModules } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
 const SRC = resolve(process.cwd(), 'src')
@@ -108,37 +109,13 @@ const CLOSED_LAYERS = {
   web: new Set(['web', 'shared']),
 }
 
-const NODE_BUILTINS = new Set([
-  'assert',
-  'buffer',
-  'child_process',
-  'crypto',
-  'dns',
-  'events',
-  'fs',
-  'http',
-  'https',
-  'module',
-  'net',
-  'os',
-  'path',
-  'perf_hooks',
-  'process',
-  'readline',
-  'stream',
-  'string_decoder',
-  'tls',
-  'tty',
-  'url',
-  'util',
-  'v8',
-  'worker_threads',
-  'zlib',
-])
+/** node 内置模块判定用运行时的 builtinModules（手工清单会漏 timers/vm/async_hooks
+ *  这类无 `node:` 前缀也可写的模块）；子路径（fs/promises、timers/promises）按首段判。 */
+const NODE_BUILTINS = new Set(builtinModules)
 
 function isNodeBuiltin(spec) {
   if (spec.startsWith('node:')) return true
-  return NODE_BUILTINS.has(spec.split('/')[0])
+  return NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0])
 }
 
 /** 收集 src/ 下非测试源码。 */
@@ -161,21 +138,26 @@ function collectSourceFiles() {
 
 const STATIC_IMPORT_RE = /(?:import|export)\s+(type\s+)?[^'"]{0,400}?\bfrom\s*['"]([^'"]+)['"]/g
 const DYNAMIC_IMPORT_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g
+/** 副作用导入 `import './x.js'` / `import 'pkg'`（无 from 子句）。 */
+const SIDE_EFFECT_IMPORT_RE = /^\s*import\s+['"]([^'"]+)['"]/gm
+
+/** 把源码里的相对说明符映射到磁盘文件：`.js`/`.mjs` 后缀按 TS 实现文件解析
+ *  （仓库约定 `.tsx` 也以 `.js` 导入，`./Foo.js` → Foo.ts | Foo.tsx），无后缀按
+ *  扩展名补全。解析不到返回 null。 */
+function resolveFile(target) {
+  const base = target.replace(/\.(js|mjs)$/, '')
+  for (const cand of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`]) {
+    if (existsSync(cand) && statSync(cand).isFile()) return cand
+  }
+  return null
+}
 
 /** 解析一个 import 说明符到 src 内文件；解析不到（外部包/内置模块）返回 null。 */
 function resolveInternal(fromFile, spec) {
-  if (spec.startsWith('.')) {
-    const base = resolve(dirname(fromFile), spec).replace(/\.(js|mjs)$/, '.ts')
-    for (const cand of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`]) {
-      if (existsSync(cand)) return cand
-    }
-    return null
-  }
+  if (spec.startsWith('.')) return resolveFile(resolve(dirname(fromFile), spec))
   if (spec.startsWith('@/')) return resolve(SRC, 'web', spec.slice(2))
   if (spec.startsWith('@shared/')) {
-    const p = resolve(SRC, 'shared', spec.slice('@shared/'.length))
-    const ts = p.replace(/\.(js|mjs)$/, '.ts')
-    for (const cand of [ts, `${ts}.ts`]) if (existsSync(cand)) return cand
+    return resolveFile(resolve(SRC, 'shared', spec.slice('@shared/'.length)))
   }
   return null
 }
@@ -196,6 +178,9 @@ function collectImports(file) {
   for (const m of text.matchAll(DYNAMIC_IMPORT_RE)) {
     imports.push({ spec: m[1], typeOnly: false })
   }
+  for (const m of text.matchAll(SIDE_EFFECT_IMPORT_RE)) {
+    imports.push({ spec: m[1], typeOnly: false })
+  }
   return imports
 }
 
@@ -210,6 +195,12 @@ for (const file of files) {
   if (!from) continue
   for (const { spec } of imports) {
     const target = resolveInternal(file, spec)
+    // 相对导入解析不到 = 本脚本的盲区（tsc 会拦静态导入，但动态 import 的
+    // 字符串与别名仍可能漏）：显式报错，不让跨层边静默消失。
+    if (!target && spec.startsWith('.')) {
+      errors.push(`${relative(process.cwd(), file)}: 无法解析的相对导入 "${spec}"`)
+      continue
+    }
     const to = target ? layerOf(target) : null
     if (!to || to === from) continue
     edges.add(`${from}->${to}`)

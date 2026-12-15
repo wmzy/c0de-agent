@@ -79,6 +79,24 @@ function trustGateResponse(
   )
 }
 
+/** 未绑定项目会话的信任门禁：会话目录没有项目行即「从未信任」（无 trustedAt/
+ *  指纹），projectTrustNeeded 评估出风险项时同样 409——项目作用域配置按该目录
+ *  合并生效，门禁不能因为会话没有 projectId 就缺席。文案引导 `c0de trust <目录>`
+ *  （注册并信任）；随后该目录的 CLI 会话即绑定项目、走项目门禁。 */
+function directoryTrustGateResponse(c: Context, directory: string): Response | undefined {
+  const scopes = loadConfigScopes(directory)
+  const risks = projectTrustNeeded(scopes.project, scopes.global, null, null, directory)
+  if (risks.length === 0) return undefined
+  return apiError(
+    c,
+    409,
+    'TRUST_REQUIRED',
+    `目录「${directory}」的项目配置（.c0de/config.json）包含需要你确认的风险项；` +
+      '请先审查后执行 c0de trust <目录> --yes 显式信任',
+    { items: enrichProjectRiskWithGlobal(risks, scopes.global) },
+  )
+}
+
 /** 工作流条目解析（「项目 > 用户 > 内置」单点）：按 projectId 查项目并实时
  *  复检信任态，未信任/项目不存在时回退注册表（不 import 仓库代码）。
  *  返回条目与项目/信任态（调用方的门禁、agentCwd/session 解析复用）。 */
@@ -102,4 +120,4 @@ async function resolveWorkflowEntry(
   return { entry, project, trusted }
 }
 
-export { projectTrustState, resolveWorkflowEntry, trustGateResponse }
+export { directoryTrustGateResponse, projectTrustState, resolveWorkflowEntry, trustGateResponse }

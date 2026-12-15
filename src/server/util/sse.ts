@@ -66,27 +66,25 @@ export async function emitSseDone(
   await write
 }
 
-/** CommandResult 终态的展示文本提取（chat 通用命令腿与 workflow-run 斜杠
- *  emitter 此前各持一份同构三元：success→message、text→text）。error/compact
- *  变体不产出文本（返回空串），由调用方各自分流到 error/compact 处理。 */
-/**
- * 业务事件写入（客户端断开后不抛）。run 生命周期与 HTTP 连接解耦后，任何一次
- * 写入失败都只意味着「本连接看不到后续输出」，run 必须继续——返回值仅供调用方
- * 决定是否继续写/是否结束响应，永远不要据此中止 agent。
- */
+/** 业务事件写入（客户端断开后不抛）。run 生命周期与 HTTP 连接解耦后，任何一次
+ *  写入失败都只意味着「本连接看不到后续输出」，run 必须继续。无返回值：所固定的
+ *  hono 版本在 StreamingApi.write 内部已吞掉写入异常，断开与否这里都无法区分，
+ *  调用方永远不要据此分支或中止 agent。 */
 export async function emitSseEvent(
   stream: SSEStreamingApi,
   event: string,
   payload: unknown,
-): Promise<boolean> {
+): Promise<void> {
   try {
     await stream.writeSSE({ event, data: JSON.stringify(payload) })
-    return true
   } catch {
-    return false
+    // 本连接已断；run 归 agentManager，继续消费事件直到结束
   }
 }
 
+/** CommandResult 终态的展示文本提取（chat 通用命令腿与 workflow-run 斜杠
+ *  emitter 此前各持一份同构三元：success→message、text→text）。error/compact
+ *  变体不产出文本（返回空串），由调用方各自分流到 error/compact 处理。 */
 export function commandResultText(result: CommandResult): string {
   return result._tag === 'success' ? result.message : result._tag === 'text' ? result.text : ''
 }

@@ -186,6 +186,28 @@ describe('buildAgentDeps', () => {
     expect(denied._tag).toBe('deny')
   })
 
+  it('工具级 permission: deny 优先于 allow 规则（被禁用的工具不能被规则重新放行）', async () => {
+    const configured = {
+      ...config,
+      permission: {
+        ...config.permission,
+        rules: [{ tool: 'dangerous', action: 'allow' as const }],
+      },
+    }
+    const deps = await buildAgentDeps(configured, {
+      db,
+      cwd: process.cwd(),
+      permissionStrategy: 'safe',
+    })
+    const res = await deps.permission.check(
+      { name: 'dangerous', permission: 'deny' } as never,
+      {},
+      { cwd: process.cwd() } as never,
+    )
+    expect(res._tag).toBe('deny')
+    if (res._tag === 'deny') expect(res.reason).toContain('dangerous')
+  })
+
   it('uses nonInteractiveSafeChecker when strategy is safe', async () => {
     const deps = await buildAgentDeps(config, {
       db,

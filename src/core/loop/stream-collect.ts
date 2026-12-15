@@ -1,4 +1,4 @@
-import type { chatStream as llmChatStream } from '../../llm/provider.js'
+import { type chatStream as llmChatStream, usageOfChunk } from '../../llm/provider.js'
 import { isContextOverflowFailure } from '../../llm/provider-error.js'
 import { fallbackChatOptions } from '../../llm/routing.js'
 import { parseErrorMarker } from '../../llm/schema/errors.js'
@@ -201,11 +201,7 @@ export async function* collectStreamChunks(
           yield { _tag: 'thinking', text: chunk.text }
           break
         case 'usage':
-          usage = {
-            inputTokens: chunk.inputTokens,
-            outputTokens: chunk.outputTokens,
-            cacheRead: chunk.cacheRead,
-          }
+          usage = usageOfChunk(chunk) ?? null
           yield {
             _tag: 'usage',
             input: chunk.inputTokens,

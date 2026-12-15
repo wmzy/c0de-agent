@@ -42,6 +42,14 @@ function createNonInteractiveChecker(
   const allowSet = new Set(allowTools ?? [])
   return {
     check: async (tool: ToolDef, input: unknown, ctx: ToolContext): Promise<PermissionResult> => {
+      // 工具级 deny（permission: 'deny' = 工具被禁用）先于参数级规则，与 server
+      // 交互式 checker 同序——否则一条 allow 规则就能把被禁用的工具重新放行。
+      if (tool.permission === 'deny') {
+        return {
+          _tag: 'deny',
+          reason: `非交互模式：工具 "${tool.name}" 已被禁用（permission: deny）`,
+        }
+      }
       // 参数级规则：deny 压过一切；allow 让特定命令/路径免确认（不必 -y 全放）。
       const ruleDecision = matchPermissionRules(rules ?? [], tool.name, input, ctx.cwd)
       if (ruleDecision === 'deny') {
@@ -150,11 +158,13 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
   const memoryBackend =
     resolveMemorySettings(resolvedConfig).backend === 'sharpshooter'
       ? createSharpshooterBackend(resolvedConfig, {
-          usageListenerFor: (sessionId) =>
+          // 侧调用记账：提取按会话归属（会话 + 会话所属项目，进项目预算口径）；
+          // 后台整合无归属（null, null）。
+          usageListenerFor: (sessionId, projectId) =>
             createLlmUsageListener({
               db: opts.db,
               sessionId,
-              projectId: null,
+              projectId,
               registry: llmRegistry,
               domain: 'memory',
             }),

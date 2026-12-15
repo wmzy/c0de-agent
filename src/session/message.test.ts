@@ -6,6 +6,7 @@ import { generateId } from '../shared/index.js'
 import type { MessageContent } from '../shared/types/message.js'
 import { appendMessage, getMessageCount, getMessages, insertEntry } from './message.js'
 import { createSession } from './session.js'
+import { estimateMessageTokens } from './token.js'
 
 async function setupDB(): Promise<DB> {
   return dbHandle
@@ -154,5 +155,27 @@ describe('畸形条目解码（旧版本/导入/手改库的形状漂移）', ()
     })
     const messages = await getMessages(handle, session.id)
     expect(messages[0]?.content).toEqual([{ _tag: 'text', text: 'ok' }])
+  })
+
+  it('_tag 合法但字段形状违规的分片 → 丢弃（此前放行，续聊在 estimateTokens(123) 处 TypeError）', async () => {
+    const handle = dbHandle
+    const session = await createSession(handle, 'shape-drift')
+    await handle.db.insert(sessionEntries).values({
+      sessionId: session.id,
+      tag: 'message',
+      role: 'assistant',
+      content: [
+        { _tag: 'text' },
+        { _tag: 'text', text: 123 },
+        { _tag: 'tool_call', tool: 'bash', input: { cmd: 'ls' } },
+        { _tag: 'tool_result', id: 'c1', tool: 'bash', output: 'not-an-object' },
+        { _tag: 'text', text: 'ok' },
+      ] as never,
+      tokenCount: 0,
+    })
+    const messages = await getMessages(handle, session.id)
+    expect(messages[0]?.content).toEqual([{ _tag: 'text', text: 'ok' }])
+    // token 估算走的就是解码结果：不再因非字符串 text 抛错。
+    expect(estimateMessageTokens(messages[0]?.content ?? [])).toBeGreaterThan(0)
   })
 })

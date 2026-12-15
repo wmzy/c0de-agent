@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelRole } from '../shared/types/llm.js'
+import { resolveModelCatalogEntry } from './model-catalog.js'
 import type { Registry } from './registry.js'
 import {
   createRegistry,
@@ -78,6 +79,28 @@ describe('overrideToCapabilities', () => {
 
   it('returns empty object for empty input', () => {
     expect(overrideToCapabilities({})).toEqual({})
+  })
+
+  it('fills a missing contextWindow from the bundled catalog for a sparse override', () => {
+    // 只配了价格的声明模型：窗口取目录真实值（与 costUsdForCall 对同一覆写查价
+    // 同源），而不是 128k 保守下限；显式配置始终优先。
+    const entry = resolveModelCatalogEntry({ providerId: 'openai' }, 'gpt-4.1')
+    expect(entry?.contextWindow).toBeDefined()
+    expect(entry?.contextWindow).not.toBe(DEFAULT_MODEL_CAPABILITIES.contextWindow)
+    const caps = overrideToCapabilities(
+      { 'gpt-4.1': { costPer1kInput: 2 } },
+      { providerId: 'openai', baseURL: 'https://api.openai.com/v1' },
+    )
+    expect(caps['gpt-4.1']?.contextWindow).toBe(entry?.contextWindow)
+    expect(
+      overrideToCapabilities({ 'gpt-4.1': { contextWindow: 8_000 } }, { providerId: 'openai' })[
+        'gpt-4.1'
+      ]?.contextWindow,
+    ).toBe(8_000)
+    // 目录不认识的模型 / 未给路由归属：回退保守下限。
+    expect(overrideToCapabilities({ m: { costPer1kInput: 1 } }).m?.contextWindow).toBe(
+      DEFAULT_MODEL_CAPABILITIES.contextWindow,
+    )
   })
 })
 

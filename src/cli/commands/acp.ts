@@ -7,7 +7,6 @@ import { listRemoteAllSessions, runRemotePrint } from '../client/remote-print.js
 import {
   createRemoteSession,
   requireServeForAcp,
-  resolveRemoteProjectId,
   type ServeEndpoint,
 } from '../client/serve-client.js'
 import type { ACPHandler } from '../modes/acp.js'
@@ -42,8 +41,8 @@ function createAcpHandlers(
       const title = (params.title as string | undefined) ?? 'acp-session'
       if (opts.remote) {
         const endpoint = await requireServeForAcp()
-        const projectId = await resolveRemoteProjectId(endpoint, acpCwd)
-        const session = await createRemoteSession(endpoint, { title, projectId })
+        // 与本地分支同口径：worktreePath 落盘 cwd；cwd 已注册为项目时由服务端绑定。
+        const session = await createRemoteSession(endpoint, { title, worktreePath: acpCwd })
         return { sessionId: session.id }
       }
       const local = requireDeps()

@@ -2,8 +2,12 @@ import type { LoopDeps } from '../../core/loop.js'
 import { budgetGateEnabled, budgetOverageParts } from '../../session/usage.js'
 import type { AgentEvent } from '../../shared/types/agent.js'
 import type { Config } from '../../shared/types/config.js'
-import { resolveRemoteContinueLast, runRemotePrint } from '../client/remote-print.js'
-import type { RemotePermissionPolicy, ServeEndpoint } from '../client/serve-client.js'
+import { listRemoteAllSessions, runRemotePrint } from '../client/remote-print.js'
+import {
+  type RemotePermissionPolicy,
+  remoteRequest,
+  type ServeEndpoint,
+} from '../client/serve-client.js'
 import { runPrintMode } from '../modes/print.js'
 import type { CommandArgs } from '../parser.js'
 import { resolveStderr, resolveStdout } from './io.js'
@@ -11,23 +15,31 @@ import { resolveStderr, resolveStdout } from './io.js'
 type ChatCommandContext = {
   args: CommandArgs
   config: Config
-  /** 本地模式依赖；远程模式（serve 运行中）为 undefined。 */
-  deps?: LoopDeps
-  /** 远程模式端点（serve 运行中自动进入客户端模式）。 */
-  remote?: ServeEndpoint
-  /** 远程模式权限策略（与本地 -y/--allow 同义）。 */
-  permission?: RemotePermissionPolicy
   /** 本地/远程共用：工作目录（远程模式用于会话目录校验）。 */
   cwd: string
-  /** 权限水位横幅文案（P1-1）：dispatch 经 deps.resolvePermission 的单一决策树
-   *  产出（与实际放行 checker 同源），本命令只负责打印。 */
+  /** 权限水位横幅文案（P1-1）。本地模式由 dispatch 经 deps.resolvePermission 的
+   *  单一决策树产出（与实际放行 checker 同源）；远程模式由 remotePermission 产出。 */
   waterLevel: string
   stdout?: (s: string) => void
   stderr?: (s: string) => void
-}
+} & (
+  | {
+      /** 本地模式依赖。 */
+      deps: LoopDeps
+      remote?: undefined
+      permission?: undefined
+    }
+  | {
+      /** 远程模式端点（serve 运行中自动进入客户端模式）。 */
+      remote: ServeEndpoint
+      /** 远程模式权限策略（与本地 -y/--allow 同义）。 */
+      permission: RemotePermissionPolicy
+      deps?: undefined
+    }
+)
 
 /** 本地斜杠拦截需要 deps（远程模式由服务端处理斜杠命令）。 */
-type LocalChatCommandContext = ChatCommandContext & { deps: LoopDeps }
+type LocalChatCommandContext = Extract<ChatCommandContext, { deps: LoopDeps }>
 
 /**
  * CLI 斜杠命令拦截：与 Web chat 路由同语义（P1 跨端一致性）。
@@ -115,6 +127,52 @@ async function runSlashCommand(
   return true
 }
 
+/** 消息是否会被服务端斜杠通道接管（已知内置命令，不进模型）。远程模式下会话
+ *  先于命令创建（服务端要求 sessionId），据此在命令处理完后清掉空会话。
+ *  未知命令回退为普通消息（与 Web 端一致），不在其列。 */
+async function isSlashCommandForServer(message: string): Promise<boolean> {
+  const { createSlashRegistry, parseSlashInput } = await import('../../core/slash.js')
+  const parsed = parseSlashInput(message)
+  return !!parsed && createSlashRegistry().has(parsed.name)
+}
+
+/**
+ * 客户端模式的权限策略与横幅。服务端判定哪些调用需要确认（服务端配置与会话
+ * 覆盖为准），本 CLI 只决定如何答复确认请求——横幅如实描述这一侧，不拿本地
+ * config 推断服务端的放行水位。
+ */
+function remotePermission(
+  strategy: 'full-auto' | undefined,
+  allowTools: readonly string[] | undefined,
+): { permission: RemotePermissionPolicy; waterLevel: string } {
+  if (strategy === 'full-auto') {
+    return { permission: 'approve-all', waterLevel: '服务端要求确认的工具全部放行（-y）' }
+  }
+  if (allowTools && allowTools.length > 0) {
+    return {
+      permission: { allow: [...allowTools] },
+      waterLevel: `服务端要求确认的工具仅放行 ${allowTools.join('、')}（--allow），其余拒绝`,
+    }
+  }
+  return {
+    permission: 'deny-all',
+    waterLevel: '服务端要求确认的工具将被拒绝（非交互；加 -y 全量放行 / --allow <工具>）',
+  }
+}
+
+/** `--continue last`：最近更新的会话 id（本地库与服务端会话列表同口径）。 */
+function latestSessionId(sessions: readonly { id: string; updatedAt: number }[]): string {
+  if (sessions.length === 0) {
+    throw new Error('chat: no sessions to continue (run c0de chat once first)')
+  }
+  let latest = sessions[0] as (typeof sessions)[number]
+  for (const s of sessions) {
+    if (s.updatedAt > latest.updatedAt) latest = s
+  }
+  if (!latest.id) throw new Error('chat: no sessions to continue')
+  return latest.id
+}
+
 async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
   const message = ctx.args.positionals.join(' ').trim()
   if (!message) throw new Error('chat: a message is required (c0de chat "your question")')
@@ -128,24 +186,20 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
   // --continue last：续接最近一次会话，免手抄 UUID（P3 产品发现性）。
   if (continueId === 'last') {
     if (ctx.remote) {
-      continueId = await resolveRemoteContinueLast(ctx.remote)
-    } else if (ctx.deps) {
-      const { listAllSessions } = await import('../../session/session.js')
-      const sessions = await listAllSessions(ctx.deps.db)
-      if (sessions.length === 0) {
-        throw new Error('chat: no sessions to continue (run c0de chat once first)')
-      }
-      sessions.sort((a, b) => b.updatedAt - a.updatedAt)
-      continueId = sessions[0]?.id
-      if (!continueId) throw new Error('chat: no sessions to continue')
+      continueId = latestSessionId(await listRemoteAllSessions(ctx.remote))
     } else {
-      throw new Error('chat: internal — local or remote mode required')
+      const { listAllSessions } = await import('../../session/session.js')
+      continueId = latestSessionId(await listAllSessions(ctx.deps.db))
     }
   }
 
-  // 斜杠命令拦截：本地模式在本地执行（与 Web 同语义）；远程模式把原文发给
-  // 服务端，由服务端 chat 路由的斜杠通道执行（会话上下文在服务端）。
-  if (ctx.deps && (await runSlashCommand(message, continueId, { ...ctx, deps: ctx.deps }))) return
+  // 斜杠命令拦截：本地模式在本地执行（与 Web 同语义），会话创建之前即返回；
+  // 远程模式把原文发给服务端，由 chat 路由的斜杠通道执行（会话上下文在服务端），
+  // 命令处理完再清掉仅为承载命令创建的空会话。
+  if (ctx.deps) {
+    if (await runSlashCommand(message, continueId, { ...ctx, deps: ctx.deps })) return
+  }
+  const slashOnServer = !ctx.deps && !continueId ? await isSlashCommandForServer(message) : false
 
   // P1-4：CLI 无可恢复的「暂停」交互，budgetAction='pause'/'abort' 时在单次询问前拦截——
   // 当月金额/token 预算超支则明确拒绝并给出操作路径，而非静默放行继续烧钱。
@@ -177,7 +231,6 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
 
   // P1-1：显式打印「权限水位」，消除 Web↔CLI 的静默授权差异——未经确认的写工具在
   // 非交互下会被拒绝（default）或全自动放行（auto/-y），用户须在入口即知情。
-  // 文案由 dispatch 侧 resolvePermission 的单一决策树产出（与实际放行同源）。
   err(`[c0de] 权限水位：${ctx.waterLevel}\n`)
 
   const onEvent = (e: AgentEvent): void => {
@@ -194,25 +247,38 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
   }
 
   // 本地模式：进程内 agent；远程模式：serve 的 run（权限请求按策略回传）。
+  let createdSessionId: string | undefined
   const text = ctx.deps
     ? await runPrintMode(ctx.config, message, ctx.deps, {
         ...(model ? { model } : {}),
         ...(continueId ? { sessionId: continueId } : {}),
         onEvent,
       })
-    : await runRemotePrint(ctx.remote as ServeEndpoint, message, {
+    : await runRemotePrint(ctx.remote, message, {
         cwd: ctx.cwd,
-        permission: ctx.permission ?? 'deny-all',
+        permission: ctx.permission,
         ...(model ? { model } : {}),
         ...(continueId ? { sessionId: continueId } : {}),
         onEvent,
         stderr: err,
+        onSessionCreated: (id) => {
+          createdSessionId = id
+        },
       })
 
   if (format === 'json') {
     out(`${JSON.stringify({ text })}\n`)
   } else {
     out(`${text}\n`)
+  }
+
+  if (!continueId && createdSessionId && ctx.remote && slashOnServer) {
+    // 服务端斜杠通道已处理（未进模型）：会话只是命令载体。本地模式的斜杠在
+    // 会话创建前拦截、不留痕，这里对齐——清掉空会话，也不提示「一次性会话」。
+    await remoteRequest(ctx.remote, 'DELETE', `/api/sessions/${createdSessionId}/empty`).catch(
+      () => {},
+    )
+    return
   }
 
   // P2-5：一次性 CLI 问答（未续接）不进 Web 会话树，明确告知查看/续接途径，
@@ -226,4 +292,4 @@ async function runChatCommand(ctx: ChatCommandContext): Promise<void> {
 }
 
 export type { ChatCommandContext }
-export { runChatCommand }
+export { remotePermission, runChatCommand }

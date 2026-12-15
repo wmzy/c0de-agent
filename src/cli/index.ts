@@ -15,7 +15,7 @@ import { runSessionsCommandRemote } from './client/remote-sessions.js'
 import { discoverServe } from './client/serve-client.js'
 import { runAcpCommand } from './commands/acp.js'
 import { runAuthCommand } from './commands/auth.js'
-import { runChatCommand } from './commands/chat.js'
+import { remotePermission, runChatCommand } from './commands/chat.js'
 import { runConfigCommand } from './commands/config.js'
 import { runInitCommand } from './commands/init.js'
 import { runPluginCommand } from './commands/plugin.js'
@@ -119,6 +119,16 @@ function parseBudgetActionOption(value: string | undefined): 'warn' | 'abort' | 
   throw new Error(
     `--budget-action 仅支持 warn|abort（CLI 无恢复 UI，config 的 pause 在此等效 abort）`,
   )
+}
+
+/** 客户端模式拒绝任何 --budget-action 覆盖（chat/acp 同口径）：预算动作由服务端配置决定。 */
+function assertNoBudgetActionOverride(budgetAction: 'warn' | 'abort' | undefined): void {
+  if (budgetAction) {
+    throw new Error(
+      'serve 运行中：--budget-action 由服务端配置决定，客户端模式无法覆盖。' +
+        '请调整服务端配置，或加 --temp 使用本地临时模式。',
+    )
+  }
 }
 
 type AgentDepsOptions = {
@@ -280,26 +290,14 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       // --temp 是显式「本地不落库」逃生口，优先于客户端模式。
       const remote = allowTemp ? null : await discoverServe()
       if (remote) {
-        if (budgetAction) {
-          throw new Error(
-            'serve 运行中：--budget-action 由服务端配置决定，客户端模式无法覆盖。' +
-              '请调整服务端配置，或加 --temp 使用本地临时模式。',
-          )
-        }
+        assertNoBudgetActionOverride(budgetAction)
         const config = await loadConfig(cwd)
-        const permission =
-          strategy === 'full-auto'
-            ? ('approve-all' as const)
-            : allowTools && allowTools.length > 0
-              ? { allow: allowTools }
-              : ('deny-all' as const)
         await runChatCommand({
           args,
           config,
           cwd,
           remote,
-          permission,
-          waterLevel: resolvePermission(config, strategy, allowTools).waterLevel,
+          ...remotePermission(strategy, allowTools),
         })
         return
       }
@@ -370,12 +368,7 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       )
       const remote = args.options.temp === true ? null : await discoverServe()
       if (remote) {
-        if (budgetAction) {
-          throw new Error(
-            'serve 运行中：--budget-action 由服务端配置决定，客户端模式无法覆盖。' +
-              '请调整服务端配置，或加 --temp 使用本地临时模式。',
-          )
-        }
+        assertNoBudgetActionOverride(budgetAction)
         const config = await loadConfig(cwd)
         await runAcpCommand({ config, cwd, remote })
         return

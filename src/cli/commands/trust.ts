@@ -12,7 +12,7 @@ import type { DB } from '../../db/client.js'
 import { fromDirectory, trustProject } from '../../project/project.js'
 import { enrichProjectRiskWithGlobal, summarizeProjectRisk } from '../../project/trust.js'
 import type { ServeEndpoint } from '../client/serve-client.js'
-import { remoteRequest } from '../client/serve-client.js'
+import { remoteRequest, resolveRemoteProject } from '../client/serve-client.js'
 import type { CommandArgs } from '../parser.js'
 import { resolveWrite } from './io.js'
 
@@ -49,12 +49,7 @@ async function runTrustCommand(ctx: TrustCommandContext): Promise<void> {
   let project: { id: string; name?: string | null; worktree?: string }
   if (ctx.remote) {
     // 远程模式：注册/解析项目 + 落盘信任（同一个 serve 进程，无需拿库）。
-    project = await remoteRequest<{ id: string; name?: string | null; worktree?: string }>(
-      ctx.remote,
-      'POST',
-      '/api/projects/from-directory',
-      { directory: dir },
-    )
+    project = await resolveRemoteProject(ctx.remote, dir)
     await remoteRequest(ctx.remote, 'POST', `/api/projects/${project.id}/trust`)
   } else {
     if (!ctx.db) throw new Error('trust: 本地模式缺少数据库（内部错误）')

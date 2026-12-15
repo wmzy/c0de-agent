@@ -113,6 +113,7 @@ async function* runAgent(
           db: deps.db,
           llmRegistry: deps.llmRegistry,
           config: deps.config,
+          projectId: state.session.projectId ?? null,
           ...(deps.titleChatFn ? { chatFn: deps.titleChatFn } : {}),
         },
         state.session.id,

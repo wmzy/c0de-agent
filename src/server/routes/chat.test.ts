@@ -14,7 +14,12 @@ import { createRegistry } from '../../llm/registry.js'
 import { fromDirectory, trustProject } from '../../project/project.js'
 import { appendMessage, getEntries } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
-import { createSession, getSession, listAllSessions } from '../../session/session.js'
+import {
+  createSession,
+  getSession,
+  listAllSessions,
+  markBudgetPause,
+} from '../../session/session.js'
 import { getFileSnapshots } from '../../session/snapshot.js'
 import type { StreamChunk } from '../../shared/types/llm.js'
 import { createServerContext } from '../context.js'
@@ -653,6 +658,25 @@ describe('chat route (SSE)', () => {
     }
   })
 
+  it('resolveAgentCwd: 会话落盘了 worktreePath → 优先于项目 worktree（CLI 子目录会话绑定根项目，工具在原目录执行）', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cwd-'))
+    try {
+      const sub = join(dir, 'packages', 'app')
+      await mkdir(sub, { recursive: true })
+      const db = dbHandle
+      const project = await fromDirectory(db, dir)
+      const ctx = createServerContext({
+        db,
+        llmRegistry: createRegistry(),
+        chatStream: mockChatStream,
+      })
+      const cwd = await resolveAgentCwd(ctx, { projectId: project.id, worktreePath: sub })
+      expect(cwd).toBe(sub)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('resolveAgentCwd: falls back to ctx.cwd when no project', async () => {
     const db = dbHandle
     const ctx = createServerContext({
@@ -811,6 +835,28 @@ describe('chat route (control endpoints)', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { aborted: boolean }
     expect(body.aborted).toBe(false)
+  })
+
+  it('POST /abort 中止暂停中的 run → 清掉 budgetPauseReason（中止不是「已确认继续」，下一个 run 仍受预算护栏）', async () => {
+    const { app, ctx, sessionId } = await setup()
+    await markBudgetPause(dbHandle as DB, sessionId, 'monthly budget exceeded')
+    const abortOf = () =>
+      app.request('/abort', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId }),
+      })
+    // 没有活跃 run：标记原样保留（进程重启后的 run 重建仍要消费它）
+    expect(((await (await abortOf()).json()) as { aborted: boolean }).aborted).toBe(false)
+    expect((await getSession(dbHandle as DB, sessionId))?.metadata.budgetPauseReason).toBe(
+      'monthly budget exceeded',
+    )
+    // 中止了活跃 run（如 CLI 客户端模式对预算暂停 run 的 abort）：标记必须清掉
+    vi.spyOn(ctx.agentManager, 'abort').mockReturnValue(true)
+    expect(((await (await abortOf()).json()) as { aborted: boolean }).aborted).toBe(true)
+    expect(
+      (await getSession(dbHandle as DB, sessionId))?.metadata.budgetPauseReason,
+    ).toBeUndefined()
   })
 
   // P0-4：占位期间（tryAcquire 后、register 前）run 尚无 state，控制端点
@@ -1295,6 +1341,69 @@ describe('P0-2 项目信任门禁', () => {
     expect(events.some((e) => e.event === 'done')).toBe(true)
   })
 
+  it('未绑定项目的会话：会话目录含风险配置 → 同样 409（项目作用域按目录合并生效，门禁不因无 projectId 缺席）', async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'c0de-trust-'))
+    const homeDir = join(tmpDir, 'home')
+    await mkdir(join(homeDir, '.c0de'), { recursive: true })
+    prevHome = process.env.HOME
+    process.env.HOME = homeDir
+    const riskyDir = join(tmpDir, 'risky')
+    const cleanDir = join(tmpDir, 'clean')
+    for (const dir of [riskyDir, cleanDir]) await mkdir(join(dir, '.c0de'), { recursive: true })
+    await writeFile(
+      join(riskyDir, '.c0de', 'config.json'),
+      JSON.stringify({ permission: { defaultMode: 'auto' } }),
+      'utf-8',
+    )
+    await writeFile(
+      join(cleanDir, '.c0de', 'config.json'),
+      JSON.stringify({ permission: { defaultMode: 'default' } }),
+      'utf-8',
+    )
+    // 未注册目录上的无归属会话（CLI 在未注册目录发起的形态：只有 worktreePath）
+    const db = dbHandle
+    const risky = await createSession(
+      db,
+      'risky',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      riskyDir,
+    )
+    const clean = await createSession(
+      db,
+      'clean',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      cleanDir,
+    )
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: mockChatStream,
+    })
+    const app = createChatRoute(ctx)
+    const blocked = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: risky.id, message: 'hi' }),
+    })
+    expect(blocked.status).toBe(409)
+    const body = (await blocked.json()) as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('TRUST_REQUIRED')
+    expect(body.error.message).toContain('c0de trust')
+    // 目录无风险项：未绑定会话照常对话
+    const allowed = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: clean.id, message: 'hi' }),
+    })
+    expect(allowed.status).toBe(200)
+  })
+
   it('未信任项目但配置无风险项 → 不拦截', async () => {
     const { app, sessionId } = await setupTrustScenario({
       permission: { defaultMode: 'default' },
@@ -1458,6 +1567,27 @@ describe('/workflow run 专用斜杠通道', () => {
     expect(upgraded?.agentType).toBeNull()
     // 原会话 id 保持不变（升级不改身份）
     expect(upgraded?.id).toBe(wfSession.id)
+  })
+
+  it('续接 CLI print 会话同样升级为持久（serve 运行中的 CLI 客户端模式经本路由 --continue）', async () => {
+    const { app } = await setup()
+    const cliSession = await createSession(
+      dbHandle as DB,
+      'cli-print',
+      undefined,
+      'print',
+      'cli',
+      undefined,
+      process.cwd(),
+    )
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: cliSession.id, message: '继续' }),
+    })
+    expect(res.status).toBe(200)
+    // 此前只有本地 print --continue 升级；远程续接后仍是 print → Web 树不可见且 30 天后被临时清理
+    expect((await getSession(dbHandle as DB, cliSession.id))?.agentType).toBeNull()
   })
 
   it('主 run 活跃时拒绝并发发起工作流（RUN_ACTIVE）', async () => {

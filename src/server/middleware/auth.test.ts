@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { describe, expect, it } from 'vitest'
+import { cliTokenAllowedPath } from '../cli-token.js'
 import { createAuthMiddleware } from './auth.js'
 
 function appWith(token: string | undefined) {
@@ -184,14 +185,16 @@ describe('createAuthMiddleware', () => {
 describe('createAuthMiddleware — 本机 CLI 凭据（localToken）', () => {
   const LOCAL = 'cli-local-token'
   const DEVICE = 'device-token'
-  function appWithLocal() {
+  function appWithLocal(opts: { queryTokenPath?: (path: string) => boolean } = {}) {
     const app = new Hono()
     app.use(
       '/api/*',
       createAuthMiddleware(undefined, {
         verify: (t) => t === DEVICE,
         localToken: LOCAL,
-        localTokenPath: (p) => p.startsWith('/api/sessions') || p.startsWith('/api/chat'),
+        // 生产判定单源（app.ts cliTokenAllowedPath）：边界由这里的集成用例钉住
+        localTokenPath: cliTokenAllowedPath,
+        ...(opts.queryTokenPath ? { queryTokenPath: opts.queryTokenPath } : {}),
       }),
     )
     app.get('/api/sessions', (c) => c.json({ ok: true }))
@@ -214,9 +217,31 @@ describe('createAuthMiddleware — 本机 CLI 凭据（localToken）', () => {
     expect(res.status).toBe(401)
   })
 
-  it('CLI 凭据不接受 query token（凭据只走 Authorization 头）', async () => {
-    const res = await appWithLocal().request(`/api/sessions?token=${LOCAL}`)
-    expect(res.status).toBe(401)
+  it('权限策略端点不在 CLI 凭据范围内：PUT /api/permissions（全局默认模式写入）→ 401', async () => {
+    const app = appWithLocal()
+    app.put('/api/permissions', (c) => c.json({ ok: true }))
+    app.put('/api/permissions/:id', (c) => c.json({ ok: true }))
+    for (const path of ['/api/permissions', '/api/permissions/s1']) {
+      const res = await app.request(path, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${LOCAL}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: 'auto' }),
+      })
+      expect(res.status).toBe(401)
+    }
+  })
+
+  it('CLI 凭据不接受 query token（凭据只走 Authorization 头；即使该路径开放了 query 认证）', async () => {
+    // queryTokenPath 全开：证明拦截来自「localToken 不参与 query 分支」，而非路径未开放
+    const rejected = await appWithLocal({ queryTokenPath: () => true }).request(
+      `/api/sessions?token=${LOCAL}`,
+    )
+    expect(rejected.status).toBe(401)
+    // 对照：主凭据（verify）在同一位置经 query 可过
+    const accepted = await appWithLocal({ queryTokenPath: () => true }).request(
+      `/api/sessions?token=${DEVICE}`,
+    )
+    expect(accepted.status).toBe(200)
   })
 
   it('设备 token 仍全路径可用', async () => {

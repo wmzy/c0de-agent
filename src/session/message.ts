@@ -10,29 +10,55 @@ import { estimateMessageTokens } from './token.js'
 import type { MessageInput, SessionEntry } from './types.js'
 
 const VALID_ROLES = new Set<string>(['user', 'assistant', 'system', 'tool'])
-const VALID_PART_TAGS = new Set<string>([
-  'text',
-  'tool_call',
-  'tool_result',
-  'thinking',
-  'steering',
-  'image',
-])
+
+/**
+ * 按 MessageContent 判别字段校验分片形状——jsonb 读取（decodeContent）与导入
+ * （import.ts sanitizeContent）共用的单一口径。此前两处都只校验 `_tag` 是字符串：
+ * `{_tag:'text', text:123}` 这类类型违规分片原样放行，后续续聊在
+ * estimateTokens(123) 处 TypeError（历史会话每次对话都 500），token/protocol 层
+ * 被迫对缺字段形状逐个打补丁。结构违规的分片整体丢弃（宁少勿坏）。
+ */
+export function isWellFormedPart(p: Record<string, unknown>): boolean {
+  switch (p._tag) {
+    case 'text':
+    case 'thinking':
+    case 'steering':
+      return typeof p.text === 'string'
+    case 'tool_call':
+      return (
+        typeof p.id === 'string' &&
+        typeof p.tool === 'string' &&
+        (p.input === undefined ||
+          (typeof p.input === 'object' && p.input !== null && !Array.isArray(p.input)))
+      )
+    case 'tool_result':
+      return (
+        typeof p.id === 'string' &&
+        typeof p.tool === 'string' &&
+        typeof p.output === 'object' &&
+        p.output !== null &&
+        !Array.isArray(p.output)
+      )
+    case 'image':
+      return typeof p.mediaType === 'string' && typeof p.data === 'string'
+    default:
+      // 未知分片类型：丢弃（宁少勿坏）
+      return false
+  }
+}
 
 /**
  * 宽松内容解码：jsonb 行可能因旧版本/导入/手工改库而形状漂移。此前直接
  * `as MessageContent[]`，畸形内容会在渲染/序列化/压缩里以不可预期的方式炸掉
- * 整个会话（且每次加载都重演）。这里做最小形状校验：非法部分丢弃；整段非法
- * 时降级为一段说明文本，保证会话仍可打开与恢复，而不是 500。
+ * 整个会话（且每次加载都重演）。这里按 isWellFormedPart 校验分片形状：非法
+ * 部分丢弃；整段非法时降级为一段说明文本，保证会话仍可打开与恢复，而不是 500。
  */
 function decodeContent(raw: unknown): MessageContent[] {
   if (!Array.isArray(raw)) return [{ _tag: 'text', text: '[malformed message content omitted]' }]
   const parts: MessageContent[] = []
   for (const p of raw) {
-    if (typeof p !== 'object' || p === null) continue
-    const tag = (p as { _tag?: unknown })._tag
-    if (typeof tag !== 'string' || !VALID_PART_TAGS.has(tag)) continue
-    parts.push(p as MessageContent)
+    if (p === null || typeof p !== 'object' || Array.isArray(p)) continue
+    if (isWellFormedPart(p as Record<string, unknown>)) parts.push(p as MessageContent)
   }
   if (parts.length === 0) {
     return [{ _tag: 'text', text: '[malformed message content omitted]' }]

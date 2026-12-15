@@ -26,17 +26,18 @@ export class AgentCwdError extends Error {
   }
 }
 
-/** 按 session.projectId / worktreePath 解析 agent 工作目录：
- *  - 有 projectId → 项目 worktree（缺失/目录失效时抛错，由上层转 409）。
- *  - 无 projectId（项目已删除后从回收站恢复的会话）→ 用 worktreePath 兜底：
- *    目录失效同样抛错，绝不静默回退 serve cwd 导致 agent 在错误目录执行工具。
- *  - 两者皆无（从未绑定项目的会话，如 CLI print）→ 回退 ctx.cwd。 */
+/** 按 session.worktreePath / projectId 解析 agent 工作目录：
+ *  - 会话落盘了工作目录 → 用它（目录失效抛错，由上层转 409）。CLI 会话的
+ *    worktreePath 是发起时的 cwd：在子目录发起的会话绑定的是仓库根项目，工具
+ *    必须在原目录执行而非项目根（与本地模式一致）；rebind/恢复写入的
+ *    worktreePath 恒等于项目 worktree。
+ *  - 无 worktreePath：有 projectId → 项目 worktree（缺失/项目不存在抛错）。
+ *  - 两者皆无（从未绑定项目的会话）→ 回退 ctx.cwd。绝不静默回退到错误目录。 */
 export async function resolveAgentCwd(
   ctx: ServerContext,
   session: { projectId: string | null; worktreePath?: string | null },
 ): Promise<string> {
-  if (!session.projectId) {
-    if (!session.worktreePath) return ctx.cwd
+  if (session.worktreePath) {
     if (!existsSync(session.worktreePath)) {
       throw new AgentCwdError(
         'WORKTREE_MISSING',
@@ -45,6 +46,7 @@ export async function resolveAgentCwd(
     }
     return session.worktreePath
   }
+  if (!session.projectId) return ctx.cwd
   const project = await getProject(ctx.db, session.projectId)
   if (!project) {
     throw new AgentCwdError(

@@ -8,7 +8,7 @@ import type { ChatOptions, ProviderContext } from '../../llm/index.js'
 import type { Config } from '../../shared/types/config.js'
 import type { ChatRequest, StreamChunk } from '../../shared/types/llm.js'
 import { buildAgentDeps } from '../deps.js'
-import { runChatCommand } from './chat.js'
+import { remotePermission, runChatCommand } from './chat.js'
 
 let db: DB
 beforeAll(async () => {
@@ -214,5 +214,19 @@ describe('runChatCommand', () => {
         await rm(tmpHome, { recursive: true, force: true })
       }
     })
+  })
+})
+
+describe('remotePermission（客户端模式：策略与横幅同源）', () => {
+  it('-y → approve-all；--allow → 定向放行；缺省 → deny-all', () => {
+    const full = remotePermission('full-auto', ['read'])
+    expect(full.permission).toBe('approve-all')
+    expect(full.waterLevel).toContain('全部放行')
+    const targeted = remotePermission(undefined, ['read', 'grep'])
+    expect(targeted.permission).toEqual({ allow: ['read', 'grep'] })
+    expect(targeted.waterLevel).toContain('read、grep')
+    const denied = remotePermission(undefined, [])
+    expect(denied.permission).toBe('deny-all')
+    expect(denied.waterLevel).toContain('将被拒绝')
   })
 })

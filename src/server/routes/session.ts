@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path'
 import { type Context, Hono } from 'hono'
 import {
   ASSIST_DEADLINE_MS,
@@ -11,7 +12,7 @@ import {
 import { createSummarizerWithFallback } from '../../core/compact.js'
 import type { Config } from '../../core/config.js'
 import { createLlmUsageListener } from '../../core/side-usage.js'
-import { fromDirectory } from '../../project/index.js'
+import { fromDirectory, getByDirectory } from '../../project/index.js'
 import { archiveOriginalEntries, listArchives } from '../../session/archive.js'
 import {
   BranchPointOutOfRangeError,
@@ -195,16 +196,43 @@ function createSessionRoute(ctx: ServerContext): Hono {
     const title = typeof body.title === 'string' ? body.title : 'New Session'
     const directory = typeof body.directory === 'string' ? body.directory : undefined
     const explicitProjectId = typeof body.projectId === 'string' ? body.projectId : undefined
+    // CLI 客户端模式：白名单化来源/临时标记（'workflow' 等由服务端自建）——
+    // source='cli' 用于展示；agentType='print' 参与 30 天临时清理，只对 CLI 会话
+    // 开放（否则可造出「树里可见却被临时清理扫走」的会话）。worktreePath 是工具
+    // 执行目录（与本地 print/acp 落盘 deps.cwd 同口径）：CLI 会话必填、须为绝对
+    // 路径；非 CLI 会话的工作目录恒为项目 worktree，不接受该字段。
+    const source = body.source === 'cli' ? 'cli' : undefined
+    const agentType = source === 'cli' && body.agentType === 'print' ? 'print' : undefined
+    const worktreePath =
+      typeof body.worktreePath === 'string' && isAbsolute(body.worktreePath)
+        ? body.worktreePath
+        : undefined
+    if (source !== 'cli' && body.worktreePath !== undefined) {
+      return apiError(c, 400, 'BAD_REQUEST', 'worktreePath 仅 source=cli 会话可指定')
+    }
+    if (source === 'cli' && !worktreePath) {
+      return apiError(
+        c,
+        400,
+        'WORKTREE_PATH_REQUIRED',
+        'CLI 会话必须指定工作目录 worktreePath（绝对路径）',
+      )
+    }
     let projectId: string | undefined
     if (directory) {
       const project = await fromDirectory(ctx.db, directory)
       projectId = project.id
     } else if (explicitProjectId) {
       projectId = explicitProjectId
+    } else if (source === 'cli' && worktreePath) {
+      // cwd 已注册为项目才绑定（与本地 getByDirectory 同口径）：CLI 不替用户注册
+      // 项目——`cd ~ && c0de chat` 不得把 home 变成侧栏项目。未注册目录得到无归属
+      // 会话：工具按 worktreePath 执行，项目绑定工具由 chat 路由剔除。
+      projectId = (await getByDirectory(ctx.db, worktreePath))?.id
     }
-    // P2 修复：projectId 必填——无归属 web 会话在任何项目视图都不可见，
+    // P2 修复：web 会话 projectId 必填——无归属 web 会话在任何项目视图都不可见，
     // 且非删除孤儿无任何 UI 入口，API 直调会创建不可达会话。
-    if (!projectId) {
+    if (!projectId && source !== 'cli') {
       return apiError(
         c,
         400,
@@ -220,11 +248,6 @@ function createSessionRoute(ctx: ServerContext): Hono {
       const target = await getProjectOr404(ctx.db, c, explicitProjectId, '目标项目不存在')
       if (!target.ok) return target.response
     }
-    // CLI 客户端模式：允许携带来源/临时标记，与本地 print 会话语义一致
-    // （source='cli' 用于展示，agentType='print' 参与 30 天临时清理）。
-    // 白名单化：不接受任意 agentType/source（'workflow' 等由服务端自建）。
-    const source = body.source === 'cli' ? 'cli' : undefined
-    const agentType = body.agentType === 'print' ? 'print' : undefined
     const session = await createSession(
       ctx.db,
       title,
@@ -232,7 +255,7 @@ function createSessionRoute(ctx: ServerContext): Hono {
       agentType,
       source,
       undefined,
-      undefined,
+      worktreePath,
       undefined,
       ctx.hookRunner,
     )

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { DBConfig, DBDriver } from './types.js'
+import type { DBConfig } from './types.js'
 
 describe('DBConfig', () => {
   it('creates a pglite config with dataDir', () => {
@@ -10,12 +10,5 @@ describe('DBConfig', () => {
   it('creates a pglite config without dataDir (in-memory)', () => {
     const config: DBConfig = { driver: 'pglite' }
     expect(config.driver).toBe('pglite')
-  })
-})
-
-describe('DBDriver', () => {
-  it('仅支持 pglite（单写者嵌入式库）', () => {
-    const drivers: DBDriver[] = ['pglite']
-    expect(drivers).toHaveLength(1)
   })
 })

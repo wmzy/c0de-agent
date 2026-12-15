@@ -63,6 +63,7 @@ describe('session route', () => {
       body: JSON.stringify({
         title: 'cli-print',
         projectId: TEST_PROJECT,
+        worktreePath: '/tmp/cli-print-cwd',
         source: 'cli',
         agentType: 'print',
       }),
@@ -71,6 +72,7 @@ describe('session route', () => {
     const created = (await createRes.json()) as Session
     expect(created.source).toBe('cli')
     expect(created.agentType).toBe('print')
+    expect(created.worktreePath).toBe('/tmp/cli-print-cwd')
 
     const web = (await (await app.request('/')).json()) as Session[]
     expect(web.some((s) => s.id === created.id)).toBe(false)
@@ -94,6 +96,88 @@ describe('session route', () => {
     const created = (await res.json()) as Session
     expect(created.source).toBeNull()
     expect(created.agentType).toBeNull()
+  })
+
+  it('POST / CLI 会话：目录未注册为项目 → 无归属会话，不替用户注册项目（与本地 getByDirectory 同口径）', async () => {
+    const { app, db } = await setup()
+    const cwd = mkdtempSync(join(tmpdir(), 'c0de-cli-unbound-'))
+    try {
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'cli-print',
+          worktreePath: cwd,
+          source: 'cli',
+          agentType: 'print',
+        }),
+      })
+      expect(res.status).toBe(201)
+      const created = (await res.json()) as Session
+      expect(created.worktreePath).toBe(cwd)
+      expect(created.projectId).toBeNull()
+      // `cd ~ && c0de chat` 不得把目录变成侧栏项目：项目表只剩 setup 预置的那一行
+      const rows = await db.db.select({ id: projects.id }).from(projects)
+      expect(rows.map((r) => r.id)).toEqual([TEST_PROJECT])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('POST / CLI 会话：目录已注册为项目 → 绑定该项目，worktreePath 仍记录发起目录', async () => {
+    const { app, db } = await setup()
+    const dir = mkdtempSync(join(tmpdir(), 'c0de-cli-bound-'))
+    try {
+      const project = await fromDirectory(db, dir)
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'cli-print', worktreePath: dir, source: 'cli' }),
+      })
+      expect(res.status).toBe(201)
+      const created = (await res.json()) as Session
+      expect(created.projectId).toBe(project.id)
+      expect(created.worktreePath).toBe(dir)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('POST / CLI 会话缺 worktreePath 或非绝对路径 → 400 WORKTREE_PATH_REQUIRED', async () => {
+    const { app } = await setup()
+    for (const body of [
+      { title: 'x', source: 'cli' },
+      { title: 'x', source: 'cli', worktreePath: 'relative/dir' },
+    ]) {
+      const res = await app.request('/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      expect(res.status).toBe(400)
+      const err = (await res.json()) as APIErrorBody
+      expect(err.error.code).toBe('WORKTREE_PATH_REQUIRED')
+    }
+  })
+
+  it('POST / agentType=print 只对 source=cli 开放；非 CLI 会话不接受 worktreePath', async () => {
+    const { app } = await setup()
+    // 无 source=cli：print 被忽略（普通会话，不会被 30 天临时清理扫走）
+    const plain = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'x', projectId: TEST_PROJECT, agentType: 'print' }),
+    })
+    expect(plain.status).toBe(201)
+    expect(((await plain.json()) as Session).agentType).toBeNull()
+    // 非 CLI 会话的工作目录恒为项目 worktree
+    const rejected = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'x', projectId: TEST_PROJECT, worktreePath: '/tmp/x' }),
+    })
+    expect(rejected.status).toBe(400)
+    expect(((await rejected.json()) as APIErrorBody).error.code).toBe('BAD_REQUEST')
   })
 
   it('POST / without projectId → 400 PROJECT_REQUIRED', async () => {

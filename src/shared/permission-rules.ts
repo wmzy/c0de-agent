@@ -8,6 +8,7 @@
 
 import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { PermissionRule } from './types/config.js'
+import { realpathOfNearestExisting } from './utils/path.js'
 
 type RuleDecision = 'allow' | 'deny' | null
 
@@ -83,14 +84,23 @@ function commandOf(input: unknown): string | undefined {
   return typeof cmd === 'string' && cmd.trim() !== '' ? cmd.trim() : undefined
 }
 
-/** 路径类工具的输入字段（write/edit/read 用 path；兼容历史/外部工具的常见别名）。 */
+/** 路径类工具的输入字段（write/edit/read 用 path；lsp_rename 等用 file；兼容历史/外部工具的常见别名）。 */
 function pathOf(input: unknown): string | undefined {
   if (typeof input !== 'object' || input === null) return undefined
-  const r = input as { path?: unknown; file_path?: unknown; filePath?: unknown }
-  for (const v of [r.path, r.file_path, r.filePath]) {
+  const r = input as { path?: unknown; file_path?: unknown; filePath?: unknown; file?: unknown }
+  for (const v of [r.path, r.file_path, r.filePath, r.file]) {
     if (typeof v === 'string' && v.trim() !== '') return v.trim()
   }
   return undefined
+}
+
+/** bash 的 env 参数是否构成非空环境注入（空对象 {} 无实际注入，不算）。 */
+function hasEnvOverride(input: unknown): boolean {
+  if (typeof input !== 'object' || input === null) return false
+  const env = (input as { env?: unknown }).env
+  if (env === undefined || env === null) return false
+  if (typeof env !== 'object') return true
+  return Object.keys(env).length > 0
 }
 
 /** 命令前缀按完整词边界匹配：`git` 命中 `git status`，不命中 `gitx`。 */
@@ -99,26 +109,56 @@ function matchesCommand(command: string, prefix: string): boolean {
   return command === p || command.startsWith(`${p} `) || command.startsWith(`${p}\t`)
 }
 
-function matchesPath(pattern: string, rawPath: string, cwd: string): boolean {
-  const abs = isAbsolute(rawPath) ? resolve(rawPath) : resolve(cwd, rawPath)
-  const rel = relative(cwd, abs)
-  const candidates = [
-    abs.split(sep).join('/'),
-    rel.split(sep).join('/'),
-    pattern.startsWith('./') ? rel.split(sep).join('/') : '',
-  ].filter((s) => s !== '')
-  const re = globToRegExp(pattern.replace(/^\.\//, ''))
-  return candidates.some((c) => re.test(c))
+/** 路径在某一视角下的形态：绝对路径 + cwd 相对路径（统一 POSIX 分隔符）。 */
+type PathView = { abs: string; rel: string }
+
+/** 词法视图（纯 resolve/relative；不触碰文件系统）。 */
+function lexicalView(abs: string, cwd: string): PathView {
+  return { abs: abs.split(sep).join('/'), rel: relative(cwd, abs).split(sep).join('/') }
 }
 
-/** 单条规则是否命中（未声明任何匹配器 = 整工具规则）。 */
-function ruleMatches(rule: PermissionRule, toolName: string, input: unknown, cwd: string): boolean {
+/** glob 的书写形态：原样 + 绝对 glob 的 realpath 形态（用户按符号链接词法路径
+ *  写绝对 glob 时，真实路径视角仍能命中；真实路径口径见 utils/path.ts
+ *  realpathOfNearestExisting，与工具路径防逃逸同源）。 */
+function globForms(glob: string): string[] {
+  if (!isAbsolute(glob)) return [glob]
+  const real = realpathOfNearestExisting(glob)
+  return real === glob ? [glob] : [glob, real]
+}
+
+/** glob 是否命中某视角（绝对 glob 比绝对路径，相对 glob 比相对路径）。 */
+function viewMatches(glob: string, view: PathView): boolean {
+  const re = globToRegExp(glob.replace(/^\.\//, ''))
+  return (view.abs !== '' && re.test(view.abs)) || (view.rel !== '' && re.test(view.rel))
+}
+
+/** symlink 安全判定：同一文件可经 symlink 有多个名字，deny 取两视角并集
+ *  （任一名命中即拒绝——否则 `x -> .env` 让 `.env*` 的 deny 被 `write x` 绕过）；
+ *  allow 要求词法视角与真实视角都命中（真实落点在 glob 之外时不放行，否则
+ *  `src/docs -> ../docs` 借 `src/**` 免确认写到 glob 之外）。 */
+function matchesPath(
+  glob: string,
+  views: { lexical: PathView; real: PathView },
+  action: 'allow' | 'deny',
+): boolean {
+  const inReal = globForms(glob).some((g) => viewMatches(g, views.real))
+  if (action === 'deny') return inReal || viewMatches(glob, views.lexical)
+  return inReal && viewMatches(glob, views.lexical)
+}
+
+/** 单条规则是否命中（未声明任何匹配器 = 整工具规则）。pathViews 由调用方惰性
+ *  求值一次（realpath 有 fs 开销；同一输入的路径解析在 N 条规则间共用）。 */
+function ruleMatches(
+  rule: PermissionRule,
+  toolName: string,
+  input: unknown,
+  pathViews: () => { lexical: PathView; real: PathView } | null,
+): boolean {
   if (rule.tool !== '*' && rule.tool !== toolName) return false
   const hasCommand = rule.commandPrefix !== undefined
   const hasPath = rule.pathGlob !== undefined
   if (!hasCommand && !hasPath) return true
   const command = hasCommand ? commandOf(input) : undefined
-  const path = hasPath ? pathOf(input) : undefined
   // allow 规则不做 shell 解析：命令里出现链式/重定向元字符（`; && || | ` $( > < 换行`）
   // 一律不命中，退回交互确认——否则 `git status && rm -rf /` 这类命令会借前缀
   // 匹配整体免确认。deny 规则照常匹配（收紧方向不设限）。
@@ -130,6 +170,11 @@ function ruleMatches(rule: PermissionRule, toolName: string, input: unknown, cwd
   ) {
     return false
   }
+  // env 注入是前缀之外的行为：BASH_ENV（bash 启动即 source）、LD_PRELOAD、
+  // PATH（换掉 git/gh 等可执行文件）、GIT_CONFIG_*（注入 core.sshCommand 等）
+  // 都能让「命中前缀的命令」执行仓库自带代码。非空 env 一律不命中 allow 规则；
+  // deny 规则不受限（收紧方向不设限），空对象 {} 无实际注入、照常匹配。
+  if (hasCommand && rule.action === 'allow' && hasEnvOverride(input)) return false
   // 声明了匹配器但入参缺该字段 → 不命中（宁可回退到交互确认，不可误放行）。
   if (
     hasCommand &&
@@ -137,8 +182,11 @@ function ruleMatches(rule: PermissionRule, toolName: string, input: unknown, cwd
   ) {
     return false
   }
-  if (hasPath && (path === undefined || !rule.pathGlob?.some((g) => matchesPath(g, path, cwd)))) {
-    return false
+  if (hasPath) {
+    const views = pathViews()
+    if (views === null || !rule.pathGlob?.some((g) => matchesPath(g, views, rule.action))) {
+      return false
+    }
   }
   return true
 }
@@ -152,9 +200,25 @@ export function matchPermissionRules(
 ): RuleDecision {
   const rules = normalizePermissionRules(rawRules)
   if (rules.length === 0) return null
+  // 路径双视角惰性求值一次：词法（resolve/relative）+ 真实（realpath 最近已存在
+  // 祖先），同一次判定内所有 pathGlob 规则共用。输入无路径字段 → null。
+  let cached: { lexical: PathView; real: PathView } | null | undefined
+  const pathViews = () => {
+    if (cached !== undefined) return cached
+    const rawPath = pathOf(input)
+    cached = null
+    if (rawPath !== undefined) {
+      const abs = isAbsolute(rawPath) ? resolve(rawPath) : resolve(cwd, rawPath)
+      cached = {
+        lexical: lexicalView(abs, cwd),
+        real: lexicalView(realpathOfNearestExisting(abs), realpathOfNearestExisting(cwd)),
+      }
+    }
+    return cached
+  }
   let allowed = false
   for (const rule of rules) {
-    if (!ruleMatches(rule, toolName, input, cwd)) continue
+    if (!ruleMatches(rule, toolName, input, pathViews)) continue
     if (rule.action === 'deny') return 'deny'
     allowed = true
   }

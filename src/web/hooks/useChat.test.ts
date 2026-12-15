@@ -5,7 +5,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { createElement, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ChatState } from '@/hooks/chatState.js'
+import type { ChatState, RunStateMessage } from '@/hooks/chatState.js'
 import { reduceChatEvent } from '@/hooks/chatState.js'
 import { useChat } from '@/hooks/useChat.js'
 import { agentAPI } from '@/services/agent.js'
@@ -2424,6 +2424,326 @@ describe('useChat 切换会话作废在飞的流', () => {
     await emit({ _tag: 'text_delta', text: 'A 的后续' })
     expect(result.current.messages).toHaveLength(0)
     expect(JSON.stringify(result.current.messages)).not.toContain('A 的后续')
+  })
+})
+
+/**
+ * 回归：run 生命周期已与 SSE 连接解耦（断线不中止，显式终止走 POST /api/chat/abort），
+ * 流的收尾必须按「这条流属于谁、实例还在不在」区别对待：
+ * - 断流 ≠ run 结束：收尾走附着查证，不广播 active:false——他页附着者会据此
+ *   finishAttach，停止跟随一个仍在跑的 run（界面空闲、下一条消息撞 409 RUN_ACTIVE）。
+ * - 过期流（切会话后）与已卸载实例的收尾不得再动当前会话：attachRef 已是新会话的
+ *   闭包；卸载后重新拉起的轮询链没有任何自然终止点（预算暂停的 run 可长期挂着）。
+ */
+describe('useChat 断流收尾（连接与 run 解耦）', () => {
+  const realBroadcastChannel = globalThis.BroadcastChannel
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    globalThis.BroadcastChannel = realBroadcastChannel
+  })
+
+  type Stream = { emit: (event: unknown) => void; end: () => void; fail: (err: unknown) => void }
+  type ChatResult = { current: ReturnType<typeof useChat> }
+
+  /** 可控 SSE：每次 POST /api/chat 返回独立的 reader——emit 喂一帧、end 流结束、
+   *  fail 读取失败（signal 中止时与真实 fetch 同样拒绝读取）。/status 按 statuses
+   *  序列应答（超出重复末项）；/pending 无挂起；/steer、/abort 受理。chatStatus：
+   *  /api/chat 不起流、直接回该状态码。 */
+  function stubTransport(
+    statuses: Array<Record<string, unknown>> = [{ _tag: 'idle' }],
+    chatStatus?: number,
+    chatCode = 'RUN_STARTING',
+  ) {
+    const enc = new TextEncoder()
+    const streams: Stream[] = []
+    let statusIdx = 0
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/chat') {
+        if (chatStatus !== undefined) {
+          const error = { code: chatCode, message: '该会话的对话正在启动，请稍后重试' }
+          return Promise.resolve({
+            ok: false,
+            status: chatStatus,
+            json: async () => ({ error }),
+            text: async () => JSON.stringify({ error }),
+          })
+        }
+        type Chunk = { done: false; value: Uint8Array } | { done: true; value?: undefined }
+        // 待兑现的读取队列：sendChatMessage 串行读，同一时刻至多一个 read 在飞
+        const queue: Array<Chunk | { err: unknown }> = []
+        let waiting: { resolve: (c: Chunk) => void; reject: (e: unknown) => void } | null = null
+        const pump = () => {
+          const next = queue[0]
+          if (!next || !waiting) return
+          queue.shift()
+          const w = waiting
+          waiting = null
+          if ('err' in next) w.reject(next.err)
+          else w.resolve(next)
+        }
+        const stream: Stream = {
+          emit: (event) => {
+            queue.push({ done: false, value: enc.encode(`data: ${JSON.stringify(event)}\n\n`) })
+            pump()
+          },
+          end: () => {
+            queue.push({ done: true })
+            pump()
+          },
+          fail: (err) => {
+            queue.push({ err })
+            pump()
+          },
+        }
+        init?.signal?.addEventListener(
+          'abort',
+          () =>
+            stream.fail(
+              init.signal?.reason ?? new DOMException('The operation was aborted', 'AbortError'),
+            ),
+          { once: true },
+        )
+        streams.push(stream)
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          body: {
+            getReader: () => ({
+              read: () =>
+                new Promise<Chunk>((resolve, reject) => {
+                  waiting = { resolve, reject }
+                  pump()
+                }),
+            }),
+          },
+        })
+      }
+      const path = String(url)
+      const body = path.includes('/status')
+        ? statuses[Math.min(statusIdx++, statuses.length - 1)]
+        : path.includes('/steer')
+          ? { steered: true }
+          : path.includes('/abort')
+            ? { aborted: true }
+            : { pending: null }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => body,
+        text: async () => JSON.stringify(body),
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const streamOf = (i: number) => {
+      const s = streams[i]
+      if (!s) throw new Error(`第 ${i + 1} 条 SSE 流尚未建立`)
+      return s
+    }
+    const callsTo = (path: string) =>
+      fetchMock.mock.calls.filter(([u]) => String(u).includes(path)).length
+    return { fetchMock, streams, streamOf, callsTo }
+  }
+
+  /** 只记录的 BroadcastChannel：广播是发给他页的（本页订阅侧按 from 忽略自播）。 */
+  function stubBroadcastChannel() {
+    const posted: RunStateMessage[] = []
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        onmessage: ((ev: MessageEvent<RunStateMessage>) => void) | null = null
+        postMessage(msg: RunStateMessage) {
+          posted.push(msg)
+        }
+        close() {}
+      },
+    )
+    return posted
+  }
+
+  function renderChat() {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children)
+    return renderHook(({ id }: { id: string }) => useChat(id), {
+      wrapper,
+      initialProps: { id: 's1' },
+    })
+  }
+
+  it('卸载后才断流：不再附着查证、不重新拉起轮询', async () => {
+    vi.useFakeTimers()
+    const { callsTo, streamOf } = stubTransport([{ _tag: 'running' }])
+    const { result, unmount } = renderChat()
+    let sent: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sent = result.current.sendMessage('hi')
+    })
+    unmount()
+    // 卸载后服务端才断开连接（run 仍在跑）：断流收尾落在已卸载的实例上
+    await act(async () => {
+      streamOf(0).end()
+      await sent
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(callsTo('/status')).toBe(0)
+  })
+
+  it.each<[string, (s: Stream) => void]>([
+    ['未收到 done 即断流', (s) => s.end()],
+    ['读取失败（fetch reject，无 status）', (s) => s.fail(new TypeError('Failed to fetch'))],
+  ])('切会话后旧会话%s：不附着新会话、不广播旧会话 run 结束', async (_kind, drop) => {
+    vi.useFakeTimers()
+    const posted = stubBroadcastChannel()
+    const { callsTo, streamOf } = stubTransport([{ _tag: 'running' }])
+    const { result, rerender } = renderChat()
+    let sent: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sent = result.current.sendMessage('hi')
+    })
+    rerender({ id: 's2' })
+    await act(async () => {
+      drop(streamOf(0))
+      await sent
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    // run 仍在服务端跑：不附着（attachRef 已是新会话的闭包），也不广播 run 结束
+    expect(callsTo('/status')).toBe(0)
+    expect(posted.map((m) => [m.sessionId, m.active])).toEqual([['s1', true]])
+    // 断流的失败原因与中断态不落进新会话
+    expect(result.current.interrupted).toBe(false)
+    expect(result.current.lastFailure.current.reason).toBeNull()
+    await expect(sent).resolves.toBe(false)
+  })
+
+  it('断流而服务端 run 仍在跑：附着查证并撤掉中断入口，不广播 run 结束', async () => {
+    vi.useFakeTimers()
+    const posted = stubBroadcastChannel()
+    const { callsTo, streamOf } = stubTransport([{ _tag: 'running' }, { _tag: 'idle' }])
+    const { result } = renderChat()
+    let sent: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sent = result.current.sendMessage('hi')
+    })
+    await act(async () => {
+      streamOf(0).fail(new TypeError('Failed to fetch'))
+      await sent
+    })
+    // 断流≠run 结束：attach 读到 running → 进入附着态
+    expect(callsTo('/status')).toBe(1)
+    expect(result.current.isStreaming).toBe(true)
+    expect(result.current.attachedRun).toBe(true)
+    expect(result.current.interrupted).toBe(false)
+    expect(posted.map((m) => [m.sessionId, m.active])).toEqual([['s1', true]])
+    // run 结束（轮询读到 idle）→ 正常收尾
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100)
+    })
+    expect(result.current.isStreaming).toBe(false)
+    expect(result.current.attachedRun).toBe(false)
+  })
+
+  it.each<[string, number | undefined, (h: { stream?: Stream; result: ChatResult }) => void]>([
+    [
+      '收到 done',
+      undefined,
+      ({ stream }) => {
+        stream?.emit({ _tag: 'done' })
+        stream?.end()
+      },
+    ],
+    [
+      '收到服务端 error 事件',
+      undefined,
+      ({ stream }) => {
+        stream?.emit({
+          _tag: 'error',
+          error: { _tag: 'provider', message: 'boom', retryable: false },
+        })
+        stream?.end()
+      },
+    ],
+    ['请求被服务端拒绝（HTTP 409）', 409, () => {}],
+    ['用户显式终止', undefined, ({ result }) => result.current.abort()],
+  ])('正常收尾（%s）：广播 run 结束且恰好一次', async (_name, chatStatus, finish) => {
+    vi.useFakeTimers()
+    const posted = stubBroadcastChannel()
+    const { callsTo, streams } = stubTransport([{ _tag: 'idle' }], chatStatus)
+    const { result } = renderChat()
+    let sent: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sent = result.current.sendMessage('hi')
+    })
+    await act(async () => {
+      finish({ stream: streams[0], result })
+      await sent
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    // 启动一次、结束一次；正常收尾不附着
+    expect(posted.map((m) => [m.sessionId, m.active])).toEqual([
+      ['s1', true],
+      ['s1', false],
+    ])
+    expect(callsTo('/status')).toBe(0)
+  })
+
+  // 他页先发起、本页发送撞 409 RUN_ACTIVE：会话确有活跃 run，本流启动时的
+  // active:true 恰好成立，收尾再广播 active:false 会把附着在该 run 上的他页收尾成空闲。
+  it('409 RUN_ACTIVE（run 由他页发起）：不广播 run 结束', async () => {
+    vi.useFakeTimers()
+    const posted = stubBroadcastChannel()
+    const { callsTo } = stubTransport([{ _tag: 'running' }], 409, 'RUN_ACTIVE')
+    const { result } = renderChat()
+    let sent: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sent = result.current.sendMessage('hi')
+    })
+    await act(async () => {
+      await sent
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    expect(result.current.error).toBe('该会话已有进行中的对话')
+    expect(posted.map((m) => [m.sessionId, m.active])).toEqual([['s1', true]])
+    expect(callsTo('/status')).toBe(0)
+  })
+
+  // 过期流的 finally 此前无条件清 streamingRef：新会话自己起的流还在飞，却被旧会话的
+  // 收尾清成「未流式」——追加指令被入口判成「对话已结束」而根本不发出去，附着入口也失守。
+  it('旧会话流收尾不清掉新会话的流式态：新会话的追加指令照常送达', async () => {
+    vi.useFakeTimers()
+    const { callsTo, streamOf } = stubTransport()
+    const { result, rerender } = renderChat()
+    let sentA: Promise<boolean> = Promise.resolve(true)
+    act(() => {
+      sentA = result.current.sendMessage('A')
+    })
+    rerender({ id: 's2' })
+    act(() => {
+      void result.current.sendMessage('B')
+    })
+    // A 的 run 结束（旧会话的流正常收尾），B 仍在流式
+    await act(async () => {
+      streamOf(0).emit({ _tag: 'done' })
+      streamOf(0).end()
+      await sentA
+    })
+    expect(result.current.isStreaming).toBe(true)
+    let accepted: Promise<boolean> = Promise.resolve(false)
+    await act(async () => {
+      accepted = result.current.steer('只对 B 说的指令')
+    })
+    expect(callsTo('/steer')).toBe(1)
+    expect(result.current.error).toBeNull()
+    await expect(accepted).resolves.toBe(true)
   })
 })
 

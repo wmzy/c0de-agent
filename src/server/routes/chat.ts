@@ -62,7 +62,11 @@ import {
   emitSseText,
   startHeartbeat,
 } from '../util/sse.js'
-import { resolveWorkflowEntry, trustGateResponse } from './trust-gate.js'
+import {
+  directoryTrustGateResponse,
+  resolveWorkflowEntry,
+  trustGateResponse,
+} from './trust-gate.js'
 import { createSlashWorkflowEmitter, runWorkflowChannel } from './workflow-run.js'
 
 /** readSessionIdBody 的判别结果：ok=false 时 response 为可直接 return 的 400。 */
@@ -212,10 +216,10 @@ async function restoreChatSession(
   })
   if (!live.ok) return live
   const session = live.session
-  // P1-3：继续对话的 workflow 会话升级为持久会话——「续接即持久」此前仅
-  // 覆盖 CLI print（upgradeTemporarySession 只被 print --continue 调用），
-  // workflow 会话在 Web 继续追问后仍会被 30 天临时清理移入回收站。
-  if (session.agentType === 'workflow') {
+  // 「续接即持久」：继续对话的临时会话（CLI print / workflow）升级为持久会话——
+  // 否则 30 天临时清理会把用户显式续接的历史移入回收站。print 此前只由本地
+  // print --continue 升级；serve 运行中的 CLI 客户端模式经本路由续接，同口径。
+  if (session.agentType === 'print' || session.agentType === 'workflow') {
     await upgradeTemporarySession(ctx.db, sessionId).catch(() => {
       // 升级失败不阻塞对话（最坏仍按临时会话清理）
     })
@@ -278,6 +282,13 @@ async function resolveChatProjectEnv(
       const response = trustGateResponse(c, project)
       if (response) return { ok: false, response }
     }
+  } else if (cwd !== ctx.cwd) {
+    // 未绑定项目的会话（CLI 在未注册目录发起 / 项目删除后的孤儿）：项目作用域
+    // 配置仍按会话目录合并生效（见 resolveSessionScope），信任门禁必须同口径
+    // 覆盖——否则未信任仓库的 .c0de/config.json 经未绑定会话绕过确认（与 CLI
+    // 本地模式的 enforceProjectTrust 对称：Web 拦、CLI 也不裸奔）。
+    const response = directoryTrustGateResponse(c, cwd)
+    if (response) return { ok: false, response }
   }
   return {
     ok: true,
@@ -839,6 +850,7 @@ async function streamAgentRun(
           try {
             ctx.memoryBackend.startExtractor({
               sessionId,
+              projectId: session.projectId,
               cwd,
               // DB Message → 提取器的扁平 {role, content}（只取文本，忽略结构）。
               messages: (await getMessages(ctx.db, sessionId)).map((m) => ({
@@ -857,7 +869,7 @@ async function streamAgentRun(
 
         // 刻意不在 stream.onAbort 里中止 agent：run 生命周期归 agentManager，
         // 与 HTTP 连接解耦（刷新/断网/合盖只结束「观看」，由 /status 轮询附着；
-        // 显式终止走 POST /api/agents/:id/abort）。写入失败的兜底见 emitSseEvent。
+        // 显式终止走 POST /api/chat/abort）。写入失败的兜底见 emitSseEvent。
 
         // 跟踪 done 事件是否已发送：agentLoop 正常完成时 yield done；
         // 但 error/abort/max_turns 等路径不 yield done，需在 finally 补发。
@@ -1003,7 +1015,12 @@ function createChatRoute(ctx: ServerContext): Hono {
     // 工作流运行期间发起会话无主 run：中止请求路由到实际的工作流 run。
     const target = resolveControlTarget(ctx, c, parsed.sessionId)
     if (!target.ok) return target.response
-    return c.json({ aborted: ctx.agentManager.abort(target.targetId) })
+    const aborted = ctx.agentManager.abort(target.targetId)
+    // 用户显式终止暂停中的 run（预算超支暂停）时清掉 budgetPauseReason 标记：
+    // 它只表示「暂停期间进程重启后，重建的 run 跳过本次预算检查」（已确认继续
+    // 的延续），中止并非确认继续——留着会让该会话的下一个 run 整轮跳过预算护栏。
+    if (aborted) await consumeBudgetPauseMarker(ctx.db, parsed.sessionId).catch(() => {})
+    return c.json({ aborted })
   })
 
   app.post('/pause', async (c) => {
