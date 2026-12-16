@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '../../core/config.js'
 import { runChatCommand } from '../commands/chat.js'
 import type { CommandArgs } from '../parser.js'
@@ -65,12 +65,25 @@ function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   })
 }
 
-type ChatMode = 'approve' | 'paused' | 'open' | 'heartbeat' | 'silent'
+type ChatMode =
+  | 'approve'
+  | 'paused'
+  | 'open'
+  | 'heartbeat'
+  | 'silent'
+  /** 首个未带 confirmSegmentBreak 的请求返回 409 SEGMENT_BREAK_REQUIRED（与真实路由同型）。 */
+  | 'segment-break'
+  /** 每个聊天请求都返回 409 TRUST_REQUIRED（不得重试的 409 家族）。 */
+  | 'trust-blocked'
+  /** 权限请求后先发 permission_timeout（宽限期内仍接受答复），其余同 approve 流程。 */
+  | 'permission-timeout'
 
 type FakeServe = {
   dataDir: string
   state: FakeState
   setChatMode: (mode: ChatMode) => void
+  /** approve 流程逐个请求确认的工具清单（缺省 ['write']；toolCallId = t1, t2…）。 */
+  setPermissionTools: (tools: string[]) => void
   close: () => Promise<void>
 }
 
@@ -89,6 +102,7 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
     emptyDeletes: [],
   }
   let mode: ChatMode = 'approve'
+  let permissionTools: string[] = ['write']
   const pendingConfirms = new Map<string, (approved: boolean) => void>()
   // 假服务里的定时器统一登记，close 时清空（否则会拖到用例结束后才触发）。
   const timers = new Set<ReturnType<typeof setTimeout>>()
@@ -185,6 +199,16 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
     if (url.pathname === '/api/chat' && req.method === 'POST') {
       const body = await readJson(req)
       state.chatBodies.push(body)
+      if (mode === 'segment-break' && body.confirmSegmentBreak !== true) {
+        return json(
+          res,
+          { error: { code: 'SEGMENT_BREAK_REQUIRED', message: '切换模型将开启新段' } },
+          409,
+        )
+      }
+      if (mode === 'trust-blocked') {
+        return json(res, { error: { code: 'TRUST_REQUIRED', message: '项目需要信任' } }, 409)
+      }
       res.writeHead(200, { 'Content-Type': 'text/event-stream' })
       if (mode === 'paused') {
         sse(res, 'status_change', {
@@ -218,23 +242,34 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
         }
         return
       }
-      sse(res, 'permission_required', {
-        _tag: 'permission_required',
-        toolCallId: 't1',
-        tool: 'write',
-        input: { path: 'a.txt' },
-      })
-      const approved = await new Promise<boolean>((resolve) => {
-        pendingConfirms.set('t1', resolve)
-        later(5000, () => resolve(false))
-      })
-      sse(res, 'tool_call_end', {
-        _tag: 'tool_call_end',
-        id: 't1',
-        result: approved
-          ? { _tag: 'success', output: 'ok' }
-          : { _tag: 'deny', reason: 'User denied permission' },
-      })
+      // 权限问答：对 permissionTools 逐个发 permission_required，等客户端回传确认
+      for (const [i, tool] of permissionTools.entries()) {
+        const toolCallId = `t${i + 1}`
+        const input = { path: 'a.txt' }
+        sse(res, 'permission_required', { _tag: 'permission_required', toolCallId, tool, input })
+        if (mode === 'permission-timeout') {
+          // 服务端紧接着发超时提示（真实场景：该请求早已发出并超时，如经其他通道
+          // 挂起）；pending 在宽限期内仍接受答复
+          sse(res, 'permission_timeout', {
+            _tag: 'permission_timeout',
+            toolCallId,
+            tool,
+            input,
+            timeoutAction: 'deny',
+          })
+        }
+        const approved = await new Promise<boolean>((resolve) => {
+          pendingConfirms.set(toolCallId, resolve)
+          later(5000, () => resolve(false))
+        })
+        sse(res, 'tool_call_end', {
+          _tag: 'tool_call_end',
+          id: toolCallId,
+          result: approved
+            ? { _tag: 'success', output: 'ok' }
+            : { _tag: 'deny', reason: 'User denied permission' },
+        })
+      }
       sse(res, 'text_delta', { _tag: 'text_delta', text: 'hello' })
       sse(res, 'done', { _tag: 'done' })
       return res.end()
@@ -259,6 +294,9 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
     state,
     setChatMode: (m) => {
       mode = m
+    },
+    setPermissionTools: (tools) => {
+      permissionTools = tools
     },
     close: async () => {
       for (const t of timers) clearTimeout(t)
@@ -348,6 +386,44 @@ describe('discoverServe', () => {
       expect(Array.isArray(sessions)).toBe(true)
     } finally {
       await fake.close()
+    }
+  })
+})
+
+// serve-info.host 是 serve 的监听地址，未必是 CLI 可连的地址：通配地址走回环、
+// 裸 IPv6 加方括号、`localhost` 原样保留（改写成 127.0.0.1 在只解析到 ::1 的
+// 机器上探活失败，客户端模式静默失效）。
+describe('discoverServe — serve-info.host → 可连地址', () => {
+  it.each([
+    [undefined, '127.0.0.1'],
+    ['0.0.0.0', '127.0.0.1'],
+    ['::', '127.0.0.1'],
+    ['[::]', '127.0.0.1'],
+    ['localhost', 'localhost'],
+    ['::1', '[::1]'],
+    ['192.168.1.5', '192.168.1.5'],
+  ])('host=%j → %s', async (host, expected) => {
+    const dir = mkdtempSync(join(tmpdir(), 'c0de-cli-host-'))
+    process.env.C0DE_DB_DIR = dir
+    writeFileSync(
+      join(dir, 'serve-info.json'),
+      JSON.stringify({ pid: process.pid, port: 4321, host }),
+    )
+    const probed: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        probed.push(url)
+        return new Response('{}', { status: 200 })
+      }),
+    )
+    try {
+      const endpoint = await discoverServe()
+      expect(probed).toEqual([`http://${expected}:4321/api/health`])
+      expect(endpoint?.baseUrl).toBe(`http://${expected}:4321`)
+    } finally {
+      vi.unstubAllGlobals()
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })
@@ -481,6 +557,90 @@ describe('runRemotePrint（客户端 chat）', () => {
           idleTimeoutMs: 200,
         }),
       ).rejects.toThrow(/等待服务端输出超时.*run 可能仍在服务端继续/)
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it('--allow 定向放行：名单内工具 approved=true，名单外 approved=false 并提示', async () => {
+    const fake = await startFakeServe()
+    fake.setPermissionTools(['read', 'write'])
+    process.env.C0DE_DB_DIR = fake.dataDir
+    try {
+      const endpoint = await discoverServe()
+      const err: string[] = []
+      const text = await runRemotePrint(endpoint as never, 'hi', {
+        cwd: '/w',
+        permission: { allow: ['read'] },
+        stderr: (s) => err.push(s),
+      })
+      expect(text).toBe('hello')
+      expect(fake.state.confirmations).toEqual([
+        { toolCallId: 't1', approved: true },
+        { toolCallId: 't2', approved: false },
+      ])
+      expect(err.join('')).toContain('工具「write」需要确认，已拒绝')
+      expect(err.join('')).not.toContain('工具「read」')
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it('permission_timeout：提示超时，答复仍照常送达（宽限期内服务端仍接受）', async () => {
+    const fake = await startFakeServe()
+    fake.setChatMode('permission-timeout')
+    process.env.C0DE_DB_DIR = fake.dataDir
+    try {
+      const endpoint = await discoverServe()
+      const err: string[] = []
+      const text = await runRemotePrint(endpoint as never, 'hi', {
+        cwd: '/w',
+        permission: 'approve-all',
+        stderr: (s) => err.push(s),
+      })
+      expect(text).toBe('hello')
+      expect(err.join('')).toContain('权限确认已超时')
+      expect(fake.state.confirmations).toEqual([{ toolCallId: 't1', approved: true }])
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it('SEGMENT_BREAK_REQUIRED → 自动确认一次后重发（CLI --model 是用户明示）', async () => {
+    const fake = await startFakeServe()
+    fake.setChatMode('segment-break')
+    process.env.C0DE_DB_DIR = fake.dataDir
+    try {
+      const endpoint = await discoverServe()
+      const text = await runRemotePrint(endpoint as never, 'hi', {
+        cwd: '/w',
+        model: 'other-model',
+        permission: 'approve-all',
+      })
+      expect(text).toBe('hello')
+      expect(fake.state.chatBodies).toHaveLength(2)
+      expect(fake.state.chatBodies[0]).toMatchObject({ sessionId: 's1', model: 'other-model' })
+      expect(fake.state.chatBodies[0]?.confirmSegmentBreak).toBeUndefined()
+      expect(fake.state.chatBodies[1]).toMatchObject({ confirmSegmentBreak: true })
+    } finally {
+      await fake.close()
+    }
+  })
+
+  it('其他 409（如 TRUST_REQUIRED）不重试：原样抛出服务端文案与错误码', async () => {
+    const fake = await startFakeServe()
+    fake.setChatMode('trust-blocked')
+    process.env.C0DE_DB_DIR = fake.dataDir
+    try {
+      const endpoint = await discoverServe()
+      await expect(
+        runRemotePrint(endpoint as never, 'hi', { cwd: '/w', permission: 'approve-all' }),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining('项目需要信任'),
+        status: 409,
+        code: 'TRUST_REQUIRED',
+      })
+      expect(fake.state.chatBodies).toHaveLength(1)
     } finally {
       await fake.close()
     }

@@ -239,7 +239,9 @@ const chatStream = async function* (
     try {
       for await (const sc of streamTarget(ctx, request, target, chain)) {
         started = true
-        yield sc
+        // usage chunk 标注实际服务路由：回退链在首个 chunk 前切到 fallback 目标后，
+        // 记账/定价必须归属到真正产出该用量的 provider/模型（价目可能不同）。
+        yield sc._tag === 'usage' ? { ...sc, provider: target.provider, model: target.model } : sc
       }
       return
     } catch (error) {
@@ -259,23 +261,41 @@ const chatStream = async function* (
  *  collectStreamResult 是同一遍历的完整版本：额外返回 usage，供侧信道调用
  *  （摘要/记忆/顾问/标题）记账——此前这些调用丢弃 usage chunk，成本面板与
  *  预算护栏看不到它们。 */
-type UsageTokens = Omit<LlmCallUsage, 'provider' | 'model'>
+/** 账本记录（LlmCallUsage）去掉路由归属后的 token 部分；usage chunk 自带实际
+ *  服务路由（chatStream 回退后标注）时附带 provider/model，否则由记账边界的
+ *  usageRecord 归请求路由。 */
+type UsageTokens = Omit<LlmCallUsage, 'provider' | 'model'> &
+  Partial<Pick<LlmCallUsage, 'provider' | 'model'>>
 
 type CollectedStream = {
   text: string
   usage?: UsageTokens
 }
 
-/** 账本记录（LlmCallUsage）去掉路由归属后的 token 部分；provider/model 由记账
- *  边界（chat 的 onUsage / 各侧调用点）补上。 */
 const usageOfChunk = (chunk: StreamChunk): UsageTokens | undefined =>
   chunk._tag === 'usage'
     ? {
         inputTokens: chunk.inputTokens,
         outputTokens: chunk.outputTokens,
         ...(chunk.cacheRead !== undefined ? { cacheRead: chunk.cacheRead } : {}),
+        ...(chunk.provider !== undefined ? { provider: chunk.provider } : {}),
+        ...(chunk.model !== undefined ? { model: chunk.model } : {}),
       }
     : undefined
+
+/** 账本记录归属：usage 自带实际服务路由时用它，否则归请求路由。主循环与
+ *  compact / memory / 标题等侧信道调用点共用——此前各处一律归请求路由，回退
+ *  目标实际服务的调用按请求路由的价目记账。 */
+const usageRecord = (
+  usage: UsageTokens,
+  requested: { provider: string; model: string },
+): LlmCallUsage => ({
+  provider: usage.provider ?? requested.provider,
+  model: usage.model ?? requested.model,
+  inputTokens: usage.inputTokens,
+  outputTokens: usage.outputTokens,
+  ...(usage.cacheRead !== undefined ? { cacheRead: usage.cacheRead } : {}),
+})
 
 const collectStreamResult = async (
   stream: AsyncIterable<StreamChunk>,
@@ -297,8 +317,8 @@ const collectStreamResult = async (
 
 /** Non-streaming chat: consume the stream and return the final text.
  *  不传 throwOnErrorChunk：保持吞错现状（error chunk 静默终止累积、返回半截文本）。
- *  onUsage：流中的 usage 按本次请求的路由归属上报（标题生成等侧信道调用经此
- *  记账，归属口径与 compact/memory 侧调用一致）；监听器同步且自行降级。 */
+ *  onUsage：流中的 usage 归属到实际服务路由（回退目标服务时归该目标，见
+ *  usageRecord）上报——标题生成等侧信道调用经此记账；监听器同步且自行降级。 */
 const chat = async (
   ctx: ProviderContext,
   request: ChatRequest,
@@ -307,9 +327,7 @@ const chat = async (
 ): Promise<string> => {
   const collected = await collectStreamResult(chatStream(ctx, request, options))
   const usage = collected.usage
-  if (usage && opts?.onUsage) {
-    opts.onUsage({ provider: options.provider, model: options.model, ...usage })
-  }
+  if (usage && opts?.onUsage) opts.onUsage(usageRecord(usage, options))
   return collected.text
 }
 
@@ -322,4 +340,5 @@ export {
   toInternalMessage,
   toStreamChunk,
   usageOfChunk,
+  usageRecord,
 }

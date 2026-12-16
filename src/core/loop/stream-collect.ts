@@ -39,8 +39,8 @@ export type StreamCollectResult = {
   thinking: string[]
   /** 解析后的 tool call（含容错标记的入参） */
   toolCalls: Map<string, CollectedToolCall>
-  /** usage 统计（input/output/cacheRead） */
-  usage: { inputTokens: number; outputTokens: number; cacheRead?: number } | null
+  /** usage 统计（input/output/cacheRead + 实际服务路由 provider/model） */
+  usage: ReturnType<typeof usageOfChunk> | null
   /** 非正常停止原因（length / content_filter），完成分支据此判断是否被截断 */
   truncated: FinishReason | null
   /** 流中出现过 error chunk */

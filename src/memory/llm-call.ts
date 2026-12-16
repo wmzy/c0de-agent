@@ -2,7 +2,7 @@
 // required，逼模型以唯一工具调用产出结构化结果。参照 core/compact.ts 的
 // summarizer 形态（registry + fallbackChatOptions），但按工具调用而非纯文本收口。
 
-import { chatStream, usageOfChunk } from '../llm/provider.js'
+import { chatStream, usageOfChunk, usageRecord } from '../llm/provider.js'
 import { DEFAULT_MODEL_CAPABILITIES, type Registry, resolveRoute } from '../llm/registry.js'
 import { fallbackChatOptions } from '../llm/routing.js'
 import type { Config } from '../shared/types/config.js'
@@ -133,7 +133,8 @@ export async function callToolRequired(opts: {
         break
     }
   }
-  if (usage && opts.onUsage) opts.onUsage({ provider, model, ...usage })
+  // 归属实际服务路由：记忆调用带 fallbackChatOptions 回退链，fallback 目标服务的调用归该目标
+  if (usage && opts.onUsage) opts.onUsage(usageRecord(usage, { provider, model }))
   return { toolCalls, finishReason }
 }
 

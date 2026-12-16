@@ -36,7 +36,7 @@ function baseOpts() {
 }
 
 describe('callToolRequired — 侧调用记账', () => {
-  it('把 usage chunk 报给 onUsage（provider/model 用解析后的实际路由）', async () => {
+  it('把 usage chunk 报给 onUsage（chunk 未标注回退目标时归请求路由）', async () => {
     chatStreamMock.mockReturnValue(
       streamOf([
         { _tag: 'tool_call_start', id: 't1', name: 'record' },
@@ -54,6 +54,23 @@ describe('callToolRequired — 侧调用记账', () => {
       inputTokens: 10,
       outputTokens: 5,
       cacheRead: 3,
+    })
+  })
+
+  it('usage chunk 自带回退目标路由时归属该目标（请求路由只是首选，未必实际服务）', async () => {
+    chatStreamMock.mockReturnValue(
+      streamOf([
+        { _tag: 'usage', inputTokens: 10, outputTokens: 5, provider: 'backup', model: 'small' },
+        { _tag: 'done' },
+      ]),
+    )
+    const onUsage = vi.fn()
+    await callToolRequired({ ...baseOpts(), onUsage })
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'backup',
+      model: 'small',
+      inputTokens: 10,
+      outputTokens: 5,
     })
   })
 

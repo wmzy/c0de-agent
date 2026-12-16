@@ -2,8 +2,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createRegistry, type Registry, registerProvider } from '../llm/registry.js'
-import type { Config } from '../shared/types/config.js'
 import {
   admitDelta,
   buildExtractionEnvelope,
@@ -13,8 +11,8 @@ import {
   passesExtractionGate,
   runExtraction,
 } from './extract.js'
-import type { MemoryLlmCall, MemoryToolCallResult } from './llm-call.js'
 import { listDeltas } from './storage.js'
+import { fakeConfig, fakeRegistry, llmReturning } from './test-utils.js'
 
 let root: string
 
@@ -25,52 +23,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
-
-function fakeRegistry(): Registry {
-  const registry = createRegistry()
-  registerProvider(registry, { name: 'test', baseURL: 'http://localhost:1', apiKey: 'k' })
-  return registry
-}
-
-function fakeConfig(memory: Partial<NonNullable<Config['memory']>> = {}): Config {
-  return {
-    providers: [{ name: 'test', protocol: 'openai', apiKey: 'k', baseURL: 'http://localhost:1' }],
-    defaultProvider: 'test',
-    defaultModel: 'm1',
-    roleRouting: {},
-    fallback: { enabled: false, maxRetries: 0, retryDelay: 0 },
-    compaction: { enabled: false, threshold: 0.8, reserveTokens: 8000, keepRecentTokens: 4000 },
-    tools: { enabled: ['*'], disabled: [] },
-    plugins: { enabled: [] },
-    mcpServers: [],
-    slashCommands: { enabled: ['*'] },
-    contextFiles: { enabled: true, extra: [] },
-    magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
-    lsp: { servers: {} },
-    theme: 'system',
-    toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
-    security: { authEnabled: false, allowedOrigins: [] },
-    websearch: { provider: 'auto' },
-    agents: { subagentConcurrency: 3 },
-    permission: { defaultMode: 'default' },
-    usage: { monthlyBudgetUsd: 0 },
-    update: { enabled: false, intervalMs: 3_600_000, initialDelayMs: 10_000 },
-    memory: {
-      backend: 'sharpshooter',
-      sharpshooter: {
-        intervalMinutes: 5,
-        minPromptLength: 16,
-        injectionTokenLimit: 15000,
-        maxFileLines: 120,
-      },
-      ...memory,
-    },
-  }
-}
-
-function llmReturning(toolCalls: { name: string; arguments: unknown }[]): MemoryLlmCall {
-  return async (): Promise<MemoryToolCallResult> => ({ toolCalls, finishReason: 'tool-calls' })
-}
 
 const CANDIDATE = {
   kind: 'constraint',

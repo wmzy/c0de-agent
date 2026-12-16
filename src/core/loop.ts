@@ -19,7 +19,7 @@ import { discoverContextFiles, EMPTY_CONTEXT_FILES } from './context-files.js'
 import { getLogger } from './logger.js'
 import { compactContext, runCompactionIfNeeded } from './loop/compaction.js'
 import { persistAssistantAndTools } from './loop/persist.js'
-import { manageSegment } from './loop/segment.js'
+import { manageSegment, servedRoute } from './loop/segment.js'
 import {
   collectStreamChunks,
   isParseErrorInput,
@@ -430,19 +430,19 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
     // MODEL_CATALOG（scripts/gen-models.mjs 生成，见 llm/model-catalog.ts）——
     // 未登记模型不再恒 $0。仍未知（目录也无此模型）：provider 未注册/解析
     // 失败，或两处均未声明价格。
+    // 成本按实际服务路由定价（回退目标的价目可能不同）；上下文窗口仍按会话
+    // 请求的模型——token 预算是「这个会话的模型」的口径。
+    const served = servedRoute(collected.usage, state.config)
     let computedCost: number | null = null
     try {
-      const { route, capabilities } = resolveRoute(
-        deps.llmRegistry,
-        state.config.provider,
-        state.config.model,
-      )
-      contextWindow = capabilities.contextWindow
+      contextWindow = resolveRoute(deps.llmRegistry, state.config.provider, state.config.model)
+        .capabilities.contextWindow
+      const { route, capabilities } = resolveRoute(deps.llmRegistry, served.provider, served.model)
       const inputTokens = collected.usage?.inputTokens ?? 0
       const outputTokens = collected.usage?.outputTokens ?? 0
       computedCost = costUsdForCall(
-        { providerId: state.config.provider, baseURL: route.baseURL },
-        state.config.model,
+        { providerId: served.provider, baseURL: route.baseURL },
+        served.model,
         {
           costPer1kInput: capabilities.costPer1kInput,
           costPer1kOutput: capabilities.costPer1kOutput,

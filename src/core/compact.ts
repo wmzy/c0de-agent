@@ -1,4 +1,4 @@
-import { chatStream, collectStreamResult } from '../llm/provider.js'
+import { chatStream, collectStreamResult, usageRecord } from '../llm/provider.js'
 import type { Registry } from '../llm/registry.js'
 import { type FallbackChain, fallbackChatOptions } from '../llm/routing.js'
 import type { Summarizer } from '../session/types.js'
@@ -35,8 +35,9 @@ function createSummarizer(
       }),
       { throwOnErrorChunk: true },
     )
+    // 归属实际服务路由（摘要器带回退链：fallback 目标服务的调用归该目标）
     if (collected.usage && opts?.onUsage) {
-      opts.onUsage({ provider, model, ...collected.usage })
+      opts.onUsage(usageRecord(collected.usage, { provider, model }))
     }
     return collected.text
   }

@@ -75,6 +75,8 @@ vite 8 不再把 `.env` 合并进 `process.env`（只进 `import.meta.env`）；
 
 新 bug 的回归测试优先归入**已有**测试文件的 describe 块，不建补丁测试孤岛；只有新命令/新模块/新行为才新建测试文件。
 
+测试基线配置用 `src/core/test-utils.ts` 的 `testConfig(overrides)`（记忆管线的 `fakeConfig` / `fakeRegistry` / `llmReturning` 在 `src/memory/test-utils.ts`），不要手抄 Config 字面量——Config 无部分形态，手抄一份就是 22 行，新增必填键要逐文件改。基线关闭全部「会自己动」的开关（压缩、回退重试、自动更新、认证、记忆、顾问），与生产默认值 `DEFAULT_CONFIG` 不同，不要拿它当基线。`src/web/` 测试不得 import core，web 自己的 `: Config` 夹具留在本层。新增 `test-utils` 文件须同步加进 `tsconfig.build.json` 的 `exclude`（测试夹具不进产物）。
+
 ### 12. 生成文件禁止手改
 
 `*.generated.ts`（`src/core/prompts.generated.ts`、`src/llm/model-catalog.generated.ts`）是生成器产物，已在 `biome.json` 排除检查：改系统提示词分片请改 `src/core/prompts/*.md` 后跑 `pnpm gen:prompts`；改价目目录请改生成器 `scripts/gen-models.mjs` 后跑 `pnpm gen:models`（生成器输出必须确定性：排序键、定宽渲染）。

@@ -80,6 +80,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 - 跑法：增量 `pnpm test -- --changed`、单文件 `pnpm test -- <路径>`、监听 `pnpm test:watch`；全量并发上限与顺序执行约定见 AGENTS.md §2。
 - DB 测试共享 `src/db/test-utils.ts` 的单 PGLite 实例（每文件 boot 一次 + TRUNCATE 重置），顺序执行。
 - 新 bug 的回归测试优先进已有 describe 块，不建补丁孤岛（AGENTS.md §11）。
+- 测试基线配置用 `src/core/test-utils.ts` 的 `testConfig(overrides)`，不手抄 Config 字面量（AGENTS.md §11）。
 
 ## 提交工作流
 

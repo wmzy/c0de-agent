@@ -98,6 +98,10 @@ type StreamChunk =
       inputTokens: number
       outputTokens: number
       cacheRead?: number
+      /** 产出该用量的路由。chatStream 在回退链切到 fallback 目标后标注实际服务方
+       *  （可能与请求路由不同）；记账与定价必须归属到它。 */
+      provider?: string
+      model?: string
     }
   | { _tag: 'done'; finishReason?: FinishReason }
   | {

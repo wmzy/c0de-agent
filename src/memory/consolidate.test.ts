@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createRegistry, type Registry, registerProvider } from '../llm/registry.js'
+import { createRegistry } from '../llm/registry.js'
 import type { Config } from '../shared/types/config.js'
 import {
   consecutiveFailures,
@@ -12,8 +12,13 @@ import {
   renderSessions,
   runConsolidation,
 } from './consolidate.js'
-import type { MemoryLlmCall, MemoryToolCallResult } from './llm-call.js'
 import { acquireBankLock, appendDelta, listDeltas, readState } from './storage.js'
+import {
+  fakeConfig as baseFakeConfig,
+  fakeRegistry,
+  llmReturning,
+  SHARPSHOOTER_TEST_DEFAULTS,
+} from './test-utils.js'
 import {
   SHARPSHOOTER_MEMORY_FILES,
   type SharpshooterDelta,
@@ -30,50 +35,9 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-function fakeRegistry(): Registry {
-  const registry = createRegistry()
-  registerProvider(registry, { name: 'test', baseURL: 'http://localhost:1', apiKey: 'k' })
-  return registry
-}
-
-function fakeConfig(memory: Partial<NonNullable<Config['memory']>> = {}): Config {
-  return {
-    providers: [{ name: 'test', protocol: 'openai', apiKey: 'k', baseURL: 'http://localhost:1' }],
-    defaultProvider: 'test',
-    defaultModel: 'm1',
-    roleRouting: {},
-    fallback: { enabled: false, maxRetries: 0, retryDelay: 0 },
-    compaction: { enabled: false, threshold: 0.8, reserveTokens: 8000, keepRecentTokens: 4000 },
-    tools: { enabled: ['*'], disabled: [] },
-    plugins: { enabled: [] },
-    mcpServers: [],
-    slashCommands: { enabled: ['*'] },
-    contextFiles: { enabled: true, extra: [] },
-    magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
-    lsp: { servers: {} },
-    theme: 'system',
-    toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
-    security: { authEnabled: false, allowedOrigins: [] },
-    websearch: { provider: 'auto' },
-    agents: { subagentConcurrency: 3 },
-    permission: { defaultMode: 'default' },
-    usage: { monthlyBudgetUsd: 0 },
-    update: { enabled: false, intervalMs: 3_600_000, initialDelayMs: 10_000 },
-    memory: {
-      backend: 'sharpshooter',
-      sharpshooter: {
-        intervalMinutes: 5,
-        minPromptLength: 16,
-        injectionTokenLimit: 15000,
-        maxFileLines: 3,
-      },
-      ...memory,
-    },
-  }
-}
-
-function llmReturning(toolCalls: { name: string; arguments: unknown }[]): MemoryLlmCall {
-  return async (): Promise<MemoryToolCallResult> => ({ toolCalls, finishReason: 'tool-calls' })
+/** 整合测试把银行文件上限压到 3 行：少量 delta 即触达「文件超限」分支。 */
+function fakeConfig(): Config {
+  return baseFakeConfig({ sharpshooter: { ...SHARPSHOOTER_TEST_DEFAULTS, maxFileLines: 3 } })
 }
 
 function validFilesTool(content: Partial<Record<string, string>> = {}): {

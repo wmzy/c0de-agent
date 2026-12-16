@@ -13,6 +13,19 @@ const logger = getLogger('core.loop')
 /** 段管理：判断段边界（pending trigger / model / systemPrompt / tools 变化），
  *  构造本轮 LLMCall 并 push 到当前段，持久化 segments。直接修改 state.segments（引用语义）。
  *  trigger 判定用于新段元数据；needSegment 决定是否真正开新段（否则复用 activeSeg）。 */
+
+/** 实际服务路由：回退链在首个 chunk 前切到 fallback 目标时 usage chunk 自带该目标
+ *  （见 llm/provider 的 chatStream），否则即会话请求的模型。成本定价（loop）与
+ *  账本归属（manageSegment）共用——按请求路由记账会把回退调用的花费记到别的
+ *  价目上。段元数据（LLMSegment.provider/model）仍记录请求模型：段按「会话用的是
+ *  哪个模型」切分。 */
+export function servedRoute(
+  usage: StreamCollectResult['usage'],
+  requested: { provider: string; model: string },
+): { provider: string; model: string } {
+  return { provider: usage?.provider ?? requested.provider, model: usage?.model ?? requested.model }
+}
+
 export async function manageSegment(
   state: AgentState,
   deps: LoopDeps,
@@ -95,14 +108,15 @@ export async function manageSegment(
 
   // P2 成本账本：每个 LLM 调用同时落独立 usage_events 表（与 session 生命周期解耦——
   // 会话物理清除后花费记录仍在，账本不随回收站到期/彻底删除而消失）。
+  const served = servedRoute(collectedUsage, state.config)
   await deps.db.db
     .insert(usageEvents)
     .values({
       callId: call.id,
       sessionId: state.session.id,
       projectId: state.session.projectId ?? null,
-      provider: state.config.provider,
-      model: state.config.model,
+      provider: served.provider,
+      model: served.model,
       inputTokens: call.usage.input,
       outputTokens: call.usage.output,
       cacheRead: call.usage.cacheRead ?? 0,

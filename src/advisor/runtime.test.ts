@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { testConfig } from '../core/test-utils.js'
 import type { MemoryLlmCall, MemoryLlmConfig, MemoryToolCallResult } from '../memory/llm-call.js'
 import type { Config } from '../shared/types/config.js'
 import type { Message, MessageContent } from '../shared/types/message.js'
@@ -19,30 +20,12 @@ function msg(text: string): Message {
 }
 
 function advisorConfig(advisor: Partial<NonNullable<Config['advisor']>> = {}): Config {
-  return {
+  return testConfig({
     providers: [{ name: 'test', protocol: 'openai', apiKey: 'k', baseURL: 'http://localhost:1' }],
     defaultProvider: 'test',
     defaultModel: 'main-model',
-    roleRouting: {},
-    fallback: { enabled: false, maxRetries: 0, retryDelay: 0 },
-    compaction: { enabled: false, threshold: 0.8, reserveTokens: 8000, keepRecentTokens: 4000 },
-    tools: { enabled: ['*'], disabled: [] },
-    plugins: { enabled: [] },
-    mcpServers: [],
-    slashCommands: { enabled: ['*'] },
-    contextFiles: { enabled: true, extra: [] },
-    magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
-    lsp: { servers: {} },
     advisor: { enabled: true, maxNotesPerUpdate: 4, immuneTurns: 3, ...advisor },
-    toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
-    security: { authEnabled: false, allowedOrigins: [] },
-    websearch: { provider: 'auto' },
-    agents: { subagentConcurrency: 3 },
-    permission: { defaultMode: 'default' },
-    usage: { monthlyBudgetUsd: 0 },
-    update: { enabled: false, intervalMs: 3_600_000, initialDelayMs: 10_000 },
-    theme: 'system',
-  }
+  })
 }
 
 interface CapturedCall {

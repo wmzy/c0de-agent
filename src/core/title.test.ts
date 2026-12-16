@@ -1,10 +1,13 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { eq } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DB } from '../db/client.js'
+import { projects, usageEvents } from '../db/schema.js'
 import { createTestDB, resetTestDB } from '../db/test-utils.js'
 import type { Registry } from '../llm/registry.js'
 import { createSession, getSession } from '../session/session.js'
-import type { ChatRequest } from '../shared/types/llm.js'
-import type { Config } from './config.js'
+import type { ChatRequest, LlmCallUsage, LlmUsageListener } from '../shared/types/llm.js'
+import { type Config, DEFAULT_CONFIG } from './config.js'
+import { buildRegistryFromConfig } from './provider-registry.js'
 import { DEFAULT_SESSION_TITLE, generateSessionTitle, isDefaultTitle } from './title.js'
 
 /** 可注入的 fake chat：返回预设文本并记录收到的 provider/model。 */
@@ -24,6 +27,19 @@ function fakeChat(text: string, captured: { provider?: string; model?: string } 
 function throwingChat(error: unknown = new Error('boom')) {
   return async (): Promise<string> => {
     throw error
+  }
+}
+
+/** 上报用量后返回预设文本的 fake chat：第 4 参 hooks.onUsage 是侧信道记账入口。 */
+function usageReportingChat(text: string, usage: LlmCallUsage) {
+  return async (
+    _ctx: unknown,
+    _request: ChatRequest,
+    _options: { provider: string; model: string },
+    hooks?: { onUsage?: LlmUsageListener },
+  ): Promise<string> => {
+    hooks?.onUsage?.(usage)
+    return text
   }
 }
 
@@ -233,5 +249,59 @@ describe('generateSessionTitle', () => {
     )
     expect(captured.provider).toBe('deepseek')
     expect(captured.model).toBe('deepseek-chat')
+  })
+
+  // 标题调用计入成本账本（侧信道记账）：chat 的 onUsage → usage_events，归属
+  // 会话与项目、按配置价目计价；落账 fire-and-forget，不阻塞标题落库也不抛错。
+  it('标题调用的用量写入 usage_events（归属会话/项目，按配置价目计价）', async () => {
+    await db.db.insert(projects).values({ id: 'proj-title', worktree: '/tmp/proj-title' })
+    const registry = buildRegistryFromConfig({
+      ...DEFAULT_CONFIG,
+      providers: [
+        {
+          name: 'openai',
+          protocol: 'openai',
+          apiKey: 'k',
+          baseURL: 'https://demo.example/v1',
+          models: { 'gpt-4o': { costPer1kInput: 1, costPer1kOutput: 2 } },
+        },
+      ],
+    })
+    const session = await createSession(db, DEFAULT_SESSION_TITLE, 'proj-title')
+    await generateSessionTitle(
+      {
+        db,
+        llmRegistry: registry,
+        config: makeConfig(),
+        projectId: 'proj-title',
+        chatFn: usageReportingChat('Ledgered title', {
+          provider: 'openai',
+          model: 'gpt-4o',
+          inputTokens: 1000,
+          outputTokens: 500,
+        }),
+      },
+      session.id,
+      'hi',
+      'openai',
+      'gpt-4o',
+    )
+    expect((await getSession(db, session.id))?.title).toBe('Ledgered title')
+    await vi.waitFor(async () => {
+      const rows = await db.db
+        .select()
+        .from(usageEvents)
+        .where(eq(usageEvents.sessionId, session.id))
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        provider: 'openai',
+        model: 'gpt-4o',
+        projectId: 'proj-title',
+        inputTokens: 1000,
+        outputTokens: 500,
+      })
+      // 1000/1000×$1 + 500/1000×$2 = $2
+      expect(rows[0]?.cost).toBeCloseTo(2, 6)
+    })
   })
 })

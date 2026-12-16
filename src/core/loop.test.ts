@@ -26,6 +26,7 @@ import { DEFAULT_CONFIG } from './config.js'
 import type { LoopDeps } from './loop.js'
 import { agentLoop, compactContext, runSubAgent, runSubAgents } from './loop.js'
 import { getToolMetrics, recordToolMetrics } from './metrics.js'
+import { buildRegistryFromConfig } from './provider-registry.js'
 
 function mockTextStream(text: string): AsyncGenerator<StreamChunk> {
   async function* gen() {
@@ -583,6 +584,54 @@ describe('agentLoop', () => {
     expect(call.usage).toEqual({ input: 10, output: 5, cacheRead: 2 })
     expect(call.thinking).toBe('let me think')
     expect(call.responseText).toBe('answer')
+  })
+
+  // 回退链在首个 chunk 前切到 fallback 目标时，usage chunk 自带该路由（chatStream
+  // 标注）：账本行与成本归属实际服务方、按其价目计价——此前一律按请求路由记账。
+  it('回退目标服务的调用：usage_events 与成本归属实际路由', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    const registry = buildRegistryFromConfig({
+      ...DEFAULT_CONFIG,
+      providers: [
+        {
+          name: 'mock',
+          protocol: 'openai',
+          apiKey: 'k',
+          baseURL: 'https://mock',
+          models: { mock: { costPer1kInput: 10, costPer1kOutput: 10 } },
+        },
+        {
+          name: 'backup',
+          protocol: 'openai',
+          apiKey: 'k',
+          baseURL: 'https://backup',
+          models: { small: { costPer1kInput: 1, costPer1kOutput: 2 } },
+        },
+      ],
+    })
+    async function* servedByFallback(): AsyncGenerator<StreamChunk> {
+      yield { _tag: 'text', text: 'answer' } as const
+      yield {
+        _tag: 'usage',
+        inputTokens: 1000,
+        outputTokens: 500,
+        provider: 'backup',
+        model: 'small',
+      } as const
+      yield { _tag: 'done' } as const
+    }
+    const deps: LoopDeps = { ...makeMockDeps(db, () => servedByFallback()), llmRegistry: registry }
+    for await (const _ev of agentLoop(state, deps)) {
+      // consume
+    }
+    const rows = await db.db.select().from(usageEvents).where(eq(usageEvents.sessionId, session.id))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ provider: 'backup', model: 'small' })
+    // 1000/1000×$1 + 500/1000×$2 = $2（按 backup 价目；按请求路由 mock 记则是 $15）
+    expect(rows[0]?.cost).toBeCloseTo(2, 6)
+    // 段元数据仍记录会话请求的模型（段按「会话用哪个模型」切分）
+    expect(state.segments[0]).toMatchObject({ provider: 'mock', model: 'mock' })
   })
 
   it('中途 model 变化 → 开新段 trigger=model_change', async () => {

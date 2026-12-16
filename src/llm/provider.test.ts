@@ -24,6 +24,39 @@ const request = (): ChatRequest => ({
   stream: true,
 })
 
+/** 带 usage 的最小出流（text「ok」+ 3/2 用量）。 */
+const SSE_WITH_USAGE =
+  'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n' +
+  'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n'
+
+/** 主路由 a 恒 500、b 正常出流的两 provider 上下文（回退用例共用）。 */
+function fallOverCtx(sse: string) {
+  const registry = createRegistry()
+  registerProvider(registry, { name: 'a', baseURL: 'https://a', apiKey: 'k' })
+  registerProvider(registry, { name: 'b', baseURL: 'https://b', apiKey: 'k' })
+  const seen: string[] = []
+  const ctx = {
+    registry,
+    fetchImpl: (async (url: string) => {
+      seen.push(url)
+      if (url.includes('https://a')) return new Response('boom', { status: 500 })
+      return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+    }) as unknown as typeof fetch,
+  }
+  return { ctx, seen }
+}
+
+/** a 为主、逐个尝试 fallbacks 的回退链（不重试、不等待）。 */
+function chain(fallbacks: Array<{ provider: string; model: string }>) {
+  return {
+    primary: { provider: 'a', model: 'm1' },
+    fallbacks,
+    maxRetries: 0,
+    retryDelay: 0,
+    sleep: async () => {},
+  }
+}
+
 describe('provider chatStream', () => {
   it('streams text deltas + usage + done (separate trailing usage chunk)', async () => {
     // Real OpenAI format: finish_reason chunk has NO usage; usage arrives in a
@@ -48,9 +81,11 @@ describe('provider chatStream', () => {
     expect(text).toBe('hello')
     expect(chunks.some((c) => c._tag === 'done')).toBe(true)
     const usage = chunks.find((c) => c._tag === 'usage') as
-      | { inputTokens: number; outputTokens: number }
+      | { inputTokens: number; outputTokens: number; provider?: string; model?: string }
       | undefined
     expect(usage?.inputTokens).toBe(3)
+    // usage chunk 标注产出它的路由（未回退 = 请求路由）
+    expect(usage).toMatchObject({ provider: 'mock', model: 'm1' })
   })
 
   it('streams thinking from reasoning_content', async () => {
@@ -108,34 +143,15 @@ describe('provider chatStream', () => {
   it('falls over past an unregistered fallback target instead of aborting', async () => {
     // 与 routing.runWithFallback 同型：回退目标未注册（apiKey 跨机不可解等被
     // 跳过注册）时应跳过它继续尝试后续目标，而非整条链被 NoRoute 击穿。
-    const sse =
-      'data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n'
-    const registry = createRegistry()
-    registerProvider(registry, { name: 'a', baseURL: 'https://a', apiKey: 'k' })
-    registerProvider(registry, { name: 'b', baseURL: 'https://b', apiKey: 'k' })
-    const seen: string[] = []
-    const ctx = {
-      registry,
-      fetchImpl: (async (url: string) => {
-        seen.push(url)
-        if (url.includes('https://a')) return new Response('boom', { status: 500 })
-        return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
-      }) as unknown as typeof fetch,
-    }
+    const { ctx, seen } = fallOverCtx(SSE_WITH_USAGE)
     const chunks = []
     for await (const c of chatStream(ctx, request(), {
       provider: 'a',
       model: 'm1',
-      fallback: {
-        primary: { provider: 'a', model: 'm1' },
-        fallbacks: [
-          { provider: 'ghost', model: 'm1' },
-          { provider: 'b', model: 'm1' },
-        ],
-        maxRetries: 0,
-        retryDelay: 0,
-        sleep: async () => {},
-      },
+      fallback: chain([
+        { provider: 'ghost', model: 'm1' },
+        { provider: 'b', model: 'm1' },
+      ]),
     })) {
       chunks.push(c)
     }
@@ -145,6 +161,24 @@ describe('provider chatStream', () => {
       .join('')
     expect(text).toBe('ok')
     expect(seen.some((u) => u.includes('https://b'))).toBe(true)
+  })
+
+  it('tags the usage chunk with the fallback target that actually served the call', async () => {
+    const { ctx } = fallOverCtx(SSE_WITH_USAGE)
+    const chunks = []
+    for await (const c of chatStream(ctx, request(), {
+      provider: 'a',
+      model: 'm1',
+      fallback: chain([{ provider: 'b', model: 'm2' }]),
+    })) {
+      chunks.push(c)
+    }
+    expect(chunks.find((c) => c._tag === 'usage')).toMatchObject({
+      provider: 'b',
+      model: 'm2',
+      inputTokens: 3,
+      outputTokens: 2,
+    })
   })
 })
 
@@ -178,6 +212,24 @@ describe('provider chat (non-streaming)', () => {
     expect(onUsage).toHaveBeenCalledWith({
       provider: 'mock',
       model: 'm1',
+      inputTokens: 3,
+      outputTokens: 2,
+    })
+  })
+
+  it('attributes usage to the fallback target that served the call, not the requested route', async () => {
+    const { ctx } = fallOverCtx(SSE_WITH_USAGE)
+    const onUsage = vi.fn()
+    const text = await chat(
+      ctx,
+      request(),
+      { provider: 'a', model: 'm1', fallback: chain([{ provider: 'b', model: 'm2' }]) },
+      { onUsage },
+    )
+    expect(text).toBe('ok')
+    expect(onUsage).toHaveBeenCalledWith({
+      provider: 'b',
+      model: 'm2',
       inputTokens: 3,
       outputTokens: 2,
     })
