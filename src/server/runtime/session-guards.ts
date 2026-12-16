@@ -110,8 +110,7 @@ export function guardSessionNotStarting(
 
 /** getLiveSessionOr404 的判别结果：ok=false 时 response 为可直接 return 的 404。 */
 export type LiveSessionResult =
-  | { ok: true; session: Exclude<ChatSession, null> }
-  | { ok: false; response: Response }
+  { ok: true; session: Exclude<ChatSession, null> } | { ok: false; response: Response }
 
 /** getSession 守卫块统一口径（session.ts 各端点 + chat POST /）：查询异常/
  *  不存在 → 404；requireLive（默认）时回收站会话同样 404。两种历史文案

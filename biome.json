@@ -11,7 +11,8 @@
       "**",
       "!drizzle",
       "!src/core/prompts.generated.ts",
-      "!src/llm/model-catalog.generated.ts"
+      "!src/llm/model-catalog.generated.ts",
+      "!src/core/prompts/*.md"
     ]
   },
   "formatter": {
@@ -23,7 +24,7 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "a11y": {
         "noLabelWithoutControl": {
           "level": "error",
@@ -49,5 +50,17 @@
       "quoteStyle": "single",
       "semicolons": "asNeeded"
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.test.ts", "**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noComponentHookFactories": "off"
+          }
+        }
+      }
+    }
+  ]
 }

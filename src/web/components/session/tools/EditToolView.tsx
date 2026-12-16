@@ -5,8 +5,7 @@ import { ToolError, toolErrorText } from '@/components/session/tools/toolError.j
 import { isRecord, resultText, str } from '@/components/session/tools/toolShape.js'
 
 type EditInput =
-  | { path: string; oldText: string; newText: string }
-  | { path: string; patch: string }
+  { path: string; oldText: string; newText: string } | { path: string; patch: string }
 
 /** edit 工具 hashline 模式随结果回传的行级变更（metadata.hunks，见 tools/hashline）。 */
 type PatchHunk = { _tag: string; start: number; end: number; removed: string[]; added: string[] }

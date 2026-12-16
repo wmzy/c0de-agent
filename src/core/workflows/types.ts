@@ -22,8 +22,7 @@ type WorkflowResult = {
 
 /** 子 agent 返回结果（区分成功/失败）。 */
 type WorkflowAgentResult =
-  | { ok: true; output: string; data?: unknown }
-  | { ok: false; error: string }
+  { ok: true; output: string; data?: unknown } | { ok: false; error: string }
 
 /** 工作流内置工具集（受限文件系统操作）。 */
 interface WorkflowUtils {

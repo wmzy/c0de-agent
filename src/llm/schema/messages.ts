@@ -78,10 +78,7 @@ type ToolDefinition = {
 }
 
 type ToolChoice =
-  | { type: 'auto' }
-  | { type: 'none' }
-  | { type: 'required' }
-  | { type: 'tool'; name: string }
+  { type: 'auto' } | { type: 'none' } | { type: 'required' } | { type: 'tool'; name: string }
 
 type InternalRequest = {
   id?: string

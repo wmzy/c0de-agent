@@ -195,9 +195,12 @@ describe('branching', () => {
     const s2 = await createSession(handle, 'S2')
     const s3 = await createSession(handle, 'S3')
 
-    // 打开顺序：s3 → s1 → s2（s2 最近打开）
+    // 打开顺序：s3 → s1 → s2（s2 最近打开）；逐次隔开毫秒边界，避免同一毫秒
+    // 的 lastOpenedAt 并列后退化为 DB 返回行序。
     await touchLastOpened(handle, s3.id)
+    await new Promise((r) => setTimeout(r, 5))
     await touchLastOpened(handle, s1.id)
+    await new Promise((r) => setTimeout(r, 5))
     await touchLastOpened(handle, s2.id)
 
     const tree = await getTree(handle)
@@ -213,6 +216,9 @@ describe('branching', () => {
     await createSession(handle, 'S2')
     await createSession(handle, 'S3')
 
+    // 隔开毫秒边界：并发的创建与 touch 落在同一毫秒时，lastOpenedAt 与
+    // 未打开会话的 updatedAt 并列，排序退化为 DB 返回行序（不稳定）。
+    await new Promise((r) => setTimeout(r, 5))
     // 只有 s1 被打开过
     await touchLastOpened(handle, s1.id)
 

@@ -163,8 +163,7 @@ function sanitizeIgnoreSuggestions(raw: unknown): string[] | null {
  *  合法返回 trim 后文本；非法返回判别原因。此前仅 force 模式校验长度/单行，
  *  默认模式（LLM 生成）可把多行/超长 message 原样写入仓库历史。 */
 type CommitMessageCheck =
-  | { ok: true; message: string }
-  | { ok: false; reason: 'EMPTY' | 'TOO_LONG' | 'MULTILINE' }
+  { ok: true; message: string } | { ok: false; reason: 'EMPTY' | 'TOO_LONG' | 'MULTILINE' }
 
 function checkCommitMessage(raw: unknown): CommitMessageCheck {
   if (typeof raw !== 'string') return { ok: false, reason: 'EMPTY' }

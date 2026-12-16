@@ -1656,7 +1656,8 @@ describe('Settings — JSON 模式与导入导出', () => {
     fireEvent.click(
       screen.getByRole('dialog').querySelector('[data-slot="cancel-button"]') as HTMLElement,
     )
-    expect(screen.queryByRole('dialog')).toBeNull()
+    // haze ConfirmDialog（原生 <dialog>）在退出动画落定后才触发 close → onClose。
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect((screen.getByTestId('settings-json-editor') as HTMLTextAreaElement).value).toContain(
       'draft-model',
     )
@@ -2629,8 +2630,12 @@ describe('Settings — 吸底保存条与未保存导航防护', () => {
     // 确认「切换并丢弃更改」被二道闸挡下：ConfirmDialog 点确认必经 onClose 收起，
     // 但草稿不被清（脏标记仍在）、作用域不切（目标与下拉都停在项目）
     fireEvent.click(screen.getByText('切换并丢弃更改'))
+    // 确认后 ConfirmDialog 先置 closed，退出动画落定触发 close → onClose 才卸载
+    // （pendingScope 此时才归 null，下拉回弹到真实作用域）。
+    await waitFor(() =>
+      expect((screen.getByTestId('scope-select') as HTMLSelectElement).value).toBe('project'),
+    )
     expect(screen.getByTestId('settings-dirty-hint')).toBeTruthy()
-    expect((screen.getByTestId('scope-select') as HTMLSelectElement).value).toBe('project')
     expect(screen.queryByText('目标：~/.c0de/config.json')).toBeNull()
   })
 

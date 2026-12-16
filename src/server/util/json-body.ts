@@ -3,8 +3,7 @@ import { apiError } from '../middleware/error.js'
 
 /** readJsonObject 的判别结果：ok=false 时 response 为可直接 return 的 400。 */
 export type JsonObjectResult =
-  | { ok: true; body: Record<string, unknown> }
-  | { ok: false; response: Response }
+  { ok: true; body: Record<string, unknown> } | { ok: false; response: Response }
 
 /**
  * 读取「必须是 JSON 对象」的请求体。

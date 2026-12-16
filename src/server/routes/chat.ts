@@ -71,8 +71,7 @@ import { createSlashWorkflowEmitter, runWorkflowChannel } from './workflow-run.j
 
 /** readSessionIdBody 的判别结果：ok=false 时 response 为可直接 return 的 400。 */
 type SessionIdBodyResult =
-  | { ok: true; sessionId: string; body: Record<string, unknown> }
-  | { ok: false; response: Response }
+  { ok: true; sessionId: string; body: Record<string, unknown> } | { ok: false; response: Response }
 
 /** 控制端点（/abort /pause /resume /steer）的 sessionId 提取：基于
  *  readJsonObject——畸形 JSON / 非对象 body → 400（此前四端点各 6 行内联解构，

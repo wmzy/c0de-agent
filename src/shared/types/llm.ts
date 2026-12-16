@@ -49,8 +49,7 @@ type ModelRole =
 
 /** Content part for multimodal messages (text or image). */
 type ContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image'; mediaType: string; data: string }
+  { type: 'text'; text: string } | { type: 'image'; mediaType: string; data: string }
 
 /** Protocol-level chat message sent to the LLM provider. */
 type ChatMessage = {

@@ -20,8 +20,7 @@ import {
 type OpenAIChatRole = 'system' | 'user' | 'assistant' | 'tool'
 
 type OpenAIContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
+  { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 
 type OpenAIMessage = {
   role: OpenAIChatRole

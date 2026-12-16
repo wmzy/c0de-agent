@@ -565,8 +565,7 @@ async function reactivateBoard(tx: DB['db'], boardId: string, projectId: string)
 }
 
 export type RestoreKanbanBoardResult =
-  | { ok: true }
-  | { ok: false; reason: 'BOARD_NOT_FOUND' | 'TARGET_HAS_BOARD' }
+  { ok: true } | { ok: false; reason: 'BOARD_NOT_FOUND' | 'TARGET_HAS_BOARD' }
 
 /** 恢复看板到指定项目：目标项目已有活动看板 → 409 语义（不覆盖用户现有看板）。
  *  P2 修复：检查与更新放进单事务，并发下撞 uq_kanban_boards_project 唯一索引时
@@ -599,8 +598,7 @@ export async function restoreKanbanBoard(
 }
 
 export type MergeKanbanBoardResult =
-  | ({ ok: true } & MergedBoardCounts)
-  | { ok: false; reason: 'BOARD_NOT_FOUND' }
+  ({ ok: true } & MergedBoardCounts) | { ok: false; reason: 'BOARD_NOT_FOUND' }
 
 /**
  * P1 修复：把回收站看板合并进目标项目的活动看板（TARGET_HAS_BOARD 死胡同的出口）。

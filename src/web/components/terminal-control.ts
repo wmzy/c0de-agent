@@ -13,8 +13,7 @@
 
 /** 服务端控制消息（判定通过后的判别联合）。 */
 export type TerminalControlMessage =
-  | { type: 'exit'; exitCode: number }
-  | { type: 'error'; message: string }
+  { type: 'exit'; exitCode: number } | { type: 'error'; message: string }
 
 /**
  * 把一条 WS 文本帧解析为服务端控制消息；非规范控制帧返回 null（调用方按

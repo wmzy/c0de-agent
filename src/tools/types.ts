@@ -82,8 +82,7 @@ type WriteInput = {
  * - diff: search/replace via oldText/newText
  * - hashline: content-hash-anchored patch via `patch` */
 type EditInput =
-  | { path: string; oldText: string; newText: string }
-  | { path: string; patch: string }
+  { path: string; oldText: string; newText: string } | { path: string; patch: string }
 
 /** Input for the glob tool. */
 type GlobInput = {
