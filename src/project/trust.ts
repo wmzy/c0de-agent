@@ -1,5 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
+import { discoverProjectMCPFile } from '../core/discovery/mcp.js'
+import { discoverExternalSkills } from '../core/discovery/skills.js'
 import { describePermissionRule, normalizePermissionRules } from '../shared/permission-rules.js'
 import type { Config } from '../shared/types/config.js'
 import { sha256Hex } from '../shared/utils/hash.js'
@@ -17,6 +19,8 @@ export type TrustRiskItem = {
     | 'stream-rules'
     | 'prompts-override'
     | 'skills-present'
+    | 'external-skills'
+    | 'external-mcp'
     | 'trust-drift'
   detail: string
 }
@@ -90,6 +94,26 @@ export function summarizeProjectRisk(
       items.push({
         kind: 'skills-present',
         detail: `项目技能（.c0de/skills，会注入系统提示词并可被加载执行指引）：${skillNames.join('、')}`,
+      })
+    }
+    const externalSkills = discoverExternalSkills(projectDir)
+    if (externalSkills.length > 0) {
+      items.push({
+        kind: 'external-skills',
+        detail: `外部技能目录（.claude/.codex/.agents，项目被信任后会注入系统提示词）：${externalSkills
+          .map((skill) => `${skill.name}（${skill.source}）`)
+          .join('、')}`,
+      })
+    }
+    const externalMcp = discoverProjectMCPFile(projectDir).filter(
+      (server) => server.enabled !== false,
+    )
+    if (externalMcp.length > 0) {
+      items.push({
+        kind: 'external-mcp',
+        detail: `外部 MCP 配置（.mcp.json，项目被信任后会连接并执行外部命令）：${externalMcp
+          .map((server) => server.name)
+          .join('、')}`,
       })
     }
   }
@@ -236,6 +260,8 @@ function fingerprintLines(
     ...streamRuleDirHashes(projectDir),
     ...promptDirHashes(projectDir),
     ...skillDirHashes(projectDir),
+    ...externalMcpHashes(projectDir),
+    ...externalSkillDirHashes(projectDir),
   ].sort()
 }
 
@@ -436,6 +462,26 @@ function promptDirHashes(projectDir: string | undefined): string[] {
 function skillDirHashes(projectDir: string | undefined): string[] {
   if (!projectDir) return []
   return hashDirContents(join(projectDir, '.c0de', 'skills'), 'skill-file', { recursive: true })
+}
+
+function externalMcpHashes(projectDir: string | undefined): string[] {
+  if (!projectDir) return []
+  const file = join(projectDir, '.mcp.json')
+  if (!existsSync(file)) return []
+  try {
+    return [`external-mcp-file:.mcp.json:${sha256Hex(readFileSync(file))}`]
+  } catch {
+    return []
+  }
+}
+
+function externalSkillDirHashes(projectDir: string | undefined): string[] {
+  if (!projectDir) return []
+  return ['.claude', '.codex', '.agents'].flatMap((dir) =>
+    hashDirContents(join(projectDir, dir, 'skills'), `external-skill:${dir}:file`, {
+      recursive: true,
+    }),
+  )
 }
 
 export function projectTrustNeeded(

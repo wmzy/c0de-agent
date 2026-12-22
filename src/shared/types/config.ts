@@ -10,6 +10,7 @@ type MCPServerConfig = {
   headers?: Record<string, string>
   timeoutMs?: number
   enabled?: boolean
+  _source?: string
 }
 
 type CompactionConfig = {

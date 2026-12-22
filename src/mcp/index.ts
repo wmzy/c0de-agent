@@ -1,3 +1,4 @@
+import { discoverProjectMCPFile } from '../core/discovery/mcp.js'
 import type { Config, MCPServerConfig } from '../shared/types/config.js'
 import type { ToolDef, ToolResult } from '../shared/types/tool.js'
 import { errorMessage } from '../shared/utils/string.js'
@@ -151,8 +152,10 @@ async function refreshDirtyMCPSessions(
 function collectScopedMCPServers(
   scopes: { global?: Partial<Config>; project?: Partial<Config> },
   projectTrusted: boolean,
+  opts: { cwd?: string } = {},
 ): MCPServerConfig[] {
   const out: MCPServerConfig[] = []
+  const seen = new Set<string>()
   const add = (list: unknown): void => {
     if (!Array.isArray(list)) return
     for (const entry of list) {
@@ -161,10 +164,19 @@ function collectScopedMCPServers(
       if (typeof e.name !== 'string' || typeof e.transport !== 'string') continue
       if (e.enabled === false) continue
       out.push(e)
+      seen.add(e.name)
     }
   }
   add(scopes.global?.mcpServers)
   if (projectTrusted) add(scopes.project?.mcpServers)
+  if (projectTrusted && opts.cwd) {
+    for (const discovered of discoverProjectMCPFile(opts.cwd)) {
+      if (discovered.enabled === false) continue
+      if (seen.has(discovered.name)) continue
+      out.push(discovered)
+      seen.add(discovered.name)
+    }
+  }
   return out
 }
 

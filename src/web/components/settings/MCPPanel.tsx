@@ -34,6 +34,15 @@ const mcpEnabled = css`
   white-space: nowrap;
 `
 
+const mcpSource = css`
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--haze-color-border);
+  border-radius: 4px;
+  color: var(--haze-color-text-secondary);
+  font-size: 10px;
+`
+
 function entriesToList(record?: Record<string, string>): string[] {
   return Object.entries(record ?? {})
     .map(([key, value]) => `${key}=${value}`)
@@ -88,6 +97,11 @@ function MCPPanel({ mcpServers, onMcpServersChange }: MCPPanelProps) {
       {mcpServers.map((server, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: 受控表单列表，name 输入会改 key 导致重挂载失焦
         <div key={index} className={mcpRow} data-testid="mcp-row">
+          {server._source ? (
+            <span className={mcpSource} data-testid="mcp-source">
+              {server._source}
+            </span>
+          ) : null}
           <SyncedInput
             value={server.name}
             onChange={(v) => updateMcpServer(index, { name: v })}

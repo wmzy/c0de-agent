@@ -47,9 +47,9 @@ describe('discoverSkills', () => {
 
     const names = discoverSkills(cwd, { projectTrusted: true })
     expect(names).toEqual([
-      { name: 'my-alpha', description: 'test' },
-      { name: 'no-frontmatter' },
-      { name: 'my-beta' },
+      { name: 'my-alpha', description: 'test', source: 'project:.c0de' },
+      { name: 'no-frontmatter', source: 'project:.c0de' },
+      { name: 'my-beta', source: 'user:.c0de' },
     ])
   })
 
@@ -61,10 +61,10 @@ describe('discoverSkills', () => {
     writeSkill(projSkills, 'proj', '---\nname: proj-skill\n---\n# P')
     writeSkill(join(globalDir, 'skills'), 'glob', '---\nname: global-skill\n---\n# G')
 
-    expect(discoverSkills(cwd)).toEqual([{ name: 'global-skill' }])
+    expect(discoverSkills(cwd)).toEqual([{ name: 'global-skill', source: 'user:.c0de' }])
     expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
-      { name: 'proj-skill' },
-      { name: 'global-skill' },
+      { name: 'proj-skill', source: 'project:.c0de' },
+      { name: 'global-skill', source: 'user:.c0de' },
     ])
   })
 
@@ -81,7 +81,7 @@ describe('discoverSkills', () => {
     )
 
     expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
-      { name: 'visible', description: 'Visible skill' },
+      { name: 'visible', description: 'Visible skill', source: 'project:.c0de' },
     ])
   })
 
@@ -91,9 +91,13 @@ describe('discoverSkills', () => {
     process.env.C0DE_CONFIG_DIR = globalDir
     const projSkills = join(cwd, '.c0de', 'skills')
     writeSkill(projSkills, 'first', '---\nname: first\n---\n# 1')
-    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([{ name: 'first' }])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
+      { name: 'first', source: 'project:.c0de' },
+    ])
     writeSkill(projSkills, 'second', '---\nname: second\n---\n# 2')
-    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([{ name: 'first' }])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
+      { name: 'first', source: 'project:.c0de' },
+    ])
     expect(existsSync(join(projSkills, 'second'))).toBe(true)
   })
 
@@ -105,13 +109,17 @@ describe('discoverSkills', () => {
     writeSkill(projSkills, 'first', '---\nname: first\n---\n# 1')
     let t = 1_000
     const now = () => t
-    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([{ name: 'first' }])
+    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([
+      { name: 'first', source: 'project:.c0de' },
+    ])
     writeSkill(projSkills, 'second', '---\nname: second\n---\n# 2')
-    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([{ name: 'first' }])
+    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([
+      { name: 'first', source: 'project:.c0de' },
+    ])
     t += 5_001
     expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([
-      { name: 'first' },
-      { name: 'second' },
+      { name: 'first', source: 'project:.c0de' },
+      { name: 'second', source: 'project:.c0de' },
     ])
   })
 })

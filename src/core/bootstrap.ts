@@ -47,7 +47,7 @@ async function bootstrapRuntime(
   })
   const { sessions: mcpSessions } = await registerMCPServers(
     toolRegistry,
-    collectScopedMCPServers(loadConfigScopes(cwd), projectTrusted),
+    collectScopedMCPServers(loadConfigScopes(cwd), projectTrusted, { cwd }),
   )
   return {
     config,

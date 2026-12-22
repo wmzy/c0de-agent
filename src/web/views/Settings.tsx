@@ -10,6 +10,7 @@ import { AppearancePanel } from '@/components/settings/AppearancePanel.js'
 import { AssistPanel } from '@/components/settings/AssistPanel.js'
 import { CommaListInput } from '@/components/settings/CommaListInput.js'
 import { CompactionPanel } from '@/components/settings/CompactionPanel.js'
+import { DiscoveryPanel } from '@/components/settings/DiscoveryPanel.js'
 import { FallbackPanel } from '@/components/settings/FallbackPanel.js'
 import { GitPanel } from '@/components/settings/GitPanel.js'
 import { JsonConfigEditor } from '@/components/settings/JsonConfigEditor.js'
@@ -666,6 +667,7 @@ export function Settings() {
             <div className={hint}>用逗号分隔已启用的斜杠命令。</div>
           </div>
           <MCPPanel mcpServers={merged.mcpServers} onMcpServersChange={updateMcpServers} />
+          <DiscoveryPanel projectId={projectId} />
           <WebSearchPanel
             websearch={merged.websearch}
             onWebSearchChange={(patch) => updateSection('websearch', patch)}

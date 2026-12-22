@@ -17,6 +17,7 @@ import { createChatRoute } from './routes/chat.js'
 import { createCommandsRoute } from './routes/commands.js'
 import { createConfigRoute } from './routes/config.js'
 import { createDebugRoute } from './routes/debug.js'
+import { createDiscoveryRoute } from './routes/discovery.js'
 import { createFilesRoute } from './routes/files.js'
 import { createFilesystemRoute } from './routes/filesystem.js'
 import { createHealthRoute } from './routes/health.js'
@@ -92,6 +93,7 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   app.route('/api/terminal', createTerminalRoute(ctx))
   app.route('/api/debug', createDebugRoute(ctx))
   app.route('/api/plugins', createPluginsRoute(ctx))
+  app.route('/api/discovery', createDiscoveryRoute(ctx))
   app.route('/api/memory', createMemoryRoute(ctx))
   app.route('/api/workflows', createWorkflowsRoute(ctx))
   app.route('/api/usage', createUsageRoute(ctx))

@@ -1,39 +1,14 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveGlobalConfigDir } from './config.js'
+import { discoverExternalSkills, parseSkillFrontmatter } from './discovery/skills.js'
 
 const SKILL_FILE = 'SKILL.md'
 const SKILLS_CACHE_TTL_MS = 5_000
 
-type ModelSkill = { name: string; description?: string }
+type ModelSkill = { name: string; description?: string; source?: string }
 
-type SkillFrontmatter = {
-  name?: string
-  description?: string
-  disableModelInvocation: boolean
-}
-
-function parseFrontmatter(md: string): SkillFrontmatter {
-  const fm = /^---\s*\n([\s\S]*?)\n---/.exec(md)
-  if (!fm) return { disableModelInvocation: false }
-  const block = fm[1] ?? ''
-  const pick = (key: string): string | undefined => {
-    const m = new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(block)
-    const raw = m?.[1]?.trim()
-    if (!raw) return undefined
-    return raw.replace(/^(['"])(.*)\1$/, '$2')
-  }
-  const name = pick('name')
-  const description = pick('description')
-  const disableModelInvocation = /^disable-model-invocation:\s*true\s*$/m.test(block)
-  return {
-    ...(name ? { name } : {}),
-    ...(description ? { description } : {}),
-    disableModelInvocation,
-  }
-}
-
-function scanDir(dir: string): ModelSkill[] {
+function scanDir(dir: string, source: string): ModelSkill[] {
   if (!existsSync(dir)) return []
   let entries: string[]
   try {
@@ -48,11 +23,12 @@ function scanDir(dir: string): ModelSkill[] {
       if (!statSync(path).isDirectory()) continue
       const skillMd = join(path, SKILL_FILE)
       if (!existsSync(skillMd)) continue
-      const fm = parseFrontmatter(readFileSync(skillMd, 'utf8'))
+      const fm = parseSkillFrontmatter(readFileSync(skillMd, 'utf8'))
       if (fm.disableModelInvocation) continue
       out.push({
         name: fm.name ?? entry,
         ...(fm.description ? { description: fm.description } : {}),
+        source,
       })
     } catch {}
   }
@@ -73,10 +49,15 @@ function discoverSkills(cwd: string, opts: SkillDiscoveryOptions = {}): ModelSki
   const cached = cache.get(cacheKey)
   if (cached && now() - cached.at < SKILLS_CACHE_TTL_MS) return cached.skills
   const merged = new Map<string, ModelSkill>()
-  for (const skill of trusted ? scanDir(join(cwd, '.c0de', 'skills')) : []) {
-    merged.set(skill.name, skill)
+  if (trusted) {
+    for (const skill of scanDir(join(cwd, '.c0de', 'skills'), 'project:.c0de')) {
+      merged.set(skill.name, skill)
+    }
+    for (const skill of discoverExternalSkills(cwd)) {
+      if (!merged.has(skill.name)) merged.set(skill.name, skill)
+    }
   }
-  for (const skill of scanDir(join(resolveGlobalConfigDir(), 'skills'))) {
+  for (const skill of scanDir(join(resolveGlobalConfigDir(), 'skills'), 'user:.c0de')) {
     if (!merged.has(skill.name)) merged.set(skill.name, skill)
   }
   const skills = Array.from(merged.values())

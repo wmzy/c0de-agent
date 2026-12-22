@@ -41,6 +41,7 @@ const LEGACY_EDGES = new Set([
   'llm->shared',
   'lsp->core',
   'lsp->shared',
+  'mcp->core',
   'mcp->shared',
   'mcp->tools',
   'memory->core',

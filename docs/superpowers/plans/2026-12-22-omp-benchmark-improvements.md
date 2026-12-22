@@ -671,6 +671,8 @@
 
 **验收：** 在含 `.mcp.json` 的已信任项目里 MCP 工具出现；未信任时被拦；改 `.mcp.json` 触发复检。
 
+- [x] 已完成（`src/core/discovery/skills.ts` 扫描 .claude/.codex/.agents 技能并带来源合并进 discoverSkills；`mcp.ts` 解析 `.mcp.json` 映射 MCPServerConfig 含 `_source` 并合并进 collectScopedMCPServers（仅信任项目）；trust 增 external-skills/external-mcp 风险项且 .mcp.json 与外部技能目录内容入指纹；`GET /api/discovery` + 设置页 DiscoveryPanel + MCPPanel 来源标签；测试覆盖发现/路由/信任漂移/面板/MCP 合并；check-layers 增 mcp->core 依赖边）。
+
 **量：** M。
 
 ### Task C2b — 文档树补全（M，依赖 C7 定稿 API 描述）

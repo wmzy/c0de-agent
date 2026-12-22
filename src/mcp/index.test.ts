@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { MCPServerConfig } from '../shared/types/config.js'
 import { createDefaultRegistry } from '../tools/index.js'
@@ -410,6 +413,28 @@ describe('collectScopedMCPServers', () => {
       true,
     )
     expect(servers.map((s) => s.name)).toEqual(['on'])
+  })
+
+  it('merges trusted .mcp.json servers with source and skips duplicate names', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'mcp-collect-'))
+    try {
+      writeFileSync(
+        join(cwd, '.mcp.json'),
+        JSON.stringify({
+          mcpServers: {
+            ext: { command: 'npx', args: ['-y', 'ext'] },
+            p: { command: 'dup' },
+          },
+        }),
+      )
+      const trusted = collectScopedMCPServers({ global, project }, true, { cwd })
+      expect(trusted.map((s) => s.name)).toEqual(['g', 'p', 'ext'])
+      expect(trusted.find((s) => s.name === 'ext')?._source).toBe('project:.mcp.json')
+      const untrusted = collectScopedMCPServers({ global, project }, false, { cwd })
+      expect(untrusted.map((s) => s.name)).toEqual(['g'])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 
   it('filters invalid entries and non-array values', () => {

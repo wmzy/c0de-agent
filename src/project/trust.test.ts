@@ -680,6 +680,48 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
     }
   })
 
+  it('外部 .mcp.json / .claude|.codex|.agents 技能 → 风险项且内容漂移触发指纹变化', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'c0de-trust-external-'))
+    try {
+      const claudeSkill = join(dir, '.claude', 'skills', 'alpha')
+      mkdirSync(claudeSkill, { recursive: true })
+      writeFileSync(join(claudeSkill, 'SKILL.md'), '---\nname: alpha\n---\n# Alpha')
+      const codexSkill = join(dir, '.codex', 'skills', 'nested', 'beta')
+      mkdirSync(codexSkill, { recursive: true })
+      writeFileSync(join(codexSkill, 'SKILL.md'), '---\nname: beta\n---\n# Beta')
+      writeFileSync(
+        join(dir, '.mcp.json'),
+        JSON.stringify({ mcpServers: { ext: { command: 'npx', args: ['-y', 'tool'] } } }),
+      )
+
+      const items = summarizeProjectRisk({}, dir)
+      expect(items.map((i) => i.kind)).toEqual(['external-skills', 'external-mcp'])
+      expect(items[0]?.detail).toContain('alpha')
+      expect(items[0]?.detail).toContain('project:.claude')
+      expect(items[1]?.detail).toContain('ext')
+      const a = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(a).not.toBe('')
+
+      writeFileSync(
+        join(dir, '.mcp.json'),
+        JSON.stringify({ mcpServers: { ext: { command: 'npx', args: ['-y', 'tool2'] } } }),
+      )
+      const b = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(b).not.toBe(a)
+      const drifted = projectTrustNeeded({}, undefined, Date.now(), a, dir)
+      expect(drifted.map((r) => r.kind)).toContain('trust-drift')
+
+      writeFileSync(
+        join(claudeSkill, 'SKILL.md'),
+        '---\nname: alpha\ndescription: v2\n---\n# Alpha',
+      )
+      const c = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(c).not.toBe(b)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('项目 .c0de/skills 存在 → skills-present 风险项，目录文件漂移 → 指纹变化', () => {
     const dir = mkdtempSync(join(tmpdir(), 'c0de-trust-'))
     try {
