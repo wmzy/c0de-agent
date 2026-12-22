@@ -1,23 +1,36 @@
 import { compactSession } from '../../session/compaction.js'
 import { getMessages } from '../../session/message.js'
 import type { AgentEvent, AgentState } from '../../shared/types/agent.js'
+import type { Config } from '../../shared/types/config.js'
 import type { Message } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { createSummarizerWithFallback } from '../compact.js'
 import { estimateBudget, shouldCompact } from '../context.js'
 import { getLogger } from '../logger.js'
 import type { LoopDeps } from '../loop.js'
+import { resolveRoleModel } from '../model-roles.js'
 import { createLlmUsageListener } from '../side-usage.js'
 
 const logger = getLogger('core.compaction')
+
+function resolveCompactionModel(
+  state: Pick<AgentState, 'compactionModel' | 'config'>,
+  config: Config,
+): { provider: string; model: string } {
+  if (state.compactionModel) return state.compactionModel
+  return resolveRoleModel(config, 'smol', {
+    provider: state.config.provider,
+    model: state.config.model,
+  })
+}
+
+export { resolveCompactionModel }
 
 export async function* compactContext(
   state: AgentState,
   deps: LoopDeps,
 ): AsyncGenerator<AgentEvent> {
-  const cm = state.compactionModel
-  const provider = cm ? cm.provider : state.config.provider
-  const model = cm ? cm.model : state.config.model
+  const { provider, model } = resolveCompactionModel(state, deps.config)
   const onUsage = createLlmUsageListener({
     db: deps.db,
     sessionId: state.session.id,

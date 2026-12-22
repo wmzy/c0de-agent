@@ -11,6 +11,7 @@ import {
 } from '../../core/assist.js'
 import { createSummarizerWithFallback } from '../../core/compact.js'
 import type { Config } from '../../core/config.js'
+import { resolveRoleModel } from '../../core/model-roles.js'
 import { createLlmUsageListener } from '../../core/side-usage.js'
 import { fromDirectory, getByDirectory } from '../../project/index.js'
 import { archiveOriginalEntries, listArchives } from '../../session/archive.js'
@@ -502,15 +503,26 @@ function createSessionRoute(ctx: ServerContext): Hono {
     } catch {}
     const segs = await getLLMSegments(ctx.db, session.id)
     const lastSeg = segs[segs.length - 1]
-    const provider = lastSeg?.provider ?? sessionConfig.defaultProvider
-    const model = lastSeg?.model ?? sessionConfig.defaultModel
-    const { domain, ...summarizerOpts } = opts ?? {}
+    const fallback = {
+      provider: lastSeg?.provider ?? sessionConfig.defaultProvider,
+      model: lastSeg?.model ?? sessionConfig.defaultModel,
+    }
+    const domain = opts?.domain ?? 'compaction'
+    const explicitCompaction =
+      domain === 'compaction' ? sessionConfig.compaction.compactionModel : undefined
+    const roleModel = resolveRoleModel(sessionConfig, 'smol', fallback)
+    const provider = explicitCompaction?.provider ?? roleModel.provider
+    const model = explicitCompaction?.model ?? roleModel.model
+    const summarizerOpts: { maxTokens?: number; signal?: AbortSignal } = {
+      ...(opts?.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
+      ...(opts?.signal !== undefined ? { signal: opts.signal } : {}),
+    }
     const onUsage = createLlmUsageListener({
       db: ctx.db,
       sessionId: session.id,
       projectId: session.projectId ?? null,
       registry: sessionRegistry,
-      domain: domain ?? 'compaction',
+      domain,
     })
     const summarizer = createSummarizerWithFallback(
       sessionRegistry,

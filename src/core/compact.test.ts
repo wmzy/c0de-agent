@@ -4,6 +4,8 @@ import { createTestDB, resetTestDB } from '../db/test-utils.js'
 import { compactSession } from '../session/compaction.js'
 import { appendMessage } from '../session/message.js'
 import { createSession } from '../session/session.js'
+import { resolveCompactionModel } from './loop/compaction.js'
+import { testConfig } from './test-utils.js'
 
 let dbHandle: DB
 
@@ -45,5 +47,27 @@ describe('compactSession', () => {
       expect(result.summary).toBe('Compacted summary')
       expect(result.archiveId).toBeTruthy()
     }
+  })
+})
+
+describe('resolveCompactionModel', () => {
+  const state = (compactionModel?: { provider: string; model: string }) => ({
+    config: { provider: 'chat', model: 'chat-model', tools: [], plugins: [] },
+    ...(compactionModel ? { compactionModel } : {}),
+  })
+
+  it('uses roleRouting.smol, falls back to chat model, and lets explicit compactionModel win', () => {
+    const withSmol = testConfig({ roleRouting: { smol: { provider: 'fast', model: 'tiny' } } })
+    expect(resolveCompactionModel(state(), withSmol)).toEqual({
+      provider: 'fast',
+      model: 'tiny',
+    })
+    expect(resolveCompactionModel(state(), testConfig())).toEqual({
+      provider: 'chat',
+      model: 'chat-model',
+    })
+    expect(resolveCompactionModel(state({ provider: 'explicit', model: 'big' }), withSmol)).toEqual(
+      { provider: 'explicit', model: 'big' },
+    )
   })
 })

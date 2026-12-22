@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
+import { testConfig } from '../core/test-utils.js'
 import { createRegistry } from '../llm/registry.js'
 import type { StreamChunk } from '../shared/types/llm.js'
-import { callToolRequired } from './llm-call.js'
+import { callToolRequired, resolveMemoryModel } from './llm-call.js'
 
 const { chatStreamMock } = vi.hoisted(() => ({ chatStreamMock: vi.fn() }))
 vi.mock('../llm/provider.js', async (importOriginal) => ({
@@ -92,5 +93,27 @@ describe('callToolRequired — 侧调用记账', () => {
       streamOf([{ _tag: 'error', error: { message: 'provider down' } }]),
     )
     await expect(callToolRequired(baseOpts())).rejects.toThrow('provider down')
+  })
+})
+
+describe('resolveMemoryModel role routing', () => {
+  it('defaults to roleRouting.smol and lets explicit sharpshooter.model win', () => {
+    const base = testConfig({ roleRouting: { smol: { provider: 'fast', model: 'tiny' } } })
+    expect(resolveMemoryModel(base)).toEqual({ provider: 'fast', model: 'tiny' })
+
+    const explicit = testConfig({
+      roleRouting: { smol: { provider: 'fast', model: 'tiny' } },
+      memory: {
+        backend: 'sharpshooter',
+        sharpshooter: {
+          intervalMinutes: 5,
+          minPromptLength: 16,
+          injectionTokenLimit: 15000,
+          maxFileLines: 120,
+          model: { provider: 'mem', model: 'big' },
+        },
+      },
+    })
+    expect(resolveMemoryModel(explicit)).toEqual({ provider: 'mem', model: 'big' })
   })
 })

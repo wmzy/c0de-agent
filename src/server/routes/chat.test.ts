@@ -74,13 +74,20 @@ afterEach(async () => {
   await resetTestDB(dbHandle)
 })
 
-async function setup(opts: { cwd?: string; chatStream?: ServerContext['chatStream'] } = {}) {
+async function setup(
+  opts: {
+    cwd?: string
+    chatStream?: ServerContext['chatStream']
+    config?: ServerContext['config']
+  } = {},
+) {
   const db = dbHandle
   const session = await createSession(db, 'Test')
   const ctx = createServerContext({
     db,
     llmRegistry: createRegistry(),
     ...(opts.cwd ? { cwd: opts.cwd } : {}),
+    ...(opts.config ? { config: opts.config } : {}),
     chatStream: opts.chatStream ?? mockChatStream,
   })
   const app = createChatRoute(ctx)
@@ -1692,6 +1699,38 @@ describe('POST / body 形状校验', () => {
       body: JSON.stringify({ sessionId: 123, message: 'hi' }),
     })
     expect(res.status).toBe(400)
+  })
+})
+
+describe('plan agent 使用 roleRouting.plan', () => {
+  it('未显式 model 的 plan agent 走 roleRouting.plan 的 provider/model', async () => {
+    const captured: ChatRequest[] = []
+    const stream = (_ctx: unknown, request: ChatRequest) => {
+      captured.push(request)
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        yield { _tag: 'text', text: 'ok' }
+        yield { _tag: 'done' }
+      })()
+    }
+    const { app, ctx, sessionId } = await setup({
+      chatStream: stream as never,
+      config: {
+        ...DEFAULT_CONFIG,
+        providers: [{ name: 'demo', protocol: 'openai', apiKey: 'k', baseURL: 'https://demo/v1' }],
+        roleRouting: { plan: { provider: 'demo', model: 'plan-model' } },
+      },
+    })
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: 'plan this', agent: 'plan' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(captured[0]?.model).toBe('plan-model')
+    const session = await getSession(ctx.db, sessionId)
+    expect(session?.metadata.lastRun?.provider).toBe('demo')
+    expect(session?.metadata.lastRun?.model).toBe('plan-model')
   })
 })
 

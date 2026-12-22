@@ -1,3 +1,4 @@
+import { resolveRoleModel } from '../core/model-roles.js'
 import { chatStream, usageOfChunk, usageRecord } from '../llm/provider.js'
 import { DEFAULT_MODEL_CAPABILITIES, type Registry, resolveRoute } from '../llm/registry.js'
 import { fallbackChatOptions } from '../llm/routing.js'
@@ -12,7 +13,7 @@ import type {
 
 export type MemoryLlmConfig = Pick<
   Config,
-  'providers' | 'fallback' | 'memory' | 'defaultProvider' | 'defaultModel'
+  'providers' | 'fallback' | 'memory' | 'defaultProvider' | 'defaultModel' | 'roleRouting'
 >
 
 export function resolveModelOverride(
@@ -27,10 +28,7 @@ export function resolveModelOverride(
 
 export function resolveMemoryModel(config: MemoryLlmConfig): { provider: string; model: string } {
   return (
-    resolveModelOverride(config.memory?.sharpshooter?.model) ?? {
-      provider: config.defaultProvider,
-      model: config.defaultModel,
-    }
+    resolveModelOverride(config.memory?.sharpshooter?.model) ?? resolveRoleModel(config, 'smol')
   )
 }
 

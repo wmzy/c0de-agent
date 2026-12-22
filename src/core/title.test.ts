@@ -294,4 +294,38 @@ describe('generateSessionTitle', () => {
       expect(rows[0]?.cost).toBeCloseTo(2, 6)
     })
   })
+
+  it('uses roleRouting.smol when configured, otherwise falls back to the chat model', async () => {
+    const captured: { provider?: string; model?: string } = {}
+    const session = await createSession(db, DEFAULT_SESSION_TITLE)
+    await generateSessionTitle(
+      {
+        db,
+        llmRegistry: {} as Registry,
+        config: makeConfig({ roleRouting: { smol: { provider: 'fast', model: 'tiny' } } }),
+        chatFn: fakeChat('Routed title', captured),
+      },
+      session.id,
+      'hello',
+      'openai',
+      'gpt-4o',
+    )
+    expect(captured).toEqual({ provider: 'fast', model: 'tiny' })
+
+    const capturedFallback: { provider?: string; model?: string } = {}
+    const session2 = await createSession(db, DEFAULT_SESSION_TITLE)
+    await generateSessionTitle(
+      {
+        db,
+        llmRegistry: {} as Registry,
+        config: makeConfig(),
+        chatFn: fakeChat('Chat model title', capturedFallback),
+      },
+      session2.id,
+      'hello',
+      'openai',
+      'gpt-4o',
+    )
+    expect(capturedFallback).toEqual({ provider: 'openai', model: 'gpt-4o' })
+  })
 })

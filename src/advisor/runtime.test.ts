@@ -79,6 +79,31 @@ describe('resolveAdvisorSettings', () => {
         .continueSeverity,
     ).toBe('blocker')
   })
+
+  it('roleRouting.slow 作为默认顾问模型，显式 advisor.model 优先', () => {
+    const withSlow = testConfig({
+      defaultProvider: 'd',
+      defaultModel: 'dm',
+      roleRouting: { slow: { provider: 'slow-p', model: 'slow-m' } },
+      advisor: { enabled: true, maxNotesPerUpdate: 4, immuneTurns: 3 },
+    })
+    expect(resolveAdvisorSettings(withSlow).model).toEqual({
+      provider: 'slow-p',
+      model: 'slow-m',
+    })
+    const explicit = testConfig({
+      defaultProvider: 'd',
+      defaultModel: 'dm',
+      roleRouting: { slow: { provider: 'slow-p', model: 'slow-m' } },
+      advisor: {
+        enabled: true,
+        maxNotesPerUpdate: 4,
+        immuneTurns: 3,
+        model: { provider: 'x', model: 'y' },
+      },
+    })
+    expect(resolveAdvisorSettings(explicit).model).toEqual({ provider: 'x', model: 'y' })
+  })
 })
 
 describe('createAdvisorRuntime', () => {

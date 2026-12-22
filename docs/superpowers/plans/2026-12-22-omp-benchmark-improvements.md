@@ -343,9 +343,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：配置 `roleRouting.smol` 后，记忆调用/assist/压缩默认走该模型；配置 `roleRouting.slow` 后顾问默认走该模型；未配置时全部回退默认模型（现有行为不变）。
-- [ ] 2. 实现 `resolveRoleModel(config, role)` 并按映射接线：title / memory / assist / compaction → `smol`；advisor → `slow`；commit message → `commit`；plan 子 agent（`src/core/agents/builtin.ts:34`）未显式 `model` 时 → `plan`。显式字段（`compaction.compactionModel`、`advisor.model` 等）优先级保持最高。
-- [ ] 3. 更新设置页 `SettingsChrome.tsx` 的 `roleRouting.smol` 提示文案为「轻量辅助任务（标题/记忆/压缩/assist）」；`roleRouting` 其余角色暂不加 UI 输入，仅接受配置文件。
+- [x] 1. 失败测试：配置 `roleRouting.smol` 后，记忆调用/assist/压缩默认走该模型；配置 `roleRouting.slow` 后顾问默认走该模型；未配置时全部回退默认模型（现有行为不变）。
+- [x] 2. 实现 `resolveRoleModel(config, role)` 并按映射接线：title / memory / assist / compaction → `smol`；advisor → `slow`；commit message → `commit`；plan 子 agent（`src/core/agents/builtin.ts:34`）未显式 `model` 时 → `plan`。显式字段（`compaction.compactionModel`、`advisor.model` 等）优先级保持最高。
+- [x] 3. 更新设置页 `SettingsChrome.tsx` 的 `roleRouting.smol` 提示文案为「轻量辅助任务（标题/记忆/压缩/assist）」；`roleRouting` 其余角色暂不加 UI 输入，仅接受配置文件。
 
 **验收：** `pnpm test -- src/core/title.test.ts src/core/compact.test.ts src/memory/llm-call.test.ts src/advisor/runtime.test.ts`
 

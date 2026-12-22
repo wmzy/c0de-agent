@@ -565,7 +565,10 @@ async function streamAgentRun(
       return apiError(c, 400, 'INVALID_AGENT', `Unknown or non-primary agent: ${agentName}`)
     }
     const resolvedTools = agentDef.tools ? agentDef.tools.filter((t) => tools.includes(t)) : tools
-    const resolvedModel = agentDef.model ?? model
+    const planRole =
+      !agentDef.model && agentName === 'plan' ? sessionConfig.roleRouting?.plan : undefined
+    const resolvedProvider = planRole?.provider ?? provider
+    const resolvedModel = agentDef.model ?? planRole?.model ?? model
 
     const segs = await getLLMSegments(ctx.db, sessionId)
     const active = segs[segs.length - 1]
@@ -574,7 +577,7 @@ async function streamAgentRun(
       const segTools = new Set(active.tools.map((t) => t.name))
       const toolsDiffer =
         reqTools.size !== segTools.size || [...reqTools].some((t) => !segTools.has(t))
-      const modelDiffer = active.provider !== provider || active.model !== resolvedModel
+      const modelDiffer = active.provider !== resolvedProvider || active.model !== resolvedModel
       const agentDiffer = (active.agentName ?? 'default') !== agentName
       const confirmed = (body.confirmSegmentBreak as boolean | undefined) === true
       if ((modelDiffer || toolsDiffer || agentDiffer) && !confirmed) {
@@ -656,7 +659,7 @@ async function streamAgentRun(
               await updateSessionLastRun(ctx.db, sessionId, {
                 status: 'running',
                 ...(agentName !== 'default' ? { agentName } : {}),
-                provider,
+                provider: resolvedProvider,
                 model: resolvedModel,
                 startedAt,
               })
@@ -685,7 +688,7 @@ async function streamAgentRun(
                   await updateSessionLastRun(ctx.db, sessionId, {
                     status: outcome,
                     ...(agentName !== 'default' ? { agentName } : {}),
-                    provider,
+                    provider: resolvedProvider,
                     model: resolvedModel,
                     startedAt,
                   }).catch(() => {})
@@ -730,7 +733,7 @@ async function streamAgentRun(
             ? bodyEffort
             : undefined
         const agentConfig: AgentConfig = {
-          provider,
+          provider: resolvedProvider,
           model: resolvedModel,
           tools: resolvedTools,
           plugins: sessionConfig.plugins.enabled,
@@ -748,7 +751,7 @@ async function streamAgentRun(
         await updateSessionLastRun(ctx.db, sessionId, {
           status: 'running',
           ...(agentName !== 'default' ? { agentName } : {}),
-          provider,
+          provider: resolvedProvider,
           model: resolvedModel,
           startedAt: runStartedAt,
         })
@@ -822,7 +825,7 @@ async function streamAgentRun(
           await updateSessionLastRun(ctx.db, sessionId, {
             status: outcome,
             ...(agentName !== 'default' ? { agentName } : {}),
-            provider,
+            provider: resolvedProvider,
             model: resolvedModel,
             startedAt: runStartedAt,
           }).catch(() => {})

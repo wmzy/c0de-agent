@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path'
 import { type Context, Hono } from 'hono'
 import trash from 'trash'
 import { createSummarizerWithFallback } from '../../core/compact.js'
+import { resolveRoleModel } from '../../core/model-roles.js'
 import { createLlmUsageListener } from '../../core/side-usage.js'
 import {
   appendToGitignore,
@@ -275,8 +276,9 @@ function createFilesRoute(ctx: ServerContext): Hono<FilesEnv> {
       buildWithoutKey: true,
     })
     const cm = projectConfig.commitModel
-    const provider = cm?.provider ?? projectConfig.defaultProvider
-    const model = cm?.model ?? projectConfig.defaultModel
+    const roleModel = resolveRoleModel(projectConfig, 'commit')
+    const provider = cm?.provider ?? roleModel.provider
+    const model = cm?.model ?? roleModel.model
     const prompt = `Based on the following git diff, generate a concise commit message in conventional-commits format (e.g. "feat: add login page").
 
 ALSO review the changed/new files: are any of them files that SHOULD be in .gitignore but are currently missing? (e.g. secrets, .env, build output, dependencies, temp files, large binaries)

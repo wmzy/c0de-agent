@@ -7,6 +7,7 @@ import type { ChatMessage, ChatRequest } from '../shared/types/llm.js'
 import { errorMessage, truncateHead } from '../shared/utils/string.js'
 import type { Config } from './config.js'
 import { getLogger } from './logger.js'
+import { resolveRoleModel } from './model-roles.js'
 import { createLlmUsageListener } from './side-usage.js'
 
 const logger = getLogger('core.title')
@@ -75,9 +76,7 @@ function resolveTitleModel(
   chatProvider: string,
   chatModel: string,
 ): { provider: string; model: string } {
-  const smol = config.roleRouting?.smol
-  if (smol) return { provider: smol.provider, model: smol.model }
-  return { provider: chatProvider, model: chatModel }
+  return resolveRoleModel(config, 'smol', { provider: chatProvider, model: chatModel })
 }
 
 function firstNonEmptyLine(text: string): string | null {

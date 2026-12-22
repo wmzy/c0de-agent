@@ -211,7 +211,7 @@ function RoleRoutingSection({ routing, onUpdate, onClear }: RoleRoutingSectionPr
     <div className={section}>
       <h2 className={sectionTitle}>标题生成模型</h2>
       <div className={`${hint} ${hintMb}`}>
-        会话标题自动生成使用的模型（roleRouting.smol）；留空则使用对话默认模型。
+        轻量辅助任务（标题/记忆/压缩/assist）使用的模型（roleRouting.smol）；留空则沿用各任务默认模型。
       </div>
       <div className={kvRow}>
         <span className={hint} style={{ minWidth: 48, flexShrink: 0 }}>

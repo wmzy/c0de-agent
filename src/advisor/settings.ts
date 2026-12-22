@@ -1,3 +1,4 @@
+import { resolveRoleModel } from '../core/model-roles.js'
 import { resolveModelOverride } from '../memory/llm-call.js'
 import type { AdvisorConfig, Config } from '../shared/types/config.js'
 import {
@@ -20,15 +21,12 @@ function intIn(value: unknown, min: number, max: number, fallback: number): numb
 }
 
 export function resolveAdvisorSettings(
-  config: Pick<Config, 'advisor' | 'defaultProvider' | 'defaultModel'>,
+  config: Pick<Config, 'advisor' | 'defaultProvider' | 'defaultModel' | 'roleRouting'>,
 ): AdvisorSettings {
   const raw = config?.advisor as Partial<AdvisorConfig> | undefined
   return {
     enabled: raw?.enabled === true,
-    model: resolveModelOverride(raw?.model) ?? {
-      provider: config.defaultProvider,
-      model: config.defaultModel,
-    },
+    model: resolveModelOverride(raw?.model) ?? resolveRoleModel(config, 'slow'),
     maxNotesPerUpdate: intIn(
       raw?.maxNotesPerUpdate,
       1,
