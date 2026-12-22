@@ -38,6 +38,7 @@ function registerProviderFromConfig(registry: Registry, p: ProviderConfig): void
     baseURL: p.baseURL,
     apiKey: apiKey ?? p.apiKey ?? '',
     ...(path ? { path } : {}),
+    ...(p.maxConcurrent !== undefined ? { maxConcurrent: p.maxConcurrent } : {}),
     ...(p.models
       ? { models: overrideToCapabilities(p.models, { providerId: name, baseURL: p.baseURL }) }
       : {}),

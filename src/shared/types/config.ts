@@ -116,7 +116,12 @@ type Config = {
   defaultProvider: string
   defaultModel: string
   roleRouting: Record<string, { provider: string; model: string }>
-  fallback: { enabled: boolean; maxRetries: number; retryDelay: number }
+  fallback: {
+    enabled: boolean
+    maxRetries: number
+    retryDelay: number
+    chains?: Record<string, { provider: string; model: string }[]>
+  }
   compaction: CompactionConfig
   commitModel?: { provider: string; model: string }
   tools: { enabled: string[]; disabled: string[] }

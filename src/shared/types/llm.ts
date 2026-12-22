@@ -12,6 +12,7 @@ type ProviderConfig = {
   models?: Record<string, ModelOverride>
   promptCacheKey?: boolean
   reasoningParam?: 'reasoning_effort' | 'enable_thinking' | 'none'
+  maxConcurrent?: number
 }
 
 type ModelOverride = {

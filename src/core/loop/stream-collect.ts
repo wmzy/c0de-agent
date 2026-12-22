@@ -98,7 +98,12 @@ export async function* collectStreamChunks(
       {
         provider: state.config.provider,
         model: state.config.model,
-        ...fallbackChatOptions(deps.config, state.config.provider, state.config.model),
+        ...fallbackChatOptions(
+          deps.config,
+          state.config.provider,
+          state.config.model,
+          deps.llmRegistry,
+        ),
       },
     )) {
       if (firstTokenTime === null && chunk._tag !== 'done') {

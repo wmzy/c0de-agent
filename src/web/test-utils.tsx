@@ -28,7 +28,7 @@ export const webTestConfig: Config = {
   defaultProvider: 'sensenova',
   defaultModel: 'SenseChat-5',
   roleRouting: {},
-  fallback: { enabled: false, maxRetries: 2, retryDelay: 1000 },
+  fallback: { enabled: false, maxRetries: 2, retryDelay: 1000, chains: {} },
   compaction: { enabled: true, threshold: 0.8, reserveTokens: 1000, keepRecentTokens: 500 },
   tools: { enabled: ['*'], disabled: [] },
   plugins: { enabled: [] },

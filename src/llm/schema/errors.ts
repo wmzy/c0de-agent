@@ -65,7 +65,7 @@ type RetryPolicy = {
 const TRANSPORT_MAX_RETRIES = 2
 const TRANSPORT_MAX_DELAY = 5_000
 
-const RETRYABLE_TRANSPORT_KINDS = new Set(['network'])
+const RETRYABLE_TRANSPORT_KINDS = new Set(['network', 'timeout'])
 
 const retryPolicy = (reason: LLMErrorReason): RetryPolicy | undefined => {
   switch (reason._tag) {

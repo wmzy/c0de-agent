@@ -70,8 +70,11 @@ const shouldFallOver = (error: unknown): boolean => {
   if (reason._tag === 'ProviderInternal') return true
   if (reason._tag === 'RateLimit') return true
   if (reason._tag === 'Authentication') return true
+  if (reason._tag === 'QuotaExceeded') return true
   return false
 }
+
+type FallbackChainEntry = { provider: string; model: string }
 
 type FallbackSourceProvider = {
   name?: string
@@ -81,23 +84,64 @@ type FallbackSourceProvider = {
 
 type FallbackSourceConfig = {
   providers: FallbackSourceProvider[]
-  fallback: { enabled: boolean; maxRetries: number; retryDelay: number }
+  fallback: {
+    enabled: boolean
+    maxRetries: number
+    retryDelay: number
+    chains?: Record<string, FallbackChainEntry[]>
+  }
+}
+
+function explicitChainEntries(
+  config: FallbackSourceConfig,
+  provider: string,
+  model: string,
+  registry: Registry | undefined,
+): FallbackChainEntry[] {
+  const raw = config.fallback.chains?.[`${provider}/${model}`]
+  if (!Array.isArray(raw)) return []
+  const out: FallbackChainEntry[] = []
+  for (const entry of raw) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const candidate = entry as { provider?: unknown; model?: unknown }
+    if (typeof candidate.provider !== 'string' || typeof candidate.model !== 'string') continue
+    if (candidate.provider.length === 0 || candidate.model.length === 0) continue
+    if (candidate.provider === provider && candidate.model === model) continue
+    if (registry !== undefined) {
+      try {
+        resolveRoute(registry, candidate.provider, candidate.model)
+      } catch {
+        continue
+      }
+    }
+    out.push({ provider: candidate.provider, model: candidate.model })
+  }
+  return out
 }
 
 function buildFallbackChain(
   config: FallbackSourceConfig,
   provider: string,
   model: string,
+  registry?: Registry,
 ): FallbackChain | undefined {
   const fb = config.fallback
   if (!fb.enabled) return undefined
-  const fallbacks = config.providers
-    .filter((p) => {
-      const name = p.name || p._tag
-      if (!name || name === provider) return false
-      return p.models !== undefined && model in p.models
-    })
-    .map((p) => ({ provider: (p.name || p._tag) as string, model }))
+  const seen = new Set<string>([`${provider}/${model}`])
+  const fallbacks: FallbackChainEntry[] = []
+  const add = (entry: FallbackChainEntry): void => {
+    const key = `${entry.provider}/${entry.model}`
+    if (seen.has(key)) return
+    seen.add(key)
+    fallbacks.push(entry)
+  }
+  for (const entry of explicitChainEntries(config, provider, model, registry)) add(entry)
+  for (const p of config.providers) {
+    const name = p.name || p._tag
+    if (!name || name === provider) continue
+    if (p.models === undefined || !(model in p.models)) continue
+    add({ provider: name, model })
+  }
   return {
     primary: { provider, model },
     fallbacks,
@@ -110,12 +154,13 @@ function fallbackChatOptions(
   config: FallbackSourceConfig,
   provider: string,
   model: string,
+  registry?: Registry,
 ): { fallback?: FallbackChain } {
-  const fallback = buildFallbackChain(config, provider, model)
+  const fallback = buildFallbackChain(config, provider, model, registry)
   return fallback ? { fallback } : {}
 }
 
-export type { FallbackChain, RouteGuard }
+export type { FallbackChain, FallbackChainEntry, RouteGuard }
 export {
   buildFallbackChain,
   chainTargets,

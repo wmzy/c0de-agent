@@ -12,9 +12,17 @@ const extractData = (block: string): string | null => {
 
 async function* sseDataPayloads(
   stream: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
 ): AsyncGenerator<string, void, unknown> {
   const decoder = new TextDecoder()
   const reader = stream.getReader()
+  const onAbort = (): void => {
+    void reader.cancel().catch(() => {})
+  }
+  if (signal) {
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
   let buffer = ''
   try {
     for (;;) {
@@ -35,6 +43,7 @@ async function* sseDataPayloads(
     const tailData = extractData(buffer)
     if (tailData !== null && tailData.length > 0) yield tailData
   } finally {
+    signal?.removeEventListener('abort', onAbort)
     await reader.cancel().catch(() => {})
   }
 }

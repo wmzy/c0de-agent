@@ -131,7 +131,7 @@ async function generateSessionTitle(
     const text = await chatFn(
       { registry: llmRegistry },
       request,
-      { provider, model, ...fallbackChatOptions(config, provider, model) },
+      { provider, model, ...fallbackChatOptions(config, provider, model, llmRegistry) },
       { onUsage },
     )
     const title = cleanTitle(text)

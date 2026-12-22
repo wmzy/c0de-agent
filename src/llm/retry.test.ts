@@ -30,15 +30,25 @@ const transportError = (kind = 'network') =>
     url: 'https://example.test/chat',
   })
 
+const noJitter = () => 1
+
 describe('retry delay', () => {
   it('uses exponential backoff without headers', () => {
-    expect(delay(1)).toBe(2_000)
-    expect(delay(2)).toBe(4_000)
-    expect(delay(3)).toBe(8_000)
+    expect(delay(1, undefined, undefined, noJitter)).toBe(2_000)
+    expect(delay(2, undefined, undefined, noJitter)).toBe(4_000)
+    expect(delay(3, undefined, undefined, noJitter)).toBe(8_000)
+  })
+
+  it('applies jitter within [0.75, 1.0] to exponential backoff only', () => {
+    expect(delay(1, undefined, undefined, () => 0)).toBe(1_500)
+    expect(delay(1, undefined, undefined, () => 0.5)).toBe(1_750)
+    expect(delay(1, undefined, undefined, () => 1)).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after-ms': '750' }), undefined, () => 0)).toBe(750)
+    expect(delay(1, rateLimitError({ 'retry-after': '3' }), undefined, () => 0)).toBe(3_000)
   })
 
   it('caps at RETRY_MAX_DELAY_NO_HEADERS (30s) without headers', () => {
-    expect(delay(10)).toBe(30_000)
+    expect(delay(10, undefined, undefined, noJitter)).toBe(30_000)
   })
 
   it('honors retry-after-ms header', () => {
@@ -50,7 +60,9 @@ describe('retry delay', () => {
   })
 
   it('falls back to exponential when header unparseable', () => {
-    expect(delay(1, rateLimitError({ 'retry-after': 'not-a-date' }))).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after': 'not-a-date' }), undefined, noJitter)).toBe(
+      2_000,
+    )
   })
 
   it('honors retry-after as an HTTP date in the future', () => {
@@ -62,21 +74,21 @@ describe('retry delay', () => {
 
   it('falls back to exponential when retry-after HTTP date is in the past', () => {
     const past = new Date(Date.now() - 10_000).toUTCString()
-    expect(delay(1, rateLimitError({ 'retry-after': past }))).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after': past }), undefined, noJitter)).toBe(2_000)
   })
 
   it('rejects non-finite retry-after values instead of stalling ~24.8 days', () => {
-    expect(delay(1, rateLimitError({ 'retry-after-ms': '1e999' }))).toBe(2_000)
-    expect(delay(1, rateLimitError({ 'retry-after': '1e999' }))).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after-ms': '1e999' }), undefined, noJitter)).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after': '1e999' }), undefined, noJitter)).toBe(2_000)
   })
 
   it('rejects non-positive retry-after values', () => {
-    expect(delay(1, rateLimitError({ 'retry-after-ms': '-5' }))).toBe(2_000)
-    expect(delay(1, rateLimitError({ 'retry-after': '0' }))).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after-ms': '-5' }), undefined, noJitter)).toBe(2_000)
+    expect(delay(1, rateLimitError({ 'retry-after': '0' }), undefined, noJitter)).toBe(2_000)
   })
 
   it('caps backoff at 30s even when headers exist without retry-after', () => {
-    expect(delay(10, rateLimitError({ 'x-request-id': 'abc' }))).toBe(30_000)
+    expect(delay(10, rateLimitError({ 'x-request-id': 'abc' }), undefined, noJitter)).toBe(30_000)
   })
 })
 
@@ -95,6 +107,7 @@ describe('retry retryable', () => {
 
   it('marks a transient Transport error as retryable', () => {
     expect(retryable(transportError('network'))).toBeDefined()
+    expect(retryable(transportError('timeout'))).toBeDefined()
   })
 
   it('rejects a mid-stream Transport error', () => {
@@ -143,6 +156,7 @@ describe('retry withRetry Transport', () => {
       {
         maxRetries: 5,
         sleep: async () => {},
+        random: noJitter,
         onRetry: (i) => {
           attempts.push(i.attempt)
           delays.push(i.delayMs)
@@ -154,6 +168,26 @@ describe('retry withRetry Transport', () => {
     expect(calls).toBe(3)
     expect(attempts).toEqual([1, 2])
     expect(delays).toEqual([2_000, 4_000])
+  })
+
+  it('passes the injected random into backoff delay', async () => {
+    const delays: number[] = []
+    await expect(
+      withRetry(
+        async () => {
+          throw transportError('network')
+        },
+        {
+          maxRetries: 1,
+          initialDelayMs: 2_000,
+          sleep: async (ms) => {
+            delays.push(ms)
+          },
+          random: () => 0,
+        },
+      ),
+    ).rejects.toBeDefined()
+    expect(delays).toEqual([1_500])
   })
 
   it('does not let the Transport cap leak into RateLimit (no regression)', async () => {

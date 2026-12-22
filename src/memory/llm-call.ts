@@ -77,7 +77,7 @@ export async function callToolRequired(opts: {
   const stream = chatStream({ registry: opts.registry, signal }, request, {
     provider,
     model,
-    ...fallbackChatOptions(opts.config, provider, model),
+    ...fallbackChatOptions(opts.config, provider, model, opts.registry),
   })
   const names = new Map<string, string>()
   const toolCalls: MemoryToolCall[] = []

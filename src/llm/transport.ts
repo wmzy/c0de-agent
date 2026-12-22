@@ -4,10 +4,14 @@ import { isContextOverflow } from './provider-error.js'
 import { parseRetryAfterHeaders } from './retry.js'
 import { llmError } from './schema/errors.js'
 
+const STREAM_FIRST_EVENT_TIMEOUT_MS = 60_000
+const STREAM_IDLE_TIMEOUT_MS = 120_000
+
 const sseFraming = async function* (
   stream: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
 ): AsyncGenerator<string, void, unknown> {
-  for await (const data of sseDataPayloads(stream)) {
+  for await (const data of sseDataPayloads(stream, signal)) {
     if (data !== '[DONE]') yield data
   }
 }
@@ -115,4 +119,10 @@ const classifyHttpError = (
 }
 
 export type { StreamHTTPOptions }
-export { classifyHttpError, httpPost, sseFraming }
+export {
+  classifyHttpError,
+  httpPost,
+  STREAM_FIRST_EVENT_TIMEOUT_MS,
+  STREAM_IDLE_TIMEOUT_MS,
+  sseFraming,
+}

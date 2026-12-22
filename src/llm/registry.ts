@@ -7,6 +7,7 @@ import { model as makeModel } from './schema/options.js'
 
 type RouteEntry = ReturnType<typeof openAICompatRoute> & {
   models: Record<string, ModelCapabilities>
+  maxConcurrent?: number
 }
 
 type RouteTable = {
@@ -27,6 +28,7 @@ type ProviderInput = {
   headers?: () => Record<string, string>
   path?: string
   models?: Record<string, ModelCapabilities>
+  maxConcurrent?: number
 }
 
 const registerProvider = (registry: Registry, input: ProviderInput): void => {
@@ -40,6 +42,7 @@ const registerProvider = (registry: Registry, input: ProviderInput): void => {
       path: input.path,
     }),
     models: input.models ?? {},
+    ...(input.maxConcurrent !== undefined ? { maxConcurrent: input.maxConcurrent } : {}),
   })
 }
 

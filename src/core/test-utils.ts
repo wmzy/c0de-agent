@@ -6,7 +6,7 @@ function testConfig(overrides: Partial<Config> = {}): Config {
     defaultProvider: 'demo',
     defaultModel: 'demo-model',
     roleRouting: {},
-    fallback: { enabled: false, maxRetries: 0, retryDelay: 0 },
+    fallback: { enabled: false, maxRetries: 0, retryDelay: 0, chains: {} },
     compaction: { enabled: false, threshold: 0.8, reserveTokens: 8000, keepRecentTokens: 4000 },
     tools: { enabled: ['*'], disabled: [] },
     plugins: { enabled: [] },

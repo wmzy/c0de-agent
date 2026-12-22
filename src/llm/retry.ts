@@ -40,12 +40,19 @@ const parseRetryAfterHeaders = (
   return undefined
 }
 
-const delay = (attempt: number, error?: unknown, initialDelayMs = RETRY_INITIAL_DELAY): number => {
+const delay = (
+  attempt: number,
+  error?: unknown,
+  initialDelayMs = RETRY_INITIAL_DELAY,
+  random: () => number = Math.random,
+): number => {
   const headers = errorHeaders(error)
-  const backoff = (): number =>
-    capDelay(
+  const backoff = (): number => {
+    const base = capDelay(
       Math.min(initialDelayMs * RETRY_BACKOFF_FACTOR ** (attempt - 1), RETRY_MAX_DELAY_NO_HEADERS),
     )
+    return Math.round(base * (0.75 + random() * 0.25))
+  }
   if (headers) {
     const parsed = parseRetryAfterHeaders(headers['retry-after-ms'], headers['retry-after'])
     if (parsed !== undefined) return capDelay(parsed)
@@ -72,6 +79,7 @@ type RetryOptions = {
   sleep?: (ms: number) => Promise<void>
   onRetry?: (info: { attempt: number; delayMs: number; error: unknown }) => void
   initialDelayMs?: number
+  random?: () => number
 }
 
 const defaultSleep = sleep
@@ -91,7 +99,8 @@ const withRetry = async <T>(fn: () => Promise<T>, options: RetryOptions): Promis
         ? error.reason
         : { _tag: 'InvalidRequest', message: '' }
       const delayMs = Math.min(
-        reasonRetryAfterMs(fallbackReason) ?? delay(attempt, error, options.initialDelayMs),
+        reasonRetryAfterMs(fallbackReason) ??
+          delay(attempt, error, options.initialDelayMs, options.random),
         canRetry.policy.maxDelay,
       )
       options.onRetry?.({ attempt, delayMs, error })

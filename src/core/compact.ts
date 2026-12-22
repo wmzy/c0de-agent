@@ -47,7 +47,7 @@ function createSummarizerWithFallback(
 ): Summarizer {
   return createSummarizer(registry, provider, model, {
     ...(opts ?? {}),
-    ...fallbackChatOptions(config, provider, model),
+    ...fallbackChatOptions(config, provider, model, registry),
   })
 }
 

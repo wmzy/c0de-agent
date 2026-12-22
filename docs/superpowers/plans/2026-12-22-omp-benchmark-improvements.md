@@ -323,11 +323,11 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`routing.test.ts` 中 `QuotaExceeded` 触发回退；配置 `fallback.chains['p/m']` 指向不同 model 的 provider 时按链回退；`retry.test.ts` 抖动在 `[0.75, 1.0]` 区间且 `Retry-After` 头不抖动。
-- [ ] 2. `routing.ts`：`shouldFallOver` 加 `QuotaExceeded`；`buildFallbackChain` 先取显式链 `config.fallback.chains['<provider>/<model>']`（逐项校验 `resolveRoute` 可解析），再合并现有同 model 扫描结果；配置四文件加 `fallback.chains?: Record<string, { provider: string; model: string }[]>`。
-- [ ] 3. `retry.ts`：`delay()` 的指数退避乘 `0.75 + random()*0.25`；`RetryOptions` 加可注入 `random?: () => number` 供测试。
-- [ ] 4. 流看门狗：`provider.ts` 的流消费循环用 `AbortSignal.any([callerSignal, timeoutController.signal])` + 首事件超时（60s）/块间空闲超时（120s）常量（从 `transport.ts` 导出），超时归类为 `Transport`（`kind:'timeout'`）可重试；`transport.test.ts` 用可控流验证 abort。
-- [ ] 5. 并发上限：`provider.ts` 模块级 per-provider 信号量，`ProviderConfig.maxConcurrent`（默认 4），`chatStream` 进入时 acquire/结束时 release；`provider.test.ts` 验证排队顺序与释放。
+- [x] 1. 失败测试：`routing.test.ts` 中 `QuotaExceeded` 触发回退；配置 `fallback.chains['p/m']` 指向不同 model 的 provider 时按链回退；`retry.test.ts` 抖动在 `[0.75, 1.0]` 区间且 `Retry-After` 头不抖动。
+- [x] 2. `routing.ts`：`shouldFallOver` 加 `QuotaExceeded`；`buildFallbackChain` 先取显式链 `config.fallback.chains['<provider>/<model>']`（逐项校验 `resolveRoute` 可解析），再合并现有同 model 扫描结果；配置四文件加 `fallback.chains?: Record<string, { provider: string; model: string }[]>`。
+- [x] 3. `retry.ts`：`delay()` 的指数退避乘 `0.75 + random()*0.25`；`RetryOptions` 加可注入 `random?: () => number` 供测试。
+- [x] 4. 流看门狗：`provider.ts` 的流消费循环用 `AbortSignal.any([callerSignal, timeoutController.signal])` + 首事件超时（60s）/块间空闲超时（120s）常量（从 `transport.ts` 导出），超时归类为 `Transport`（`kind:'timeout'`）可重试；`transport.test.ts` 用可控流验证 abort。
+- [x] 5. 并发上限：`provider.ts` 模块级 per-provider 信号量，`ProviderConfig.maxConcurrent`（默认 4），`chatStream` 进入时 acquire/结束时 release；`provider.test.ts` 验证排队顺序与释放。
 
 **验收：** `pnpm test -- src/llm/routing.test.ts src/llm/retry.test.ts src/llm/provider.test.ts src/llm/transport.test.ts`
 

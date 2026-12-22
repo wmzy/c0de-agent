@@ -3,6 +3,7 @@ import type { ChatMessage, ChatRequest } from '../shared/types/llm.js'
 import { bodyFrom } from './protocols/openai-compat.js'
 import { buildInternalRequest, chat, chatStream, toInternalMessage } from './provider.js'
 import { createRegistry, registerProvider } from './registry.js'
+import { isLLMError } from './schema/errors.js'
 
 const sseFetch = (body: string): typeof fetch =>
   (async () =>
@@ -167,6 +168,142 @@ describe('provider chatStream', () => {
       inputTokens: 3,
       outputTokens: 2,
     })
+  })
+})
+
+describe('provider stream watchdog', () => {
+  it('times out missing first event and idle gaps as retryable Transport timeouts', async () => {
+    const registry = createRegistry()
+    registerProvider(registry, { name: 'silent', baseURL: 'https://silent', apiKey: 'k' })
+    const hangingCtx = {
+      registry,
+      fetchImpl: (async () =>
+        new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        })) as unknown as typeof fetch,
+      streamTimeouts: { firstEventMs: 20, idleMs: 20 },
+    }
+    const gen = chatStream(hangingCtx, request(), { provider: 'silent', model: 'm1' })
+    const firstErr = await gen.next().then(
+      () => undefined,
+      (e: unknown) => e,
+    )
+    expect(isLLMError(firstErr)).toBe(true)
+    if (isLLMError(firstErr)) {
+      expect(firstErr.reason._tag).toBe('Transport')
+      if (firstErr.reason._tag === 'Transport') expect(firstErr.reason.kind).toBe('timeout')
+    }
+
+    const encoder = new TextEncoder()
+    const partialCtx = {
+      registry,
+      fetchImpl: (async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'),
+              )
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        )) as unknown as typeof fetch,
+      streamTimeouts: { firstEventMs: 20, idleMs: 20 },
+    }
+    const gen2 = chatStream(partialCtx, request(), { provider: 'silent', model: 'm1' })
+    const first = await gen2.next()
+    expect(first.done).toBe(false)
+    const idleErr = await gen2.next().then(
+      () => undefined,
+      (e: unknown) => e,
+    )
+    expect(isLLMError(idleErr)).toBe(true)
+    if (isLLMError(idleErr)) {
+      expect(idleErr.reason._tag).toBe('Transport')
+      if (idleErr.reason._tag === 'Transport') expect(idleErr.reason.kind).toBe('timeout')
+    }
+  })
+})
+
+describe('provider concurrency limit', () => {
+  it('queues calls beyond maxConcurrent and releases slots in order', async () => {
+    const registry = createRegistry()
+    registerProvider(registry, {
+      name: 'limited',
+      baseURL: 'https://limited',
+      apiKey: 'k',
+      maxConcurrent: 1,
+    })
+    const started: number[] = []
+    const releases: Array<() => void> = []
+    let call = 0
+    const encoder = new TextEncoder()
+    const ctx = {
+      registry,
+      fetchImpl: (async () => {
+        const idx = call++
+        started.push(idx)
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            releases[idx] = () => {
+              controller.enqueue(
+                encoder.encode(
+                  'data: {"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}\n\n',
+                ),
+              )
+              controller.close()
+            }
+          },
+        })
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }) as unknown as typeof fetch,
+    }
+    const opts = { provider: 'limited', model: 'm1' }
+    const drain = async (): Promise<void> => {
+      for await (const _chunk of chatStream(ctx, request(), opts)) {
+      }
+    }
+    const p1 = drain()
+    await vi.waitFor(() => expect(started).toHaveLength(1))
+    const p2 = drain()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(started).toEqual([0])
+    releases[0]?.()
+    await p1
+    await vi.waitFor(() => expect(started).toHaveLength(2))
+    releases[1]?.()
+    await p2
+    expect(started).toEqual([0, 1])
+  })
+
+  it('releases the slot when a request fails before streaming', async () => {
+    const registry = createRegistry()
+    registerProvider(registry, {
+      name: 'fail-once',
+      baseURL: 'https://fail-once',
+      apiKey: 'k',
+      maxConcurrent: 1,
+    })
+    let calls = 0
+    const ctx = {
+      registry,
+      fetchImpl: (async () => {
+        calls += 1
+        if (calls === 1) return new Response('boom', { status: 400 })
+        return new Response(SSE_WITH_USAGE, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        })
+      }) as unknown as typeof fetch,
+    }
+    const opts = { provider: 'fail-once', model: 'm1' }
+    await expect(chat(ctx, request(), opts)).rejects.toBeDefined()
+    await expect(chat(ctx, request(), opts)).resolves.toBe('ok')
+    expect(calls).toBe(2)
   })
 })
 

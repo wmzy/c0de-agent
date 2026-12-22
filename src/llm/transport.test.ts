@@ -284,3 +284,31 @@ describe('transport httpPost', () => {
     })
   })
 })
+
+describe('transport sseFraming abort', () => {
+  it('cancelling the abort signal terminates a stalled stream read', async () => {
+    const stream = new ReadableStream<Uint8Array>({ start() {} })
+    const controller = new AbortController()
+    let settled = false
+    const pending = (async () => {
+      const frames: string[] = []
+      for await (const frame of sseFraming(stream, controller.signal)) frames.push(frame)
+      settled = true
+      return frames
+    })()
+    await Promise.resolve()
+    expect(settled).toBe(false)
+    controller.abort()
+    expect(await pending).toEqual([])
+    expect(settled).toBe(true)
+  })
+
+  it('an already-aborted signal ends iteration immediately', async () => {
+    const stream = new ReadableStream<Uint8Array>({ start() {} })
+    const controller = new AbortController()
+    controller.abort()
+    const frames: string[] = []
+    for await (const frame of sseFraming(stream, controller.signal)) frames.push(frame)
+    expect(frames).toEqual([])
+  })
+})

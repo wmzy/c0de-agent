@@ -20,15 +20,22 @@ import { resolveRoute } from './registry.js'
 import { withRetry } from './retry.js'
 import type { FallbackChain } from './routing.js'
 import { chainTargets, guardRouteTarget, shouldFallOver } from './routing.js'
+import { llmError } from './schema/errors.js'
 import type { StreamEvent } from './schema/events.js'
 import type { ContentPart, InternalRequest, Message, ToolDefinition } from './schema/messages.js'
 import { model as makeModel } from './schema/options.js'
-import { httpPost, sseFraming } from './transport.js'
+import {
+  httpPost,
+  STREAM_FIRST_EVENT_TIMEOUT_MS,
+  STREAM_IDLE_TIMEOUT_MS,
+  sseFraming,
+} from './transport.js'
 
 type ProviderContext = {
   registry: Registry
   fetchImpl?: typeof fetch
   signal?: AbortSignal
+  streamTimeouts?: { firstEventMs?: number; idleMs?: number }
 }
 
 const safeParseArgs = (raw: string): unknown => {
@@ -160,6 +167,45 @@ const resolveChain = (options: ChatOptions): FallbackChain =>
     sleep: options.sleep,
   }
 
+const DEFAULT_MAX_CONCURRENT = 4
+
+type ProviderSlot = { active: number; waiters: (() => void)[] }
+
+const providerSlots = new Map<string, ProviderSlot>()
+
+const makeRelease = (slot: ProviderSlot): (() => void) => {
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const next = slot.waiters.shift()
+    if (next) next()
+    else slot.active -= 1
+  }
+}
+
+const acquireProviderSlot = async (provider: string, limit: number): Promise<() => void> => {
+  let slot = providerSlots.get(provider)
+  if (slot === undefined) {
+    slot = { active: 0, waiters: [] }
+    providerSlots.set(provider, slot)
+  }
+  if (slot.active < limit) {
+    slot.active += 1
+    return makeRelease(slot)
+  }
+  await new Promise<void>((resolve) => slot?.waiters.push(resolve))
+  return makeRelease(slot)
+}
+
+const streamTimeoutError = (url: string): ReturnType<typeof llmError> =>
+  llmError('ProviderShared', 'stream', {
+    _tag: 'Transport',
+    message: `Provider stream timed out (${url})`,
+    kind: 'timeout',
+    url,
+  })
+
 const streamTarget = async function* (
   ctx: ProviderContext,
   request: ChatRequest,
@@ -167,34 +213,69 @@ const streamTarget = async function* (
   chain: FallbackChain,
 ): AsyncGenerator<StreamChunk, void, unknown> {
   const resolved = resolveRoute(ctx.registry, target.provider, target.model)
-  const internal = buildInternalRequest(request, target.provider, target.model)
-  const body = bodyFrom(internal)
-  const url = `${resolved.route.baseURL}${resolved.route.path}`
-  const authHeader = resolved.route.auth.type === 'bearer' ? resolved.route.auth.apiKey : ''
-  const stream = await withRetry(
-    () =>
-      httpPost({
-        url,
-        body,
-        headers: { authorization: `Bearer ${authHeader}`, ...resolved.route.headers() },
-        signal: ctx.signal,
-        fetchImpl: ctx.fetchImpl,
-      }),
-    { maxRetries: chain.maxRetries, sleep: chain.sleep, initialDelayMs: chain.retryDelay },
+  const release = await acquireProviderSlot(
+    target.provider,
+    resolved.route.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
   )
-  let state: StepState = initialStepState()
-  for await (const frame of sseFraming(stream)) {
-    const chunk = parseChunk(resolved.route.id, frame)
-    const result = step(state, chunk)
-    state = result.state
-    for (const event of result.events) {
+  try {
+    const internal = buildInternalRequest(request, target.provider, target.model)
+    const body = bodyFrom(internal)
+    const url = `${resolved.route.baseURL}${resolved.route.path}`
+    const authHeader = resolved.route.auth.type === 'bearer' ? resolved.route.auth.apiKey : ''
+    const stream = await withRetry(
+      () =>
+        httpPost({
+          url,
+          body,
+          headers: { authorization: `Bearer ${authHeader}`, ...resolved.route.headers() },
+          signal: ctx.signal,
+          fetchImpl: ctx.fetchImpl,
+        }),
+      { maxRetries: chain.maxRetries, sleep: chain.sleep, initialDelayMs: chain.retryDelay },
+    )
+    let state: StepState = initialStepState()
+    const timeoutController = new AbortController()
+    let timedOut = false
+    timeoutController.signal.addEventListener(
+      'abort',
+      () => {
+        timedOut = true
+      },
+      { once: true },
+    )
+    const streamSignal = ctx.signal
+      ? AbortSignal.any([ctx.signal, timeoutController.signal])
+      : timeoutController.signal
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const arm = (ms: number): void => {
+      if (timer !== undefined) clearTimeout(timer)
+      timer = setTimeout(() => timeoutController.abort(), ms)
+    }
+    try {
+      arm(ctx.streamTimeouts?.firstEventMs ?? STREAM_FIRST_EVENT_TIMEOUT_MS)
+      for await (const frame of sseFraming(stream, streamSignal)) {
+        arm(ctx.streamTimeouts?.idleMs ?? STREAM_IDLE_TIMEOUT_MS)
+        const chunk = parseChunk(resolved.route.id, frame)
+        const result = step(state, chunk)
+        state = result.state
+        for (const event of result.events) {
+          const sc = toStreamChunk(event)
+          if (sc !== null) yield sc
+        }
+      }
+      if (timedOut) throw streamTimeoutError(url)
+    } catch (error) {
+      if (timedOut) throw streamTimeoutError(url)
+      throw error
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+    for (const event of finalizeStream(state).events) {
       const sc = toStreamChunk(event)
       if (sc !== null) yield sc
     }
-  }
-  for (const event of finalizeStream(state).events) {
-    const sc = toStreamChunk(event)
-    if (sc !== null) yield sc
+  } finally {
+    release()
   }
 }
 

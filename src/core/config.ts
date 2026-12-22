@@ -32,7 +32,7 @@ const DEFAULT_CONFIG: Config = {
   defaultProvider: 'openai',
   defaultModel: 'gpt-4o',
   roleRouting: {},
-  fallback: { enabled: false, maxRetries: 3, retryDelay: 2000 },
+  fallback: { enabled: false, maxRetries: 3, retryDelay: 2000, chains: {} },
   compaction: {
     enabled: true,
     threshold: 0.8,
@@ -232,6 +232,16 @@ function assertValidProviderList(value: unknown, path: string): void {
     ) {
       throw new Error(
         `${path}[${i}].reasoningParam 必须是 reasoning_effort | enable_thinking | none（收到 ${JSON.stringify(e.reasoningParam)}）`,
+      )
+    }
+    if (
+      e.maxConcurrent !== undefined &&
+      (typeof e.maxConcurrent !== 'number' ||
+        !Number.isInteger(e.maxConcurrent) ||
+        e.maxConcurrent < 1)
+    ) {
+      throw new Error(
+        `${path}[${i}].maxConcurrent 必须是正整数（收到 ${JSON.stringify(e.maxConcurrent)}）`,
       )
     }
   }

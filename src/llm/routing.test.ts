@@ -22,6 +22,7 @@ const overflowError = () =>
     message: 'x',
     classification: 'context-overflow',
   })
+const quotaError = () => llmError('LLM', 'stream', { _tag: 'QuotaExceeded', message: 'quota' })
 
 describe('routing shouldFallOver', () => {
   it('falls over on ProviderInternal', () => {
@@ -29,6 +30,9 @@ describe('routing shouldFallOver', () => {
   })
   it('falls over on Authentication (spec §7.6: invalid key should try next route)', () => {
     expect(shouldFallOver(authError())).toBe(true)
+  })
+  it('falls over on QuotaExceeded', () => {
+    expect(shouldFallOver(quotaError())).toBe(true)
   })
   it('does not fall over on context overflow', () => {
     expect(shouldFallOver(overflowError())).toBe(false)
@@ -60,6 +64,48 @@ describe('routing fallbackChatOptions', () => {
     expect(opts.fallback?.fallbacks).toEqual([{ provider: 'b', model: 'm1' }])
     expect(opts.fallback?.maxRetries).toBe(1)
     expect(opts.fallback?.retryDelay).toBe(5)
+  })
+
+  it('prepends explicit fallback.chains entries (different model) and skips unresolvable ones', async () => {
+    const reg = createRegistry()
+    registerProvider(reg, { name: 'a', baseURL: 'https://a', apiKey: 'k' })
+    registerProvider(reg, { name: 'b', baseURL: 'https://b', apiKey: 'k' })
+    registerProvider(reg, { name: 'c', baseURL: 'https://c', apiKey: 'k' })
+    const withChains = {
+      providers: [
+        { name: 'a', models: { m1: {} } },
+        { name: 'b', models: { m1: {} } },
+        { name: 'c' },
+      ],
+      fallback: {
+        enabled: true,
+        maxRetries: 0,
+        retryDelay: 0,
+        chains: {
+          'a/m1': [
+            { provider: 'c', model: 'm9' },
+            { provider: 'ghost', model: 'm1' },
+          ],
+        },
+      },
+    }
+    const opts = fallbackChatOptions(withChains, 'a', 'm1', reg)
+    expect(opts.fallback?.fallbacks).toEqual([
+      { provider: 'c', model: 'm9' },
+      { provider: 'b', model: 'm1' },
+    ])
+
+    const chain = opts.fallback
+    expect(chain).toBeDefined()
+    if (!chain) return
+    const calls: string[] = []
+    const res = await runWithFallback(reg, chain, async (provider, model) => {
+      calls.push(`${provider}/${model}`)
+      if (provider === 'a') throw internalError()
+      return 'ok'
+    })
+    expect(res.provider).toBe('c')
+    expect(calls).toEqual(['a/m1', 'c/m9'])
   })
 })
 
