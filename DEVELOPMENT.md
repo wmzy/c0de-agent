@@ -1,6 +1,6 @@
 # 开发指南
 
-面向要读/改本仓库代码的人。产品功能看 [README.md](./README.md)，仓库级硬性约定（测试并发、迁移生成、lint 等）看 [AGENTS.md](./AGENTS.md)，配置键参考见 [docs/config-reference.md](./docs/config-reference.md)，环境变量见 [docs/environment-variables.md](./docs/environment-variables.md)。
+面向要读/改本仓库代码的人。产品功能看 [README.md](./README.md)，仓库级硬性约定（测试并发、迁移生成、lint 等）看 [AGENTS.md](./AGENTS.md)，配置键参考见 [docs/config-reference.md](./docs/config-reference.md)，环境变量见 [docs/environment-variables.md](./docs/environment-variables.md)，工具见 [docs/tools.md](./docs/tools.md)，REST/SSE 见 [docs/api.md](./docs/api.md)，插件见 [docs/plugins.md](./docs/plugins.md)，工作流见 [docs/workflows.md](./docs/workflows.md)。
 
 ## 启动链路
 
@@ -90,7 +90,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 - 路径别名 `@/` → `src/web`、`@shared/` → `src/shared`，三处配置保持一致：`vite.config.ts`、`vitest.config.ts`、`src/web/tsconfig.json`。
 - 路由：`@native-router`，类型化路由表在 `src/web/routes.tsx`（页面组件在 `views/`：ChatPage / KanbanPage / SettingsPage / RootRedirect 等，共享横幅与回收站树在 `views/_shared/`）；命令式导航走 `src/web/navigateTo.ts`。
-- 数据层：`@tanstack/react-query`；HTTP 管道在 `src/web/services/api.ts`（fetch-fun：超时/重试/认证），各域 service（session/config/kanban…）均经它走 REST，类型尽量 re-export `@shared/types` 而非手抄。
+- 数据层：`@tanstack/react-query`；HTTP 管道在 `src/web/services/api.ts`（封装 `src/shared/api-client.ts` 的同构 fetch 客户端：baseURL/超时/GET 5xx 重试/认证/错误映射；Web 与 CLI `serve-client` 共用），各域 service（session/config/kanban…）均经它走 REST，类型尽量 re-export `@shared/types` 而非手抄。
 - 控件层：haze-ui + react-use-control 受控包装（`SyncedInput` / `SyncedSelect` / `SyncedTextarea`）；haze 控件的 `value` 非受控语义与原生控件不同，外部改值需 `key={value}` 重挂载（详见 biome.json `inputComponents`）。
 - 样式统一 linaria（`import { css } from '@linaria/core'`）；编译器是 `@wyw-in-js/vite`（`@linaria/vite@5` 是废弃架构，与 vite 8 不兼容）。共享样式片段的插值边界与产物验证方法见 AGENTS.md §4。
 - 全局状态在 `src/web/contexts/`（Config / Theme / FileSelection / Reference），不引入额外状态库。
@@ -122,9 +122,10 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 ## 常见改动落点
 
-- **加 REST 端点**：`src/shared/types/` 定义 DTO → `src/server/routes/<域>.ts` 新建/扩展路由工厂 → `server/app.ts` 挂载 → 前端 `src/web/services/<域>.ts` 调用（类型 re-export shared，勿手抄）。
-- **加内置工具**：`src/tools/builtin/<name>.ts` 实现 → `tools/registry.ts` 注册（启用语义走 `resolveEnabledToolNames`，AGENTS.md §6）→ 需要确认的工具在 `tools/permission.ts` 声明等级。
-- **加配置键**：`src/core/config.ts`（默认值 + `KNOWN_CONFIG_KEYS`）；若属服务端全局参数，同步 `stripProjectServerKeys`（AGENTS.md §7）；前端设置页在 `src/web/views/Settings.tsx`。
+- **加 REST 端点/SSE 事件**：`src/shared/types/` 定义 DTO → `src/server/routes/<域>.ts` 新建/扩展路由工厂 → `server/app.ts` 挂载 → 前端 `src/web/services/<域>.ts` 调用（类型 re-export shared，勿手抄）→ 同步更新 `docs/api.md` 路由表/SSE 事件表。
+- **加内置工具**：`src/tools/builtin/<name>.ts` 实现 → `tools/registry.ts` 注册（启用语义走 `resolveEnabledToolNames`，AGENTS.md §6）→ 需要确认的工具在 `tools/permission.ts` 声明等级 → 同步更新 `docs/tools.md`。
+- **改插件 hook/注册 API**：同步更新 `docs/plugins.md`；**改工作流 meta/context/通道**：同步更新 `docs/workflows.md`。
+- **加配置键**：`src/core/config.ts`（默认值 + `KNOWN_CONFIG_KEYS`）；若属服务端全局参数，同步 `stripProjectServerKeys`（AGENTS.md §7）；前端设置页在 `src/web/views/Settings.tsx` → 同步更新 `docs/config-reference.md`（环境变量更新 `docs/environment-variables.md`）。
 - **加斜杠命令**：`src/core/slash.ts`（Web 与 CLI 共用同一实现）。
 - **加子 agent 类型**：`src/core/agents/builtin.ts` 定义 + `registry.ts` 注册。
 - **改 schema**：只改 `src/db/schema.ts` → `pnpm db:generate` 生成迁移（AGENTS.md §1），勿手写 `drizzle/*.sql`。

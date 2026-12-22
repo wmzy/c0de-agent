@@ -88,3 +88,7 @@ vite 8 不再把 `.env` 合并进 `process.env`（只进 `import.meta.env`）；
 ### 14. 源码不写叙述性注释
 
 `src/`、`scripts/` 与根配置不保留解释性注释：命名、类型与测试名即文档，非显然的「为什么」写进本文件、DEVELOPMENT.md 或 commit message。仅保留工具链依赖的指令注释（`// biome-ignore <类别>/<规则>: 原因`、`// @ts-expect-error`、`/* v8 ignore */` 等），指令后的原因写给审阅者，一并保留。改动旧代码时不新增注释，顺带删除其叙述性注释。
+
+### 15. 文档同步
+
+新增或修改 REST 路由、SSE/ACP 事件时同步更新 `docs/api.md`；新增/修改内置工具或内部 URL 标记时同步 `docs/tools.md`；插件 hook/注册 API 变更同步 `docs/plugins.md`；工作流 meta/context/通道变更同步 `docs/workflows.md`；配置键/环境变量变更同步 `docs/config-reference.md` / `docs/environment-variables.md`（PR 检查项）。

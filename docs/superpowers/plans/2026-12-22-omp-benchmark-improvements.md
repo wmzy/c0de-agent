@@ -681,6 +681,8 @@
 
 **验收：** 路由/事件与代码逐一核对；新端点落地时同步更新（PR 检查项）。
 
+- [x] 已完成（`docs/tools.md` 全工具/内部 URL/Plan 模式，`docs/api.md` 全部 REST 路由 + SSE/ACP 事件表 + 共享客户端导出，`docs/plugins.md` 12 hooks/注册 API/生命周期/信任边界，`docs/workflows.md` 三级来源/meta/ctx/通道/信任；README 与 DEVELOPMENT 链接；DEVELOPMENT 常见改动落点补文档同步，AGENTS §15 确立 PR 检查项；脚本核对所有路由字面量 0 缺失）。
+
 **量：** M。
 
 ### Task C5 — Docker 镜像（S–M）
