@@ -126,6 +126,7 @@ describe('createAdvisorRuntime', () => {
     expect(calls[0]?.input).toContain('please fix the bug')
     expect(calls[0]?.input).toContain('Working directory: /repo')
     expect(calls[0]?.input).toContain('The turn has ended')
+    expect(calls[0]?.input).toContain('full review applies')
     expect(notes).toEqual(runtime.getNotes())
   })
 

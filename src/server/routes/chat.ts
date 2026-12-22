@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { type Context, Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import {
+  type AdvisorNote,
   type AdvisorRuntimeHandle,
   createAdvisorRuntime,
   renderAdvisoryNote,
@@ -26,6 +27,7 @@ import {
   isPermissionMode,
   markUnfinishedTurn,
   updateSessionLastRun,
+  updateSessionMetadata,
 } from '../../session/session.js'
 import { upsertFileSnapshot } from '../../session/snapshot.js'
 import { upgradeTemporarySession } from '../../session/trash.js'
@@ -607,6 +609,84 @@ async function streamAgentRun(
           chatStream: ctx.chatStream,
         })
 
+        let advisorContinuing = false
+        const continueAfterAdvisory = async (note: AdvisorNote) => {
+          if (advisorContinuing) return
+          advisorContinuing = true
+          try {
+            if (!ctx.agentManager.tryAcquire(sessionId)) return
+            let registered = false
+            try {
+              const messages = await getMessages(ctx.db, sessionId)
+              let lastUserId: string | undefined
+              for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i]?.role === 'user') {
+                  lastUserId = messages[i]?.id
+                  break
+                }
+              }
+              if (!lastUserId) return
+              const updated = await updateSessionMetadata(ctx.db, sessionId, (meta) => {
+                if (meta.advisorContinue?.userMessageId === lastUserId) return null
+                return {
+                  ...meta,
+                  advisorContinue: {
+                    userMessageId: lastUserId,
+                    severity: note.severity === 'concern' ? 'concern' : 'blocker',
+                    at: Date.now(),
+                  },
+                }
+              })
+              if (!updated) return
+              const contState = await createAgent(session, agentConfig, deps)
+              injectSteering(contState, renderAdvisoryNote(note))
+              const startedAt = Date.now()
+              await updateSessionLastRun(ctx.db, sessionId, {
+                status: 'running',
+                ...(agentName !== 'default' ? { agentName } : {}),
+                provider,
+                model: resolvedModel,
+                startedAt,
+              })
+              contState.lastRunStartedAt = startedAt
+              ctx.agentManager.register({ sessionId, state: contState, deps })
+              registered = true
+              void (async () => {
+                let outcome: 'completed' | 'aborted' | 'error' = 'error'
+                try {
+                  for await (const ev of runAgent(contState, [], deps)) {
+                    if (ev._tag === 'done') outcome = 'completed'
+                    else if (ev._tag === 'error') {
+                      outcome =
+                        ev.error._tag === 'aborted' || contState.abortController.signal.aborted
+                          ? 'aborted'
+                          : 'error'
+                    }
+                  }
+                  if (outcome !== 'completed' && contState.abortController.signal.aborted) {
+                    outcome = 'aborted'
+                  }
+                } catch {
+                  outcome = contState.abortController.signal.aborted ? 'aborted' : 'error'
+                } finally {
+                  ctx.agentManager.unregister(sessionId)
+                  await updateSessionLastRun(ctx.db, sessionId, {
+                    status: outcome,
+                    ...(agentName !== 'default' ? { agentName } : {}),
+                    provider,
+                    model: resolvedModel,
+                    startedAt,
+                  }).catch(() => {})
+                }
+              })()
+            } finally {
+              if (!registered) ctx.agentManager.unregister(sessionId)
+            }
+          } finally {
+            advisorContinuing = false
+          }
+        }
+
         if (resolveAdvisorSettings(deps.config).enabled) {
           const advisorUsage = createLlmUsageListener({
             db: ctx.db,
@@ -616,7 +696,16 @@ async function streamAgentRun(
             domain: 'advisor',
           })
           advisorRuntime = createAdvisorRuntime(deps.config, {
-            onNote: (note) => injectSteering(state, renderAdvisoryNote(note)),
+            onNote: (note) => {
+              if (note.severity === 'nit' || ctx.agentManager.get(sessionId)) {
+                injectSteering(state, renderAdvisoryNote(note))
+                return
+              }
+              const continueSeverity = resolveAdvisorSettings(deps.config).continueSeverity
+              if (continueSeverity === 'off') return
+              if (continueSeverity === 'blocker' && note.severity !== 'blocker') return
+              void continueAfterAdvisory(note).catch(() => {})
+            },
             getRegistry: () => sessionRegistry,
             ...(advisorUsage ? { onUsage: advisorUsage } : {}),
           })

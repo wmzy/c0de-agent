@@ -43,6 +43,11 @@ type SessionMetadata = {
   trashSeenAt?: number
   purgePendingAt?: number
   budgetPauseReason?: string
+  advisorContinue?: {
+    userMessageId: string
+    severity: 'concern' | 'blocker'
+    at: number
+  }
 }
 
 type Session = {

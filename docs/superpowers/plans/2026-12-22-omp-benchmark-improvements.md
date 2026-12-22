@@ -118,8 +118,8 @@
 - [x] 1. 失败测试（`src/core/loop.test.ts`）：一轮无工具调用的回答结束时，`deps.advisorRuntime.onTurnEnd` 以 `willContinue: false` 被调用一次（用 spy runtime）。
 - [x] 2. `loop.ts`：把 `getMessages` 读取提前到无工具分支之前；无工具分支在 `yield done` 前调用 `deps.advisorRuntime?.onTurnEnd({ sessionId, cwd: deps.cwd, messages: latestMessages, willContinue: false })`；有工具分支维持 `willContinue: true`。
 - [x] 3. `advisor/settings.ts` + 配置：`AdvisorSettings` 加 `continueSeverity: 'off' | 'blocker' | 'concern'`（`advisor.continueSeverity`，默认 `'blocker'`），四文件同步。
-- [ ] 4. 严重度路由：`chat.ts` 的 `onNote` 里 `nit` 维持 `injectSteering`；`concern`/`blocker` 且 run 已结束（`!ctx.agentManager.get(sessionId)`）时走 A3 的续跑通道（依赖 A3：以 advisory 作为 steering 起一个不带新用户消息的 run，每个用户消息最多续跑 1 次，记录在 `session.metadata.advisorContinue`）。A3 未落地前先只做步骤 1–3，并把该步注释为依赖项。
-- [ ] 5. 测试：`runtime.test.ts` 断言 `willContinue` 透传给 `reviewOnce` 的 prompt；`chat.test.ts` 断言终答 note 的分级行为。
+- [x] 4. 严重度路由：`chat.ts` 的 `onNote` 里 `nit` 维持 `injectSteering`；`concern`/`blocker` 且 run 已结束（`!ctx.agentManager.get(sessionId)`）时走 A3 的续跑通道（依赖 A3：以 advisory 作为 steering 起一个不带新用户消息的 run，每个用户消息最多续跑 1 次，记录在 `session.metadata.advisorContinue`）。A3 未落地前先只做步骤 1–3，并把该步注释为依赖项。
+- [x] 5. 测试：`runtime.test.ts` 断言 `willContinue` 透传给 `reviewOnce` 的 prompt；`chat.test.ts` 断言终答 note 的分级行为。
 
 **验收：** `pnpm test -- src/advisor/runtime.test.ts src/core/loop.test.ts src/server/routes/chat.test.ts`
 

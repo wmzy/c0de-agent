@@ -30,6 +30,31 @@ import { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat } from '../util/sse.js'
 import { createChatRoute } from './chat.js'
 import { createCommandsRoute } from './commands.js'
 
+const advisorMock = vi.hoisted(() => ({
+  onNote: null as
+    | null
+    | ((note: { note: string; severity: 'nit' | 'concern' | 'blocker' }) => void),
+}))
+
+vi.mock('../../advisor/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../advisor/index.js')>()
+  return {
+    ...actual,
+    createAdvisorRuntime: (
+      config: Parameters<typeof actual.createAdvisorRuntime>[0],
+      opts: Parameters<typeof actual.createAdvisorRuntime>[1],
+    ) => {
+      const real = actual.createAdvisorRuntime(config, opts)
+      return {
+        ...real,
+        onTurnEnd: (input: { willContinue: boolean }) => {
+          if (!input.willContinue) advisorMock.onNote = opts.onNote
+        },
+      }
+    },
+  }
+})
+
 function mockChatStream(): AsyncGenerator<StreamChunk> {
   return (async function* (): AsyncGenerator<StreamChunk> {
     yield { _tag: 'text', text: 'Hello' }
@@ -1667,6 +1692,90 @@ describe('POST / body 形状校验', () => {
       body: JSON.stringify({ sessionId: 123, message: 'hi' }),
     })
     expect(res.status).toBe(400)
+  })
+})
+
+describe('顾问终答后的严重度路由（A1）', () => {
+  afterEach(() => {
+    advisorMock.onNote = null
+  })
+
+  async function setupAdvisor(continueSeverity: 'off' | 'blocker' | 'concern') {
+    const requests: ChatRequest[] = []
+    const stream = (_ctx: unknown, request: ChatRequest) => {
+      requests.push(request)
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        yield { _tag: 'text', text: `reply-${requests.length}` }
+        yield { _tag: 'done' }
+      })()
+    }
+    const db = dbHandle
+    const session = await createSession(db, 'Test')
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: stream as never,
+      config: {
+        ...DEFAULT_CONFIG,
+        advisor: {
+          enabled: true,
+          maxNotesPerUpdate: 4,
+          immuneTurns: 3,
+          continueSeverity,
+        },
+      },
+    })
+    const app = createChatRoute(ctx)
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'hello' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    return { ctx, sessionId: session.id, requests }
+  }
+
+  it('nit 不续跑、concern 在 blocker 模式下不续跑、blocker 触发一次续跑并注入 advisory', async () => {
+    const { ctx, sessionId, requests } = await setupAdvisor('blocker')
+    expect(advisorMock.onNote).not.toBeNull()
+    expect(requests).toHaveLength(1)
+
+    advisorMock.onNote?.({ note: 'minor style nit', severity: 'nit' })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(requests).toHaveLength(1)
+
+    advisorMock.onNote?.({ note: 'possible concern', severity: 'concern' })
+    await new Promise((r) => setTimeout(r, 15))
+    expect(requests).toHaveLength(1)
+
+    advisorMock.onNote?.({ note: 'must fix blocker', severity: 'blocker' })
+    await vi.waitFor(() => expect(requests).toHaveLength(2))
+    const contText = (requests[1]?.messages ?? [])
+      .flatMap((m) => (typeof m.content === 'string' ? [m.content] : []))
+      .join('\n')
+    expect(contText).toContain('<advisory severity="blocker"')
+    expect(contText).toContain('must fix blocker')
+
+    await vi.waitFor(async () => {
+      const s = await getSession(ctx.db, sessionId)
+      expect(s?.metadata.lastRun?.status).toBe('completed')
+    })
+    const meta = (await getSession(ctx.db, sessionId))?.metadata
+    expect(meta?.advisorContinue?.severity).toBe('blocker')
+    expect(meta?.advisorContinue?.userMessageId).toBeDefined()
+
+    advisorMock.onNote?.({ note: 'again same user message', severity: 'blocker' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests).toHaveLength(2)
+  })
+
+  it('continueSeverity=off 时 blocker 也不续跑', async () => {
+    const { ctx, sessionId, requests } = await setupAdvisor('off')
+    advisorMock.onNote?.({ note: 'must fix blocker', severity: 'blocker' })
+    await new Promise((r) => setTimeout(r, 20))
+    expect(requests).toHaveLength(1)
+    expect((await getSession(ctx.db, sessionId))?.metadata.advisorContinue).toBeUndefined()
   })
 })
 
