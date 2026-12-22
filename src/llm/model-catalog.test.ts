@@ -10,6 +10,17 @@ const testCatalog: ModelCatalog = {
         inputPricePerMTok: 2.5,
         outputPricePerMTok: 10,
       },
+      'vision-model': {
+        contextWindow: 200000,
+        maxOutput: 16384,
+        supportsVision: true,
+        supportsThinking: true,
+        supportsTools: false,
+        inputPricePerMTok: 1,
+        outputPricePerMTok: 2,
+        cacheReadPricePerMTok: 0.25,
+        cacheWritePricePerMTok: 1.25,
+      },
     },
   },
   anthropic: {
@@ -107,6 +118,82 @@ describe('resolveModelCatalogEntry model matching', () => {
   it('returns null when nothing matches — never guesses a price', () => {
     expect(resolve('openai', 'totally-unknown-model')).toBeNull()
     expect(resolve('anthropic', 'claude-sonnet-4-5/v2')).toBeNull()
+  })
+
+  it('passes capability and cache-price fields through from catalog entries', () => {
+    expect(resolve('openai', 'vision-model')).toEqual({
+      contextWindow: 200000,
+      maxOutput: 16384,
+      supportsVision: true,
+      supportsThinking: true,
+      supportsTools: false,
+      inputPricePerMTok: 1,
+      outputPricePerMTok: 2,
+      cacheReadPricePerMTok: 0.25,
+      cacheWritePricePerMTok: 1.25,
+    })
+  })
+})
+
+describe('gen-models toEntry normalization', () => {
+  const loadGenerator = async () => {
+    const url = new URL('../../scripts/gen-models.mjs', import.meta.url).href
+    return (await import(url)) as {
+      toEntry: (raw: unknown) => Record<string, unknown> | undefined
+    }
+  }
+
+  it('maps models.dev fields into catalog capabilities', async () => {
+    const { toEntry } = await loadGenerator()
+    expect(
+      toEntry({
+        limit: { context: 200000, output: 16384 },
+        attachment: true,
+        reasoning: true,
+        tool_call: false,
+        cost: { input: 1, output: 2, cache_read: 0.25, cache_write: 1.25 },
+      }),
+    ).toEqual({
+      contextWindow: 200000,
+      maxOutput: 16384,
+      supportsVision: true,
+      supportsThinking: true,
+      supportsTools: false,
+      inputPricePerMTok: 1,
+      outputPricePerMTok: 2,
+      cacheReadPricePerMTok: 0.25,
+      cacheWritePricePerMTok: 1.25,
+    })
+  })
+
+  it('maps omp catalog fields into catalog capabilities', async () => {
+    const { toEntry } = await loadGenerator()
+    expect(
+      toEntry({
+        contextWindow: 128000,
+        maxTokens: 8192,
+        input: ['text', 'image'],
+        reasoning: false,
+        cost: { input: 2, output: 8, cacheRead: 0.5, cacheWrite: 0 },
+      }),
+    ).toEqual({
+      contextWindow: 128000,
+      maxOutput: 8192,
+      supportsVision: true,
+      inputPricePerMTok: 2,
+      outputPricePerMTok: 8,
+      cacheReadPricePerMTok: 0.5,
+      cacheWritePricePerMTok: 0,
+    })
+    expect(toEntry({ limit: { context: 1000 } })).toEqual({ contextWindow: 1000 })
+    expect(toEntry(null)).toBeUndefined()
+  })
+
+  it('bundled catalog exposes capability fields for catalog models', () => {
+    const entry = resolveModelCatalogEntry({ providerId: 'openai' }, 'gpt-4o')
+    expect(entry?.maxOutput).toBeGreaterThan(0)
+    expect(entry?.supportsVision).toBe(true)
+    expect(entry?.cacheReadPricePerMTok).toBeGreaterThanOrEqual(0)
   })
 })
 

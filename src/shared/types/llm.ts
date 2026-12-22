@@ -22,6 +22,8 @@ type ModelOverride = {
   supportsThinking?: boolean
   costPer1kInput?: number
   costPer1kOutput?: number
+  cacheReadCostPer1kInput?: number
+  cacheWriteCostPer1kInput?: number
 }
 
 type ModelCapabilities = {
@@ -32,6 +34,8 @@ type ModelCapabilities = {
   supportsThinking: boolean
   costPer1kInput: number
   costPer1kOutput: number
+  cacheReadCostPer1kInput?: number
+  cacheWriteCostPer1kInput?: number
 }
 
 type ModelRole =

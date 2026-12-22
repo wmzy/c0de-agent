@@ -175,10 +175,10 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`model-catalog.test.ts`）：给定含 `limit.output`/`attachment`/`reasoning`/`tool_call`/`cost.cache_read` 的目录条目，`resolveModelCatalogEntry` 返回对应字段；`registry.test.ts`：目录内视觉模型未配 `models` 覆盖时 `resolveRoute(...).capabilities.supportsVision === true`、`maxOutput` 取目录值。
-- [ ] 2. `gen-models.mjs`：`toEntry` 映射 `maxOutput`（`limit.output`，omp fallback 用 `maxTokens`）、`supportsVision`（`attachment === true` 或 `modalities.input`/`input` 含 `image`）、`supportsThinking`（`reasoning === true`）、`supportsTools`（`tool_call`，缺省不写）、`cacheReadPricePerMTok`/`cacheWritePricePerMTok`（`cost.cache_read`/`cost.cache_write`）；`renderEntry`/`renderModelLine`/类型声明同步。
-- [ ] 3. 运行 `node scripts/gen-models.mjs --date=2026-12-22` 重生成（A12 修好后不再依赖本机路径；需网络，失败则设 `C0DE_MODELS_URL` 或 `C0DE_OMP_CATALOG_PATH`）。
-- [ ] 4. `model-catalog.ts` 类型导出 + `registry.ts` `catalogCapabilities` 把目录字段并入 `ModelCapabilities`（缺省仍回退 `DEFAULT_MODEL_CAPABILITIES`）；`ModelOverride` 补 `cacheReadCostPer1kInput?`/`cacheWriteCostPer1kInput?` 供 A6 用。
+- [x] 1. 失败测试（`model-catalog.test.ts`）：给定含 `limit.output`/`attachment`/`reasoning`/`tool_call`/`cost.cache_read` 的目录条目，`resolveModelCatalogEntry` 返回对应字段；`registry.test.ts`：目录内视觉模型未配 `models` 覆盖时 `resolveRoute(...).capabilities.supportsVision === true`、`maxOutput` 取目录值。
+- [x] 2. `gen-models.mjs`：`toEntry` 映射 `maxOutput`（`limit.output`，omp fallback 用 `maxTokens`）、`supportsVision`（`attachment === true` 或 `modalities.input`/`input` 含 `image`）、`supportsThinking`（`reasoning === true`）、`supportsTools`（`tool_call`，缺省不写）、`cacheReadPricePerMTok`/`cacheWritePricePerMTok`（`cost.cache_read`/`cost.cache_write`）；`renderEntry`/`renderModelLine`/类型声明同步。
+- [x] 3. 运行 `node scripts/gen-models.mjs --date=2026-12-22` 重生成（A12 修好后不再依赖本机路径；需网络，失败则设 `C0DE_MODELS_URL` 或 `C0DE_OMP_CATALOG_PATH`）。
+- [x] 4. `model-catalog.ts` 类型导出 + `registry.ts` `catalogCapabilities` 把目录字段并入 `ModelCapabilities`（缺省仍回退 `DEFAULT_MODEL_CAPABILITIES`）；`ModelOverride` 补 `cacheReadCostPer1kInput?`/`cacheWriteCostPer1kInput?` 供 A6 用。
 
 **验收：** `pnpm test -- src/llm/model-catalog.test.ts src/llm/registry.test.ts`；`git diff src/llm/model-catalog.generated.ts` 仅由生成器产生。
 

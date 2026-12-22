@@ -65,14 +65,21 @@ function overrideToCapabilities(
 ): Record<string, ModelCapabilities> {
   const result: Record<string, ModelCapabilities> = {}
   for (const [name, o] of Object.entries(overrides)) {
+    const catalog = catalogCapabilities(route, name)
     result[name] = {
-      contextWindow: o.contextWindow ?? catalogCapabilities(route, name).contextWindow,
-      maxOutput: o.maxOutput ?? DEFAULT_MODEL_CAPABILITIES.maxOutput,
-      supportsTools: o.supportsTools ?? DEFAULT_MODEL_CAPABILITIES.supportsTools,
-      supportsVision: o.supportsVision ?? DEFAULT_MODEL_CAPABILITIES.supportsVision,
-      supportsThinking: o.supportsThinking ?? DEFAULT_MODEL_CAPABILITIES.supportsThinking,
+      contextWindow: o.contextWindow ?? catalog.contextWindow,
+      maxOutput: o.maxOutput ?? catalog.maxOutput,
+      supportsTools: o.supportsTools ?? catalog.supportsTools,
+      supportsVision: o.supportsVision ?? catalog.supportsVision,
+      supportsThinking: o.supportsThinking ?? catalog.supportsThinking,
       costPer1kInput: o.costPer1kInput ?? DEFAULT_MODEL_CAPABILITIES.costPer1kInput,
       costPer1kOutput: o.costPer1kOutput ?? DEFAULT_MODEL_CAPABILITIES.costPer1kOutput,
+      ...(o.cacheReadCostPer1kInput !== undefined
+        ? { cacheReadCostPer1kInput: o.cacheReadCostPer1kInput }
+        : {}),
+      ...(o.cacheWriteCostPer1kInput !== undefined
+        ? { cacheWriteCostPer1kInput: o.cacheWriteCostPer1kInput }
+        : {}),
     }
   }
   return result
@@ -102,14 +109,27 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
 }
 
 function catalogCapabilities(route: ProviderRef, modelId: string): ModelCapabilities {
-  let contextWindow = DEFAULT_MODEL_CAPABILITIES.contextWindow
+  const capabilities: ModelCapabilities = { ...DEFAULT_MODEL_CAPABILITIES }
   try {
     const entry = resolveModelCatalogEntry(route, modelId)
-    if (typeof entry?.contextWindow === 'number' && entry.contextWindow > 0) {
-      contextWindow = entry.contextWindow
+    if (entry === null) return capabilities
+    if (typeof entry.contextWindow === 'number' && entry.contextWindow > 0) {
+      capabilities.contextWindow = entry.contextWindow
+    }
+    if (typeof entry.maxOutput === 'number' && entry.maxOutput > 0) {
+      capabilities.maxOutput = entry.maxOutput
+    }
+    if (typeof entry.supportsTools === 'boolean') {
+      capabilities.supportsTools = entry.supportsTools
+    }
+    if (typeof entry.supportsVision === 'boolean') {
+      capabilities.supportsVision = entry.supportsVision
+    }
+    if (typeof entry.supportsThinking === 'boolean') {
+      capabilities.supportsThinking = entry.supportsThinking
     }
   } catch {}
-  return { ...DEFAULT_MODEL_CAPABILITIES, contextWindow }
+  return capabilities
 }
 
 const resolveModelByRole = (

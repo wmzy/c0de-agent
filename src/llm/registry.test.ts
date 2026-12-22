@@ -48,6 +48,15 @@ describe('registry register + resolveRoute', () => {
     expect(res.capabilities.contextWindow).toBe(128_000)
   })
 
+  it('merges bundled catalog capabilities when a model has no explicit override', () => {
+    const reg = createRegistry()
+    registerProvider(reg, { name: 'openai', baseURL: 'https://api.openai.com/v1', apiKey: 'k' })
+    const res = resolveRoute(reg, 'openai', 'gpt-4o')
+    const entry = resolveModelCatalogEntry({ providerId: 'openai' }, 'gpt-4o')
+    expect(res.capabilities.supportsVision).toBe(true)
+    expect(res.capabilities.maxOutput).toBe(entry?.maxOutput)
+  })
+
   it('passes declared per-model capabilities through registerProvider', () => {
     const reg = createRegistry()
     registerProvider(reg, {
@@ -98,6 +107,28 @@ describe('overrideToCapabilities', () => {
     expect(overrideToCapabilities({ m: { costPer1kInput: 1 } }).m?.contextWindow).toBe(
       DEFAULT_MODEL_CAPABILITIES.contextWindow,
     )
+  })
+})
+
+describe('overrideToCapabilities catalog merge', () => {
+  it('fills missing capability flags and maxOutput from the bundled catalog', () => {
+    const entry = resolveModelCatalogEntry({ providerId: 'openai' }, 'gpt-4o')
+    const caps = overrideToCapabilities(
+      { 'gpt-4o': { costPer1kInput: 2 } },
+      { providerId: 'openai', baseURL: 'https://api.openai.com/v1' },
+    )
+    expect(caps['gpt-4o']?.supportsVision).toBe(true)
+    expect(caps['gpt-4o']?.maxOutput).toBe(entry?.maxOutput)
+    expect(
+      overrideToCapabilities(
+        { 'gpt-4o': { supportsVision: false, maxOutput: 1000 } },
+        { providerId: 'openai' },
+      )['gpt-4o']?.supportsVision,
+    ).toBe(false)
+    expect(
+      overrideToCapabilities({ 'gpt-4o': { maxOutput: 1000 } }, { providerId: 'openai' })['gpt-4o']
+        ?.maxOutput,
+    ).toBe(1000)
   })
 })
 
