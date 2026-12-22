@@ -1,4 +1,5 @@
 export type * from './agent.js'
+export type * from './api.js'
 export type * from './base.js'
 export type * from './catalog.js'
 export type * from './config.js'

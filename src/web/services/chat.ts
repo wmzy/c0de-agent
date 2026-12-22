@@ -1,5 +1,5 @@
 import type { AgentEvent } from '@shared/types/agent.js'
-import { apiError, getAuthToken, responseToAPIError } from '@/services/api.js'
+import { apiError, fetchRaw, getAuthToken, responseToAPIError } from '@/services/api.js'
 
 export type ChatRequestOptions = {
   provider?: string
@@ -52,18 +52,16 @@ async function queueChatMessage(
   opts?: ChatRequestOptions,
 ): Promise<{ queued: boolean; position?: number }> {
   const token = getAuthToken()
-  const response = await fetch('/api/chat', {
+  const response = await fetchRaw('/api/chat', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({
+    timeoutMs: null,
+    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    body: {
       sessionId,
       ...(message !== '' ? { message } : {}),
       ...opts,
       queue: true,
-    }),
+    },
   })
   if (!response.ok) {
     const err = await responseToAPIError(response)
@@ -86,13 +84,11 @@ async function sendChatMessage(
   }
 
   const token = getAuthToken()
-  const response = await fetch('/api/chat', {
+  const response = await fetchRaw('/api/chat', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({ sessionId, ...(message !== '' ? { message } : {}), ...opts }),
+    timeoutMs: null,
+    ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}),
+    body: { sessionId, ...(message !== '' ? { message } : {}), ...opts },
     signal: controller.signal,
   })
 

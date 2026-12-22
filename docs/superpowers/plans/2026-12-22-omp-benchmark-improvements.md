@@ -715,6 +715,8 @@
 
 **验收：** `pnpm build` 后 `node -e "import('c0de-agent/shared/types/config.js')"` 可解析；web/CLI 现有测试不回归。
 
+- [x] 已完成（`src/shared/types/api.ts` 契约类型（APIError/HTTPMethod/请求选项）+ `src/shared/api-client.ts` 同构 fetch 客户端（baseURL/Bearer/JSON/超时/错误映射/GET 5xx 重试/raw fetch）；web services/api 与 chat 流式请求、CLI serve-client remoteRequest/streamRemoteChat 迁移；package.json exports `./shared/*` 与 `./shared/types`；测试覆盖客户端行为、web api/chat、CLI serve-client；`pnpm build` + import('c0de-agent/shared/types/config.js') 验证通过，build:web 通过）。
+
 **量：** M。
 
 ### Task C8 — ACP 规范核对与补齐（M）

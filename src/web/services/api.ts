@@ -1,5 +1,12 @@
-import * as ff from 'fetch-fun'
-import type { APIError } from '@/types/index.js'
+import {
+  apiErrorFromResponse,
+  createApiClient,
+  type ApiClient as SharedApiClient,
+  ApiError as SharedApiError,
+  appendQuery as sharedAppendQuery,
+  withProjectId as sharedWithProjectId,
+} from '@shared/api-client.js'
+import type { APIError, ApiRequestInit, ApiRequestOptions } from '@shared/types/api.js'
 import { sessionSet, storageGet, storageSet } from '@/utils/storage.js'
 
 const API_BASE = ''
@@ -59,106 +66,40 @@ function emitAuthRequired(): void {
   window.dispatchEvent(new CustomEvent('c0de-auth-required'))
 }
 
-const client = ff
-  .create({ baseUrl: API_BASE })
-  .pipe(ff.header, 'content-type', 'application/json')
-  .pipe(ff.header, 'accept', 'application/json')
-  .pipe(ff.timeout, 30_000)
-  .pipe(ff.totalTimeout, 120_000)
-  .pipe(
-    ff.use,
-    ff.withAuth(() => getAuthToken() ?? '', 'Bearer'),
-  )
-  .pipe(ff.use, ff.withRetry(2, { methods: ['GET', 'HEAD'] }))
+const client = createApiClient({
+  baseUrl: API_BASE,
+  getToken: () => getAuthToken() ?? '',
+  timeoutMs: 30_000,
+  retries: 2,
+  onUnauthorized: emitAuthRequired,
+  networkErrorMessage: '网络请求失败，请确认 c0de 服务仍在运行后重试',
+})
 
-declare const apiBrand: unique symbol
-
-export type ApiClient = ff.Options & ff.Pipe & { readonly [apiBrand]: never }
-
-const api = client as unknown as ApiClient
-
-class ApiErrorImpl extends Error {
-  status: number
-  code?: string
-  details?: Record<string, unknown>
-
-  constructor(init: APIError) {
-    super(init.message)
-    this.name = 'APIError'
-    Object.defineProperty(this, 'message', {
-      value: init.message,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    })
-    this.status = init.status
-    if (init.code !== undefined) this.code = init.code
-    if (init.details !== undefined) this.details = init.details
-  }
-}
+export type ApiClient = SharedApiClient
 
 export function apiError(init: APIError): APIError {
-  return new ApiErrorImpl(init) as APIError
-}
-
-async function toAPIError(e: ff.HTTPError): Promise<APIError> {
-  let body: unknown = e.data
-  if (body === undefined) {
-    try {
-      body = await e.response.clone().json()
-    } catch {}
-  }
-  return apiErrorFromBody(e.status, body, e.response.statusText)
-}
-
-function apiErrorFromBody(status: number, body: unknown, fallbackMessage: string): APIError {
-  const errBody = (
-    body as
-      | { error?: { code?: string; message?: string; details?: Record<string, unknown> } }
-      | undefined
-  )?.error
-  const flat = body as { message?: string; code?: string } | undefined
-  return apiError({
-    status,
-    message: errBody?.message ?? flat?.message ?? fallbackMessage,
-    ...((errBody?.code ?? flat?.code) ? { code: (errBody?.code ?? flat?.code) as string } : {}),
-    ...(errBody?.details ? { details: errBody.details } : {}),
-  })
+  return new SharedApiError(init)
 }
 
 export async function responseToAPIError(response: Response): Promise<APIError> {
-  let body: unknown
-  try {
-    body = await response.json()
-  } catch {
-    body = undefined
-  }
+  const error = await apiErrorFromResponse(response)
   if (response.status === 401) emitAuthRequired()
-  return apiErrorFromBody(response.status, body, response.statusText)
+  return error
 }
 
-async function request<T>(
+function request<T>(
   url: string,
   method?: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body?: unknown,
 ): Promise<T> {
-  let o = ff.url(api, url)
-  if (method) o = ff.method(o, method)
-  if (body !== undefined) o = ff.jsonBody(o, body)
-  try {
-    return await (ff.fetchJSON<T>(o) as Promise<T>)
-  } catch (e) {
-    if (e instanceof ff.HTTPError) {
-      if (e.status === 401) emitAuthRequired()
-      throw await toAPIError(e)
-    }
-    if (e instanceof DOMException && e.name === 'AbortError') throw e
-    throw apiError({
-      status: 0,
-      code: 'NETWORK',
-      message: '网络请求失败，请确认 c0de 服务仍在运行后重试',
-    })
-  }
+  return client.request<T>(url, {
+    ...(method ? { method } : {}),
+    ...(body !== undefined ? { body } : {}),
+  })
+}
+
+export function fetchRaw(url: string, init: ApiRequestInit = {}): Promise<Response> {
+  return client.fetchRaw(url, init)
 }
 
 export function get<T = unknown>(url: string): Promise<T> {
@@ -181,22 +122,9 @@ export function del<T = unknown>(url: string): Promise<T> {
   return request<T>(url, 'DELETE')
 }
 
-export function appendQuery(
-  path: string,
-  params: Record<string, string | undefined | null>,
-): string {
-  const parts: string[] = []
-  for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === '') continue
-    parts.push(`${key}=${encodeURIComponent(value)}`)
-  }
-  if (parts.length === 0) return path
-  return `${path}${path.includes('?') ? '&' : '?'}${parts.join('&')}`
-}
+export const appendQuery = sharedAppendQuery
 
-export function withProjectId(path: string, projectId?: string): string {
-  if (!projectId) return path
-  return appendQuery(path, { projectId })
-}
+export const withProjectId = sharedWithProjectId
 
+export type { ApiRequestOptions }
 export { API_BASE }

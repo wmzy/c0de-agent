@@ -119,5 +119,10 @@
   },
   "lint-staged": {
     "*.{ts,tsx,json}": "biome check --staged --write --no-errors-on-unmatched"
+  },
+  "exports": {
+    "./shared/types": "./dist/shared/types/index.js",
+    "./shared/*": "./dist/shared/*",
+    "./package.json": "./package.json"
   }
 }

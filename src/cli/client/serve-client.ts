@@ -1,5 +1,6 @@
 import { readCliToken } from '../../server/cli-token.js'
 import { readServeInfo, resolveDbDir } from '../../server/server.js'
+import { createApiClient, ApiError as SharedApiError } from '../../shared/api-client.js'
 import type { AgentEvent } from '../../shared/types/agent.js'
 import { sseDataPayloads } from '../../shared/utils/sse.js'
 import { errorMessage } from '../../shared/utils/string.js'
@@ -40,6 +41,15 @@ async function discoverServe(): Promise<ServeEndpoint | null> {
 
 type RemoteApiError = Error & { status?: number; code?: string }
 
+function withAuthHint(status: number, message: string): string {
+  if (status !== 401) return message
+  return (
+    message +
+    '（服务认证失败：未找到有效的本机 CLI 凭据。请确认 c0de serve 为本次更新后的版本并重启；' +
+    '或在数据目录检查 cli-token 文件权限。）'
+  )
+}
+
 function makeRemoteError(status: number, text: string): RemoteApiError {
   let code: string | undefined
   let message = text || `HTTP ${status}`
@@ -48,15 +58,19 @@ function makeRemoteError(status: number, text: string): RemoteApiError {
     if (typeof parsed.error?.message === 'string') message = parsed.error.message
     if (typeof parsed.error?.code === 'string') code = parsed.error.code
   } catch {}
-  if (status === 401) {
-    message +=
-      '（服务认证失败：未找到有效的本机 CLI 凭据。请确认 c0de serve 为本次更新后的版本并重启；' +
-      '或在数据目录检查 cli-token 文件权限。）'
-  }
-  const err = new Error(message) as RemoteApiError
+  const err = new Error(withAuthHint(status, message)) as RemoteApiError
   err.status = status
   if (code) err.code = code
   return err
+}
+
+function clientFor(endpoint: ServeEndpoint, timeoutMs?: number | null) {
+  return createApiClient({
+    baseUrl: endpoint.baseUrl,
+    getToken: () => endpoint.token,
+    retries: 0,
+    timeoutMs: timeoutMs === undefined ? 30_000 : timeoutMs,
+  })
 }
 
 function isRemoteStatus(err: unknown, status: number): boolean {
@@ -70,21 +84,22 @@ async function remoteRequest<T>(
   body?: unknown,
   opts: { timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(opts.timeoutMs ?? 30_000)
-  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
-  const res = await fetch(`${endpoint.baseUrl}${path}`, {
-    method,
-    headers: {
-      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...(endpoint.token ? { Authorization: `Bearer ${endpoint.token}` } : {}),
-    },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-    signal,
-  })
-  if (res.status === 204) return undefined as T
-  const text = await res.text()
-  if (!res.ok) throw makeRemoteError(res.status, text)
-  return (text.length > 0 ? JSON.parse(text) : undefined) as T
+  try {
+    return await clientFor(endpoint, opts.timeoutMs ?? 30_000).request<T>(path, {
+      method,
+      ...(body !== undefined ? { body } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+      timeoutMs: opts.timeoutMs ?? 30_000,
+    })
+  } catch (err) {
+    if (err instanceof SharedApiError) {
+      const remote = new Error(withAuthHint(err.status, err.message)) as RemoteApiError
+      remote.status = err.status
+      if (err.code) remote.code = err.code
+      throw remote
+    }
+    throw err
+  }
 }
 
 export type RemoteChatControls = {
@@ -150,14 +165,11 @@ async function streamRemoteChat(endpoint: ServeEndpoint, opts: RemoteChatOptions
 
   resetIdle()
   try {
-    const res = await fetch(`${endpoint.baseUrl}/api/chat`, {
+    const res = await clientFor(endpoint, null).fetchRaw('/api/chat', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(endpoint.token ? { Authorization: `Bearer ${endpoint.token}` } : {}),
-      },
-      body: JSON.stringify(body),
+      body,
       signal: controller.signal,
+      timeoutMs: null,
     })
     if (!res.ok) {
       const raw = await res.text()

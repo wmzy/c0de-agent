@@ -1,4 +1,5 @@
 import type { AgentEvent, LLMCall, LLMSegment, SegmentTrigger } from '@shared/types/agent.js'
+import type { APIError } from '@shared/types/api.js'
 import type { Config } from '@shared/types/config.js'
 import type { GitStatusCode } from '@shared/types/git.js'
 import type { Message, Session } from '@shared/types/message.js'
@@ -32,13 +33,6 @@ type Project = {
   worktreeMissing?: boolean
   createdAt: number
   updatedAt: number
-}
-
-type APIError = {
-  status: number
-  message: string
-  code?: string
-  details?: Record<string, unknown>
 }
 
 type FileEntry = {
