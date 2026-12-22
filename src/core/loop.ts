@@ -26,6 +26,7 @@ import {
   type StreamCollectResult,
 } from './loop/stream-collect.js'
 import { processTodoTags } from './loop/todo.js'
+import { containsKeyword, resolveMagicReasoningEffort } from './magic-keywords.js'
 import { DEFAULT_EDIT_MODE, getToolMetrics, selectBestMode } from './metrics.js'
 import {
   buildDynamicPrompt,
@@ -274,6 +275,34 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       parameters: t.parameters,
     }))
 
+    const providerConfig = deps.config.providers.find((p) => p.name === state.config.provider)
+    let lastUserText = ''
+    for (let i = chatMessages.length - 1; i >= 0; i--) {
+      const m = chatMessages[i]
+      if (m?.role !== 'user') continue
+      lastUserText =
+        typeof m.content === 'string'
+          ? m.content
+          : m.content.map((p) => (p.type === 'text' ? p.text : '')).join('')
+      break
+    }
+    const kwConfig = deps.config.magicKeywords
+    const reasoningEffort: ChatRequest['reasoningEffort'] =
+      state.config.reasoningEffort ??
+      resolveMagicReasoningEffort(lastUserText, kwConfig) ??
+      (kwConfig?.enabled !== false &&
+      kwConfig?.ultrathink !== false &&
+      containsKeyword(lastUserText, 'ultrathink')
+        ? 'high'
+        : undefined)
+    let supportsThinking = false
+    try {
+      supportsThinking = resolveRoute(deps.llmRegistry, state.config.provider, state.config.model)
+        .capabilities.supportsThinking
+    } catch {}
+    const reasoningParam =
+      providerConfig?.reasoningParam ?? (supportsThinking ? 'reasoning_effort' : 'none')
+
     let request: ChatRequest = {
       model: state.config.model,
       messages: chatMessages,
@@ -282,10 +311,8 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       system: systemPrompt,
       ...(state.config.maxTokens !== undefined ? { maxTokens: state.config.maxTokens } : {}),
       ...(state.config.temperature !== undefined ? { temperature: state.config.temperature } : {}),
-      ...(deps.config.providers.find((p) => p.name === state.config.provider)?.promptCacheKey ===
-      true
-        ? { promptCacheKey: state.session.id }
-        : {}),
+      ...(providerConfig?.promptCacheKey === true ? { promptCacheKey: state.session.id } : {}),
+      ...(reasoningEffort !== undefined ? { reasoningEffort, reasoningParam } : {}),
     }
 
     if (deps.hookRunner) {

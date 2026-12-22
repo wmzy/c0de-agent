@@ -303,11 +303,11 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`openai-compat.test.ts` 中 `GenerationOptions.reasoningEffort='low'` → body 含 `reasoning_effort: 'low'`；`magic-keywords.test.ts` 中 `chillax` 独立词命中、代码块/标识符内不命中。
-- [ ] 2. `GenerationOptions` 加 `reasoningEffort?: 'low' | 'medium' | 'high'`；`bodyFrom` 按 `ProviderConfig.reasoningParam`（`'reasoning_effort' | 'enable_thinking' | 'none'`，缺省：模型能力 `supportsThinking` 或目录 `supportsThinking` 为真时 `'reasoning_effort'`，否则 `'none'`）写对应字段（`enable_thinking` 为布尔 true/false）。
-- [ ] 3. `magic-keywords.ts`：`MagicKeyword.id` 联合加 `'chillax'`，新增条目（notice 提示本轮简短作答、减少工具调用）并导出 `resolveMagicReasoningEffort(text, config): 'low' | undefined`；`ultrathink` 命中时由 `loop.ts` 传 `'high'`。
-- [ ] 4. `loop.ts` 组装 `ChatRequest` 处透传 `reasoningEffort`（用户显式配置 > 关键词 > 不传）。
-- [ ] 5. 配置四文件加 `magicKeywords.chillax: true`；`print.ts:143` / `routes/chat.ts:635` 两个调用点不受返回值形状影响（用独立函数而不是改 `buildMagicKeywordNotices` 返回类型）。
+- [x] 1. 失败测试：`openai-compat.test.ts` 中 `GenerationOptions.reasoningEffort='low'` → body 含 `reasoning_effort: 'low'`；`magic-keywords.test.ts` 中 `chillax` 独立词命中、代码块/标识符内不命中。
+- [x] 2. `GenerationOptions` 加 `reasoningEffort?: 'low' | 'medium' | 'high'`；`bodyFrom` 按 `ProviderConfig.reasoningParam`（`'reasoning_effort' | 'enable_thinking' | 'none'`，缺省：模型能力 `supportsThinking` 或目录 `supportsThinking` 为真时 `'reasoning_effort'`，否则 `'none'`）写对应字段（`enable_thinking` 为布尔 true/false）。
+- [x] 3. `magic-keywords.ts`：`MagicKeyword.id` 联合加 `'chillax'`，新增条目（notice 提示本轮简短作答、减少工具调用）并导出 `resolveMagicReasoningEffort(text, config): 'low' | undefined`；`ultrathink` 命中时由 `loop.ts` 传 `'high'`。
+- [x] 4. `loop.ts` 组装 `ChatRequest` 处透传 `reasoningEffort`（用户显式配置 > 关键词 > 不传）。
+- [x] 5. 配置四文件加 `magicKeywords.chillax: true`；`print.ts:143` / `routes/chat.ts:635` 两个调用点不受返回值形状影响（用独立函数而不是改 `buildMagicKeywordNotices` 返回类型）。
 
 **验收：** `pnpm test -- src/llm/protocols/openai-compat.test.ts src/core/magic-keywords.test.ts src/core/loop.test.ts`
 

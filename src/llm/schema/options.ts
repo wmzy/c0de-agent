@@ -1,4 +1,4 @@
-import type { JsonSchema, ModelID, ProviderID } from './ids.js'
+import type { JsonSchema, ModelID, ProviderID, ReasoningEffort } from './ids.js'
 import { modelId, providerId } from './ids.js'
 
 type HttpOptions = {
@@ -6,6 +6,8 @@ type HttpOptions = {
   headers?: Record<string, string>
   query?: Record<string, string>
 }
+
+type ReasoningParam = 'reasoning_effort' | 'enable_thinking' | 'none'
 
 type GenerationOptions = {
   maxTokens?: number
@@ -17,6 +19,8 @@ type GenerationOptions = {
   seed?: number
   stop?: string[]
   promptCacheKey?: string
+  reasoningEffort?: ReasoningEffort
+  reasoningParam?: ReasoningParam
 }
 
 type ModelLimits = {
@@ -46,5 +50,12 @@ type RouteDefaults = {
   http?: HttpOptions
 }
 
-export type { GenerationOptions, HttpOptions, Model, ProviderOptions, RouteDefaults }
+export type {
+  GenerationOptions,
+  HttpOptions,
+  Model,
+  ProviderOptions,
+  ReasoningParam,
+  RouteDefaults,
+}
 export { model }

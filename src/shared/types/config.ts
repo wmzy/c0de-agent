@@ -124,7 +124,13 @@ type Config = {
   mcpServers: MCPServerConfig[]
   slashCommands: { enabled: string[] }
   contextFiles: { enabled: boolean; extra: string[] }
-  magicKeywords: { enabled: boolean; ultrathink: boolean; orchestrate: boolean; workflow: boolean }
+  magicKeywords: {
+    enabled: boolean
+    ultrathink: boolean
+    orchestrate: boolean
+    workflow: boolean
+    chillax: boolean
+  }
   debug?: { enabled: boolean }
   lsp: { servers: Record<string, LspServerUserConfig> }
   memory?: MemoryConfig

@@ -47,7 +47,13 @@ const DEFAULT_CONFIG: Config = {
     enabled: ['/compact', '/model', '/clear', '/help', '/fork', '/config', '/workflow', '/review'],
   },
   contextFiles: { enabled: true, extra: [] },
-  magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
+  magicKeywords: {
+    enabled: true,
+    ultrathink: true,
+    orchestrate: true,
+    workflow: true,
+    chillax: true,
+  },
   debug: { enabled: false },
   lsp: { servers: {} },
   memory: {
@@ -216,6 +222,16 @@ function assertValidProviderList(value: unknown, path: string): void {
     if (e.promptCacheKey !== undefined && typeof e.promptCacheKey !== 'boolean') {
       throw new Error(
         `${path}[${i}].promptCacheKey 必须是布尔值（收到 ${JSON.stringify(e.promptCacheKey)}）`,
+      )
+    }
+    if (
+      e.reasoningParam !== undefined &&
+      e.reasoningParam !== 'reasoning_effort' &&
+      e.reasoningParam !== 'enable_thinking' &&
+      e.reasoningParam !== 'none'
+    ) {
+      throw new Error(
+        `${path}[${i}].reasoningParam 必须是 reasoning_effort | enable_thinking | none（收到 ${JSON.stringify(e.reasoningParam)}）`,
       )
     }
   }

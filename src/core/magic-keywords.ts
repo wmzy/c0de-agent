@@ -3,7 +3,7 @@ import type { Config } from './config.js'
 import { buildWorkflowNotice } from './workflow.js'
 
 type MagicKeyword = {
-  id: 'ultrathink' | 'orchestrate' | 'workflow'
+  id: 'ultrathink' | 'orchestrate' | 'workflow' | 'chillax'
   word: string
   requires: readonly string[]
   notice: (ctx: MagicKeywordContext) => string
@@ -24,8 +24,13 @@ The user's message contains the keyword **orchestrate**: they want substantial i
 </system-notice>`
 }
 
+const CHILLAX_NOTICE = `<system-notice>
+The user's message contains the keyword **chillax**: keep this turn short and direct. Answer briefly, avoid long tool detours or over-engineering, and only dig deeper when strictly necessary.
+</system-notice>`
+
 const MAGIC_KEYWORDS: readonly MagicKeyword[] = [
   { id: 'ultrathink', word: 'ultrathink', requires: [], notice: () => ULTRATHINK_NOTICE },
+  { id: 'chillax', word: 'chillax', requires: [], notice: () => CHILLAX_NOTICE },
   {
     id: 'orchestrate',
     word: 'orchestrate',
@@ -60,6 +65,14 @@ export function containsKeyword(text: string, word: string): boolean {
 }
 
 export type MagicKeywordNotice = { id: string; content: string }
+
+export function resolveMagicReasoningEffort(
+  text: string,
+  config?: Partial<Config['magicKeywords']>,
+): 'low' | undefined {
+  if (config?.enabled === false || config?.chillax === false) return undefined
+  return containsKeyword(text, 'chillax') ? 'low' : undefined
+}
 
 export function buildMagicKeywordNotices(
   text: string,

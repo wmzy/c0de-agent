@@ -13,7 +13,7 @@ import { getLLMSegments } from '../session/segments.js'
 import { consumeBudgetPauseMarker } from '../session/session.js'
 import { generateId } from '../shared/index.js'
 import type { AgentEvent, AgentState, AgentStatus } from '../shared/types/agent.js'
-import type { StreamChunk } from '../shared/types/llm.js'
+import type { ChatRequest, StreamChunk } from '../shared/types/llm.js'
 import type { Message, Session, SessionMetadata } from '../shared/types/message.js'
 import { createStreamRuleChecker } from '../stream-rules/index.js'
 import { editTool } from '../tools/builtin/edit.js'
@@ -480,6 +480,53 @@ describe('agentLoop', () => {
     }
     expect(calls.map((c) => c.willContinue)).toEqual([true, false])
     expect(calls.every((c) => c.messageCount > 0)).toBe(true)
+  })
+
+  it('chillax 关键词透传 reasoningEffort=low 与解析后的 reasoningParam', async () => {
+    const chillaxSession = await createSession(db, 'test')
+    await appendMessage(db, chillaxSession.id, {
+      role: 'user',
+      content: [{ _tag: 'text', text: 'please chillax this' }],
+    })
+    const messages = await getMessages(db, chillaxSession.id)
+    const state = makeState(chillaxSession, messages)
+    let captured: ChatRequest | undefined
+    const streamFn = (_ctx: unknown, request: ChatRequest) => {
+      captured = request
+      return mockTextStream('ok')
+    }
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('ignored')),
+      config: testConfig({
+        providers: [
+          {
+            name: 'mock',
+            protocol: 'openai' as const,
+            apiKey: 'k',
+            reasoningParam: 'reasoning_effort',
+          },
+        ],
+      }),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+    }
+    for await (const _ev of agentLoop(state, deps)) {
+    }
+    expect(captured?.reasoningEffort).toBe('low')
+    expect(captured?.reasoningParam).toBe('reasoning_effort')
+
+    let explicit: ChatRequest | undefined
+    const state2 = makeState(chillaxSession, messages)
+    state2.config.reasoningEffort = 'high'
+    const deps2 = {
+      ...deps,
+      chatStream: ((_ctx: unknown, request: ChatRequest) => {
+        explicit = request
+        return mockTextStream('ok')
+      }) as unknown as LoopDeps['chatStream'],
+    }
+    for await (const _ev of agentLoop(state2, deps2)) {
+    }
+    expect(explicit?.reasoningEffort).toBe('high')
   })
 
   it('wires compaction.reserveTokens into createAgent and loop token budgets', async () => {

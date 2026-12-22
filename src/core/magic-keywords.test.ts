@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildMagicKeywordNotices, containsKeyword } from './magic-keywords.js'
+import {
+  buildMagicKeywordNotices,
+  containsKeyword,
+  resolveMagicReasoningEffort,
+} from './magic-keywords.js'
 
 const ids = (notices: ReturnType<typeof buildMagicKeywordNotices>): string[] =>
   notices.map((n) => n.id)
@@ -43,6 +47,30 @@ describe('containsKeyword — standalone prose 检测', () => {
         'ultrathink',
       ),
     ).toBe(true)
+  })
+})
+
+describe('chillax — 关键词检测与推理档位', () => {
+  it('独立词命中，标识符/代码区内不命中', () => {
+    expect(containsKeyword('please chillax this', 'chillax')).toBe(true)
+    expect(containsKeyword('chillax', 'chillax')).toBe(true)
+    expect(containsKeyword('fooChillax bar', 'chillax')).toBe(false)
+    expect(containsKeyword('chillaxes', 'chillax')).toBe(false)
+    expect(containsKeyword('```\nchillax\n```', 'chillax')).toBe(false)
+  })
+
+  it('resolveMagicReasoningEffort 返回 low，并尊重配置开关', () => {
+    expect(resolveMagicReasoningEffort('please chillax this', {})).toBe('low')
+    expect(resolveMagicReasoningEffort('normal message', {})).toBeUndefined()
+    expect(resolveMagicReasoningEffort('please chillax', { enabled: false })).toBeUndefined()
+    expect(resolveMagicReasoningEffort('please chillax', { chillax: false })).toBeUndefined()
+    expect(resolveMagicReasoningEffort('```\nchillax\n```', {})).toBeUndefined()
+  })
+
+  it('buildMagicKeywordNotices 产出 chillax notice', () => {
+    const notices = buildMagicKeywordNotices('chillax please', { tools: ['read'] })
+    expect(ids(notices)).toEqual(['chillax'])
+    expect(notices[0]?.content).toContain('chillax')
   })
 })
 

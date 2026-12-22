@@ -296,4 +296,17 @@ describe('toInternalMessage tool-call-id preservation', () => {
     const internal = buildInternalRequest(req, 'mock', 'm1')
     expect(internal.generation?.promptCacheKey).toBe('session-9')
   })
+
+  it('maps reasoning effort and param into generation', () => {
+    const req: ChatRequest = {
+      model: 'm1',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      reasoningEffort: 'low',
+      reasoningParam: 'enable_thinking',
+    }
+    const internal = buildInternalRequest(req, 'mock', 'm1')
+    expect(internal.generation?.reasoningEffort).toBe('low')
+    expect(internal.generation?.reasoningParam).toBe('enable_thinking')
+  })
 })

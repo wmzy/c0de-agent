@@ -131,6 +131,18 @@ async function parseChatRequestBody(c: Context): Promise<
       response: apiError(c, 400, 'BAD_REQUEST', 'continue 不能与 message/images 同时提供'),
     }
   }
+  const requestEffort = body.reasoningEffort
+  if (
+    requestEffort !== undefined &&
+    requestEffort !== 'low' &&
+    requestEffort !== 'medium' &&
+    requestEffort !== 'high'
+  ) {
+    return {
+      ok: false,
+      response: apiError(c, 400, 'BAD_REQUEST', 'reasoningEffort 必须是 low | medium | high'),
+    }
+  }
   if (images !== undefined) {
     if (!Array.isArray(images)) {
       return { ok: false, response: apiError(c, 400, 'INVALID_IMAGES', 'images 必须是数组') }
@@ -712,6 +724,11 @@ async function streamAgentRun(
           deps.advisorRuntime = advisorRuntime
         }
 
+        const bodyEffort = body.reasoningEffort
+        const agentEffort =
+          bodyEffort === 'low' || bodyEffort === 'medium' || bodyEffort === 'high'
+            ? bodyEffort
+            : undefined
         const agentConfig: AgentConfig = {
           provider,
           model: resolvedModel,
@@ -719,6 +736,7 @@ async function streamAgentRun(
           plugins: sessionConfig.plugins.enabled,
           agentName,
           ...(agentDef.systemPrompt ? { agentRolePrompt: agentDef.systemPrompt } : {}),
+          ...(agentEffort ? { reasoningEffort: agentEffort } : {}),
         }
 
         const state = await createAgent(session, agentConfig, deps)

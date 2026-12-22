@@ -142,6 +142,8 @@ const buildInternalRequest = (
     ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
     ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
     ...(request.promptCacheKey !== undefined ? { promptCacheKey: request.promptCacheKey } : {}),
+    ...(request.reasoningEffort !== undefined ? { reasoningEffort: request.reasoningEffort } : {}),
+    ...(request.reasoningParam !== undefined ? { reasoningParam: request.reasoningParam } : {}),
   },
   toolChoice:
     request.tools !== undefined && request.tools.length > 0

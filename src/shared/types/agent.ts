@@ -38,6 +38,7 @@ type AgentConfig = {
   maxTurns?: number
   agentName?: string
   agentRolePrompt?: string
+  reasoningEffort?: 'low' | 'medium' | 'high'
 }
 
 type TokenBudget = {

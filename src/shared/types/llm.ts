@@ -11,6 +11,7 @@ type ProviderConfig = {
   baseURL?: string
   models?: Record<string, ModelOverride>
   promptCacheKey?: boolean
+  reasoningParam?: 'reasoning_effort' | 'enable_thinking' | 'none'
 }
 
 type ModelOverride = {
@@ -71,6 +72,8 @@ type ChatRequest = {
   temperature?: number
   system?: string
   promptCacheKey?: string
+  reasoningEffort?: 'low' | 'medium' | 'high'
+  reasoningParam?: 'reasoning_effort' | 'enable_thinking' | 'none'
 }
 
 type StreamChunk =

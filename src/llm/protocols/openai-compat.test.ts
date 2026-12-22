@@ -96,6 +96,33 @@ describe('openai-compat bodyFrom', () => {
     expect(body.max_tokens).toBe(100)
     expect(body.temperature).toBe(0.5)
   })
+
+  it('sends reasoning_effort or enable_thinking according to reasoningParam', () => {
+    const effort = bodyFrom(request({ generation: { reasoningEffort: 'low' } }))
+    expect(effort.reasoning_effort).toBe('low')
+    expect('enable_thinking' in effort).toBe(false)
+
+    const enabled = bodyFrom(
+      request({ generation: { reasoningEffort: 'medium', reasoningParam: 'enable_thinking' } }),
+    )
+    expect(enabled.enable_thinking).toBe(true)
+    expect('reasoning_effort' in enabled).toBe(false)
+
+    const disabled = bodyFrom(
+      request({ generation: { reasoningEffort: 'low', reasoningParam: 'enable_thinking' } }),
+    )
+    expect(disabled.enable_thinking).toBe(false)
+
+    const none = bodyFrom(
+      request({ generation: { reasoningEffort: 'high', reasoningParam: 'none' } }),
+    )
+    expect('reasoning_effort' in none).toBe(false)
+    expect('enable_thinking' in none).toBe(false)
+
+    const plain = bodyFrom(request())
+    expect('reasoning_effort' in plain).toBe(false)
+    expect('enable_thinking' in plain).toBe(false)
+  })
 })
 
 describe('openai-compat step', () => {

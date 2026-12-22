@@ -49,6 +49,8 @@ type OpenAIBody = {
   top_p?: number
   stream_options?: { include_usage: boolean }
   prompt_cache_key?: string
+  reasoning_effort?: string
+  enable_thinking?: boolean
 }
 
 const joinSystem = (request: InternalRequest): string =>
@@ -143,6 +145,12 @@ const bodyFrom = (request: InternalRequest): OpenAIBody => {
   if (generation?.temperature !== undefined) body.temperature = generation.temperature
   if (generation?.topP !== undefined) body.top_p = generation.topP
   if (generation?.promptCacheKey !== undefined) body.prompt_cache_key = generation.promptCacheKey
+  if (generation?.reasoningEffort !== undefined) {
+    const param = generation.reasoningParam ?? 'reasoning_effort'
+    if (param === 'reasoning_effort') body.reasoning_effort = generation.reasoningEffort
+    else if (param === 'enable_thinking')
+      body.enable_thinking = generation.reasoningEffort !== 'low'
+  }
   return body
 }
 
