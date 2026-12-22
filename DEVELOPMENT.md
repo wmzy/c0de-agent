@@ -6,7 +6,7 @@
 
 ### `c0de serve`（Web 服务）
 
-`src/cli/index.ts` 解析命令（`parser.ts`）→ `src/cli/commands/serve.ts` → `src/server/index.ts` 的 `startServer`（默认端口 7310，`src/server/server.ts`）→ `server.ts` 组装 `ServerContext`（配置、PGLite、认证、agentManager）→ `src/server/app.ts` 的 `createApp` 挂中间件与路由。常用 flag：`--port` / `--host` / `--open` / `--restore <快照>`（热更新接力用）/ `--handoff-port`。其余子命令在 `src/cli/commands/`：`chat`、`acp`、`config`、`init`、`plugin`、`sessions`、`trust`、`update`、`auth`。
+`src/cli/index.ts` 解析命令（`parser.ts`）→ `src/cli/commands/serve.ts` → `src/server/index.ts` 的 `startServer`（默认端口 7310，`src/server/server.ts`）→ `server.ts` 组装 `ServerContext`（配置、PGLite、认证、agentManager）→ `src/server/app.ts` 的 `createApp` 挂中间件与路由。常用 flag：`--port` / `--host` / `--open` / `--restore <快照>`（热更新接力用）/ `--handoff-port`。其余子命令在 `src/cli/commands/`：`chat`、`acp`、`config`、`init`、`plugin`、`sessions`、`trust`、`update`、`auth`。顶层 `c0de --help` / `c0de --version` / `c0de completions bash|zsh|fish` 均由 `COMMANDS` 单一来源生成（`renderHelp` / `renderCompletions`）。
 
 - 路由全部在 `src/server/routes/`（chat、session、config、provider、files、kanban、terminal、update、usage 等 20 个文件），每个文件一个 `create<Domain>Route(ctx)` 工厂。探活：`curl http://127.0.0.1:<port>/api/health`（`routes/health.ts`，认证放行）。
 - 认证/配对在 `server/auth-manager.ts`（设备 token、6 位配对码），CORS/认证/错误中间件在 `server/middleware/`；终端（node-pty）在 `server/terminal/`。

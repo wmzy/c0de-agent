@@ -9,6 +9,7 @@ import { readServeInfo } from '../server/server.js'
 import { budgetGateEnabled } from '../session/usage.js'
 import type { Config } from '../shared/types/config.js'
 import { errorMessage } from '../shared/utils/string.js'
+import { getCurrentVersion } from '../update/version.js'
 import { runSessionsCommandRemote } from './client/remote-sessions.js'
 import { discoverServe } from './client/serve-client.js'
 import { runAcpCommand } from './commands/acp.js'
@@ -97,7 +98,110 @@ const COMMANDS: CommandSpec[] = [
     description: 'Check npm registry for a newer version (--apply to hot-update).',
     options: [{ name: 'apply', type: 'boolean' }],
   },
+  {
+    name: 'completions',
+    description: 'Print shell completion script (bash|zsh|fish).',
+    options: [],
+  },
 ]
+
+function renderHelp(): string {
+  const lines = [
+    'Usage: c0de [command] [options]',
+    '',
+    `c0de-agent ${getCurrentVersion()}`,
+    '',
+    'Commands:',
+  ]
+  const width = Math.max(...COMMANDS.map((c) => c.name.length))
+  for (const cmd of COMMANDS) lines.push(`  ${cmd.name.padEnd(width)}  ${cmd.description}`)
+  lines.push('', 'Global flags:')
+  lines.push('  -h, --help     Show this help')
+  lines.push('  -v, --version  Print version')
+  return `${lines.join('\n')}\n`
+}
+
+function commandFlags(spec: CommandSpec): string[] {
+  const flags: string[] = []
+  for (const opt of spec.options ?? []) {
+    flags.push(`--${opt.name}`)
+    if (opt.short) flags.push(`-${opt.short}`)
+  }
+  return flags
+}
+
+function singleQuote(text: string): string {
+  return `'${text.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
+}
+
+function renderCompletions(shell: string): string {
+  if (shell !== 'bash' && shell !== 'zsh' && shell !== 'fish') {
+    throw new Error(`completions: unsupported shell "${shell}" (expected bash|zsh|fish)`)
+  }
+  const names = COMMANDS.map((c) => c.name)
+  if (shell === 'bash') {
+    const cases = COMMANDS.map((cmd) => {
+      const words = [...commandFlags(cmd), '--help'].join(' ')
+      return `    ${cmd.name}) COMPREPLY=( $(compgen -W "${words}" -- "$cur") ) ;;`
+    }).join('\n')
+    return `# bash completion for c0de (generated)
+_c0de_completions() {
+  local cur cmd
+  cur="\${COMP_WORDS[COMP_CWORD]}"
+  cmd="\${COMP_WORDS[1]}"
+  case "$cmd" in
+${cases}
+    *) COMPREPLY=( $(compgen -W "${names.join(' ')} --help --version" -- "$cur") ) ;;
+  esac
+}
+complete -F _c0de_completions c0de
+`
+  }
+  if (shell === 'zsh') {
+    const commandList = COMMANDS.map(
+      (cmd) => `    ${singleQuote(`${cmd.name}:${cmd.description}`)}`,
+    ).join('\n')
+    const cases = COMMANDS.map((cmd) => {
+      const args = [...commandFlags(cmd), '--help']
+        .map((flag) => `${singleQuote(`${flag}[${flag.replace(/^-+/, '')}]`)}`)
+        .join(' ')
+      return `      ${cmd.name}) _arguments ${args} ;;`
+    }).join('\n')
+    return `#compdef c0de
+_c0de() {
+  local -a commands
+  commands=(
+${commandList}
+  )
+  if (( CURRENT == 2 )); then
+    _describe 'command' commands
+    return
+  fi
+  case "$words[2]" in
+${cases}
+      *) _arguments '-h[show help]' '--help[show help]' '-v[print version]' '--version[print version]' ;;
+  esac
+}
+_c0de "$@"
+`
+  }
+  const lines: string[] = ['# fish completion for c0de (generated)']
+  for (const cmd of COMMANDS) {
+    lines.push(
+      `complete -c c0de -n __fish_use_subcommand -a ${cmd.name} -d ${singleQuote(cmd.description)}`,
+    )
+  }
+  for (const cmd of COMMANDS) {
+    const cond = `__fish_seen_subcommand_from ${cmd.name}`
+    for (const opt of cmd.options ?? []) {
+      const flag = opt.short ? ` -s ${opt.short}` : ''
+      lines.push(`complete -c c0de -n "${cond}" -l ${opt.name}${flag} -d ${singleQuote(opt.name)}`)
+    }
+  }
+  lines.push('complete -c c0de -n __fish_use_subcommand -s h -l help -d "show help"')
+  lines.push('complete -c c0de -n __fish_use_subcommand -s v -l version -d "print version"')
+  return `${lines.join('\n')}\n`
+}
 
 type DispatchOverrides = {
   runServe?: () => Promise<void>
@@ -209,6 +313,14 @@ async function withAgentDeps(
 
 async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Promise<void> {
   const [command, ...rest] = argv
+  if (command === '--version' || command === '-v') {
+    process.stdout.write(`${getCurrentVersion()}\n`)
+    return
+  }
+  if (command === '--help' || command === '-h') {
+    process.stdout.write(renderHelp())
+    return
+  }
   const name = command ?? 'serve'
 
   if (name === 'serve' && overrides.runServe) {
@@ -337,6 +449,10 @@ async function dispatch(argv: string[], overrides: DispatchOverrides = {}): Prom
       await runUpdateCommand({ args, cwd })
       return
     }
+    case 'completions': {
+      process.stdout.write(renderCompletions(args.positionals[0] ?? ''))
+      return
+    }
     default: {
       throw new Error(`cli: unknown command "${name}"`)
     }
@@ -353,7 +469,7 @@ async function main(): Promise<void> {
   }
 }
 
-export { COMMANDS, dispatch, parseBudgetActionOption }
+export { COMMANDS, dispatch, parseBudgetActionOption, renderCompletions, renderHelp }
 
 const isMain = process.argv[1] === fileURLToPath(import.meta.url)
 if (isMain) {

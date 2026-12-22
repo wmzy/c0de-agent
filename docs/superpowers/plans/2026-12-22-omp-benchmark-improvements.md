@@ -453,9 +453,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`c0de --version` 输出 `getCurrentVersion()`；`c0de --help` 列出所有 `COMMANDS` 名称与描述、退出码 0；未知命令报错非 0；`c0de completions bash|zsh|fish` 输出可解析脚本（含各子命令与主要 flag）。
-- [ ] 2. `index.ts` 在命令分发前处理 `--version`/`-v`、`--help`/`-h`；把 `COMMANDS` 作为唯一来源生成 help 与补全脚本文本；新增隐藏/公开子命令 `completions`（不接受 serve 默认行为）。
-- [ ] 3. 同步 `DEVELOPMENT.md` 的 serve/命令段一句。
+- [x] 1. 失败测试：`c0de --version` 输出 `getCurrentVersion()`；`c0de --help` 列出所有 `COMMANDS` 名称与描述、退出码 0；未知命令报错非 0；`c0de completions bash|zsh|fish` 输出可解析脚本（含各子命令与主要 flag）。
+- [x] 2. `index.ts` 在命令分发前处理 `--version`/`-v`、`--help`/`-h`；把 `COMMANDS` 作为唯一来源生成 help 与补全脚本文本；新增隐藏/公开子命令 `completions`（不接受 serve 默认行为）。
+- [x] 3. 同步 `DEVELOPMENT.md` 的 serve/命令段一句。
 
 **验收：** `pnpm test -- src/cli/index.test.ts src/cli/parser.test.ts`
 
