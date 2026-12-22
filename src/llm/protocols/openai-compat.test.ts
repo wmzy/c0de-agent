@@ -29,6 +29,13 @@ describe('openai-compat bodyFrom', () => {
     expect(body.messages[1]?.role).toBe('user')
   })
 
+  it('writes prompt_cache_key only when generation.promptCacheKey is set', () => {
+    const without = bodyFrom(request())
+    expect('prompt_cache_key' in without).toBe(false)
+    const withKey = bodyFrom(request({ generation: { promptCacheKey: 'session-123' } }))
+    expect(withKey.prompt_cache_key).toBe('session-123')
+  })
+
   it('includes tools and tool_choice when provided', () => {
     const tools: ToolDefinition[] = [
       { name: 'echo', description: 'd', inputSchema: { type: 'object', properties: {} } },

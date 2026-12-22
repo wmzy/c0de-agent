@@ -282,6 +282,10 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       system: systemPrompt,
       ...(state.config.maxTokens !== undefined ? { maxTokens: state.config.maxTokens } : {}),
       ...(state.config.temperature !== undefined ? { temperature: state.config.temperature } : {}),
+      ...(deps.config.providers.find((p) => p.name === state.config.provider)?.promptCacheKey ===
+      true
+        ? { promptCacheKey: state.session.id }
+        : {}),
     }
 
     if (deps.hookRunner) {

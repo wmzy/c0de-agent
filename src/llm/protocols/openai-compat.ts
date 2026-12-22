@@ -48,6 +48,7 @@ type OpenAIBody = {
   temperature?: number
   top_p?: number
   stream_options?: { include_usage: boolean }
+  prompt_cache_key?: string
 }
 
 const joinSystem = (request: InternalRequest): string =>
@@ -141,6 +142,7 @@ const bodyFrom = (request: InternalRequest): OpenAIBody => {
   if (generation?.maxTokens !== undefined) body.max_tokens = generation.maxTokens
   if (generation?.temperature !== undefined) body.temperature = generation.temperature
   if (generation?.topP !== undefined) body.top_p = generation.topP
+  if (generation?.promptCacheKey !== undefined) body.prompt_cache_key = generation.promptCacheKey
   return body
 }
 

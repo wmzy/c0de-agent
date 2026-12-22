@@ -285,7 +285,7 @@ describe('entriesToChatMessages', () => {
 })
 
 describe('injectSnapshots', () => {
-  it('injects file snapshot block after the first message', () => {
+  it('attaches the snapshot block to the last user message inside a system-reminder', () => {
     const messages: ChatMessage[] = [
       { role: 'system', content: 'system prompt' },
       { role: 'user', content: 'hi' },
@@ -303,11 +303,84 @@ describe('injectSnapshots', () => {
       },
     ]
     const result = injectSnapshots(messages, snapshots)
-    expect(result).toHaveLength(3)
+    expect(result).toHaveLength(2)
+    expect(result[0]?.role).toBe('system')
     expect(result[0]?.content).toBe('system prompt')
-    expect(result[1]?.role).toBe('system')
-    expect(result[1]?.content as string).toContain('/a.ts')
-    expect(result[1]?.content as string).toContain('const x = 1')
+    expect(result[1]?.role).toBe('user')
+    const content = result[1]?.content as string
+    expect(content).toContain('<system-reminder>')
+    expect(content).toContain('/a.ts')
+    expect(content).toContain('const x = 1')
+    expect(content.endsWith('hi')).toBe(true)
+  })
+
+  it('leaves every earlier message untouched when snapshot content changes', () => {
+    const baseMessages: ChatMessage[] = [
+      { role: 'system', content: 'system prompt' },
+      { role: 'user', content: 'first question' },
+      { role: 'assistant', content: 'first answer' },
+      { role: 'user', content: 'follow-up' },
+    ]
+    const snap = (content: string): FileSnapshot[] => [
+      {
+        id: 's1',
+        sessionId: 'x',
+        filePath: '/a.ts',
+        content,
+        contentHash: 'h',
+        tokenCount: 1,
+        version: 1,
+        createdAt: 0,
+      },
+    ]
+    const a = injectSnapshots(baseMessages, snap('v1'))
+    const b = injectSnapshots(baseMessages, snap('v2'))
+    expect(a.slice(0, -1)).toEqual(baseMessages.slice(0, -1))
+    expect(b.slice(0, -1)).toEqual(baseMessages.slice(0, -1))
+    expect(a[a.length - 1]?.content).toContain('v1')
+    expect(b[b.length - 1]?.content).toContain('v2')
+    expect(baseMessages[3]?.content).toBe('follow-up')
+  })
+
+  it('prepends the reminder as a text part for multimodal user messages', () => {
+    const messages: ChatMessage[] = [
+      { role: 'user', content: [{ type: 'image', mediaType: 'image/png', data: 'X' }] },
+    ]
+    const snapshots: FileSnapshot[] = [
+      {
+        id: 's1',
+        sessionId: 'x',
+        filePath: '/a.ts',
+        content: 'img',
+        contentHash: 'h',
+        tokenCount: 1,
+        version: 1,
+        createdAt: 0,
+      },
+    ]
+    const result = injectSnapshots(messages, snapshots)
+    expect(Array.isArray(result[0]?.content)).toBe(true)
+    const parts = result[0]?.content as Array<{ type: string; text?: string }>
+    expect(parts[0]?.type).toBe('text')
+    expect(parts[0]?.text).toContain('/a.ts')
+    expect(parts[1]).toEqual({ type: 'image', mediaType: 'image/png', data: 'X' })
+  })
+
+  it('returns messages unchanged when there is no user message to attach to', () => {
+    const messages: ChatMessage[] = [{ role: 'system', content: 'solo' }]
+    const snapshots: FileSnapshot[] = [
+      {
+        id: 's1',
+        sessionId: 'x',
+        filePath: '/a.ts',
+        content: 'x',
+        contentHash: 'h',
+        tokenCount: 1,
+        version: 1,
+        createdAt: 0,
+      },
+    ]
+    expect(injectSnapshots(messages, snapshots)).toBe(messages)
   })
 
   it('returns messages unchanged when no snapshots', () => {

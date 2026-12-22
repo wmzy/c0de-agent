@@ -155,10 +155,10 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`context.test.ts`）：`injectSnapshots(messages, snapshots)` 后快照块位于消息尾部（放在最后一条 user 消息内容前，`<system-reminder>` 风格块），不再是 `messages[1]`；无 snapshots 时消息数组不变。
-- [ ] 2. `context.ts` 实现上述注入方式（不新增 system 角色消息，避免严格 provider 拒绝非首位 system）；`refreshStaleSnapshots` 逻辑保持。
-- [ ] 3. `prompt_cache_key`：`GenerationOptions` 加 `promptCacheKey?: string` → `bodyFrom` 有值时写 `body.prompt_cache_key`；`ProviderConfig` 加 `promptCacheKey?: boolean`（默认 false）；`loop.ts` 在 `provider.promptCacheKey === true` 时传 `sessionId`。同步配置四文件。
-- [ ] 4. 测试：`openai-compat.test.ts` 断言 `prompt_cache_key` 只有在传入时才出现；`context.test.ts` 断言快照内容变化不影响前序消息数组。
+- [x] 1. 失败测试（`context.test.ts`）：`injectSnapshots(messages, snapshots)` 后快照块位于消息尾部（放在最后一条 user 消息内容前，`<system-reminder>` 风格块），不再是 `messages[1]`；无 snapshots 时消息数组不变。
+- [x] 2. `context.ts` 实现上述注入方式（不新增 system 角色消息，避免严格 provider 拒绝非首位 system）；`refreshStaleSnapshots` 逻辑保持。
+- [x] 3. `prompt_cache_key`：`GenerationOptions` 加 `promptCacheKey?: string` → `bodyFrom` 有值时写 `body.prompt_cache_key`；`ProviderConfig` 加 `promptCacheKey?: boolean`（默认 false）；`loop.ts` 在 `provider.promptCacheKey === true` 时传 `sessionId`。同步配置四文件。
+- [x] 4. 测试：`openai-compat.test.ts` 断言 `prompt_cache_key` 只有在传入时才出现；`context.test.ts` 断言快照内容变化不影响前序消息数组。
 
 **验收：** `pnpm test -- src/session/context.test.ts src/llm/protocols/openai-compat.test.ts`
 

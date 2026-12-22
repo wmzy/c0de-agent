@@ -10,6 +10,7 @@ type ProviderConfig = {
   apiKey: string
   baseURL?: string
   models?: Record<string, ModelOverride>
+  promptCacheKey?: boolean
 }
 
 type ModelOverride = {
@@ -65,6 +66,7 @@ type ChatRequest = {
   maxTokens?: number
   temperature?: number
   system?: string
+  promptCacheKey?: string
 }
 
 type StreamChunk =

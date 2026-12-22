@@ -16,6 +16,7 @@ type GenerationOptions = {
   presencePenalty?: number
   seed?: number
   stop?: string[]
+  promptCacheKey?: string
 }
 
 type ModelLimits = {

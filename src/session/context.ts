@@ -158,15 +158,24 @@ function injectSnapshots(messages: ChatMessage[], snapshots: FileSnapshot[]): Ch
     .map((s) => `[Cached File: ${s.filePath}]\n\`\`\`\n${s.content}\n\`\`\``)
     .join('\n\n')
 
-  const snapshotMessage: ChatMessage = {
-    role: 'system',
-    content: `[Active File Snapshots — DO NOT re-read these files]\n${block}`,
-  }
+  const reminder = `<system-reminder>\n[Active File Snapshots — DO NOT re-read these files]\n${block}\n</system-reminder>`
 
-  if (messages.length === 0) return [snapshotMessage]
-  const first = messages[0]
-  if (!first) return [snapshotMessage]
-  return [first, snapshotMessage, ...messages.slice(1)]
+  let lastUserIdx = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') {
+      lastUserIdx = i
+      break
+    }
+  }
+  if (lastUserIdx < 0) return messages
+  const target = messages[lastUserIdx]
+  if (!target) return messages
+
+  const updated: ChatMessage =
+    typeof target.content === 'string'
+      ? { ...target, content: `${reminder}\n\n${target.content}` }
+      : { ...target, content: [{ type: 'text', text: reminder }, ...target.content] }
+  return [...messages.slice(0, lastUserIdx), updated, ...messages.slice(lastUserIdx + 1)]
 }
 
 function excludeUnfinishedTurn(

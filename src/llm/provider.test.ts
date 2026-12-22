@@ -285,4 +285,15 @@ describe('toInternalMessage tool-call-id preservation', () => {
     expect(toolMsg?.role).toBe('tool')
     expect(toolMsg?.tool_call_id).toBe('call_abc123')
   })
+
+  it('maps ChatRequest.promptCacheKey into generation', () => {
+    const req: ChatRequest = {
+      model: 'm1',
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: true,
+      promptCacheKey: 'session-9',
+    }
+    const internal = buildInternalRequest(req, 'mock', 'm1')
+    expect(internal.generation?.promptCacheKey).toBe('session-9')
+  })
 })

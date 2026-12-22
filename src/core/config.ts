@@ -213,6 +213,11 @@ function assertValidProviderList(value: unknown, path: string): void {
     if (e.apiKey !== undefined && typeof e.apiKey !== 'string') {
       throw new Error(`${path}[${i}].apiKey 必须是字符串（收到 ${JSON.stringify(e.apiKey)}）`)
     }
+    if (e.promptCacheKey !== undefined && typeof e.promptCacheKey !== 'boolean') {
+      throw new Error(
+        `${path}[${i}].promptCacheKey 必须是布尔值（收到 ${JSON.stringify(e.promptCacheKey)}）`,
+      )
+    }
   }
 }
 

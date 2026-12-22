@@ -27,6 +27,7 @@ import type { LoopDeps } from './loop.js'
 import { agentLoop, compactContext, runSubAgent, runSubAgents } from './loop.js'
 import { getToolMetrics, recordToolMetrics } from './metrics.js'
 import { buildRegistryFromConfig } from './provider-registry.js'
+import { testConfig } from './test-utils.js'
 
 function mockTextStream(text: string): AsyncGenerator<StreamChunk> {
   async function* gen() {
@@ -1517,6 +1518,31 @@ describe('agentLoop with hookRunner', () => {
     expect(beforeHandler).toHaveBeenCalledOnce()
     const callArg = beforeHandler.mock.calls[0]?.[0] as { request: { model: string } }
     expect(callArg.request.model).toBe('mock')
+  })
+
+  it('passes promptCacheKey=sessionId only when the provider config opts in', async () => {
+    const messages = await getMessages(db, session.id)
+    const capturedKeys: (string | undefined)[] = []
+    const streamFn = (_ctx: unknown, request: { promptCacheKey?: string }) => {
+      capturedKeys.push(request.promptCacheKey)
+      return mockTextStream('ok')
+    }
+    const baseDeps = makeMockDeps(db, () => mockTextStream('ignored'))
+    const plain = { ...baseDeps, chatStream: streamFn as unknown as LoopDeps['chatStream'] }
+    for await (const _ev of agentLoop(makeState(session, messages), plain)) {
+    }
+    const optedIn = {
+      ...baseDeps,
+      config: testConfig({
+        providers: [
+          { name: 'mock', protocol: 'openai' as const, apiKey: 'k', promptCacheKey: true },
+        ],
+      }),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+    }
+    for await (const _ev of agentLoop(makeState(session, messages), optedIn)) {
+    }
+    expect(capturedKeys).toEqual([undefined, session.id])
   })
 
   it('aborts when provider:before returns false', async () => {
