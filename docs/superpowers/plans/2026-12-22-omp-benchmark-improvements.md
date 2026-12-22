@@ -398,9 +398,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`loop.test.ts`）：连续 5 轮同一 `name + 规范 JSON(args)` 且结果都是 error → 注入 steering 提示换方法；再 2 轮仍重复 → 以 error 终止；换参数或成功结果后计数清零。
-- [ ] 2. 新建 `loop-guard.ts`：`createLoopGuard({ threshold: 5 })` 记录 `(tool, args)` 指纹与最近结果错误位；`observe(toolCalls, results)` 返回 `{ action: 'none' | 'steer' | 'stop', message }`；参数用递归键排序序列化。
-- [ ] 3. `loop.ts` 在 `persistAssistantAndTools` 之后调用 `observe`：steer → `injectSteering`；stop → 现有 error 路径（`state.status = { _tag: 'stopped', reason: 'error', error }`）。
+- [x] 1. 失败测试（`loop.test.ts`）：连续 5 轮同一 `name + 规范 JSON(args)` 且结果都是 error → 注入 steering 提示换方法；再 2 轮仍重复 → 以 error 终止；换参数或成功结果后计数清零。
+- [x] 2. 新建 `loop-guard.ts`：`createLoopGuard({ threshold: 5 })` 记录 `(tool, args)` 指纹与最近结果错误位；`observe(toolCalls, results)` 返回 `{ action: 'none' | 'steer' | 'stop', message }`；参数用递归键排序序列化。
+- [x] 3. `loop.ts` 在 `persistAssistantAndTools` 之后调用 `observe`：steer → `injectSteering`；stop → 现有 error 路径（`state.status = { _tag: 'stopped', reason: 'error', error }`）。
 
 **验收：** `pnpm test -- src/core/loop.test.ts`
 

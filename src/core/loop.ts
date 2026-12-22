@@ -12,12 +12,14 @@ import { sleep } from '../shared/timer.js'
 import type { AgentConfig, AgentEvent, AgentState } from '../shared/types/agent.js'
 import type { ChatRequest, ChatTool } from '../shared/types/llm.js'
 import type { Session } from '../shared/types/message.js'
+import type { ToolResult } from '../shared/types/tool.js'
 import { errorMessage } from '../shared/utils/string.js'
 import { createAgent } from './agent.js'
 import { calibrateEstimate, createTokenBudget, estimateBudget } from './context.js'
 import { discoverContextFiles, EMPTY_CONTEXT_FILES } from './context-files.js'
 import { getLogger } from './logger.js'
 import { compactContext, runCompactionIfNeeded } from './loop/compaction.js'
+import { createLoopGuard } from './loop/loop-guard.js'
 import { persistAssistantAndTools } from './loop/persist.js'
 import { manageSegment, servedRoute } from './loop/segment.js'
 import {
@@ -170,6 +172,7 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
   const maxTurns = state.config.maxTurns ?? 50
   const streamFn = deps.chatStream ?? llmChatStream
   let overflowRecoveries = 0
+  const loopGuard = createLoopGuard({ threshold: 5 })
   state.compactionDeadEnd = false
 
   for (let turn = 0; turn < maxTurns; turn++) {
@@ -449,7 +452,23 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       }
     }
 
-    yield* persistAssistantAndTools(state, deps, collected.text, validCalls)
+    const toolResults: Array<{ id: string; result: ToolResult }> = []
+    for await (const ev of persistAssistantAndTools(state, deps, collected.text, validCalls)) {
+      if (ev._tag === 'tool_call_end') toolResults.push({ id: ev.id, result: ev.result })
+      yield ev
+    }
+
+    if (validCalls.length > 0) {
+      const verdict = loopGuard.observe(validCalls, toolResults)
+      if (verdict.action === 'steer') {
+        injectSteering(state, verdict.message)
+      } else if (verdict.action === 'stop') {
+        const error = { _tag: 'unexpected' as const, message: verdict.message }
+        yield { _tag: 'error', error }
+        state.status = { _tag: 'stopped', reason: 'error', error }
+        return
+      }
+    }
 
     yield* processTodoTags(state, collected.text.join(''))
 

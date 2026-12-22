@@ -1159,6 +1159,49 @@ describe('agentLoop', () => {
     }
   })
 
+  it('工具调用死循环守卫：连续 5 轮同错注入 steering，再 2 轮终止', async () => {
+    let turn = 0
+    const requests: ChatRequest[] = []
+    const streamFn = (_ctx: unknown, request: ChatRequest) => {
+      requests.push(request)
+      turn += 1
+      const current = turn
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        yield { _tag: 'tool_call_start', id: `tc${current}`, name: 'read' } as const
+        yield {
+          _tag: 'tool_call_end',
+          id: `tc${current}`,
+          argumentsFinal: JSON.stringify({ path: 'missing.txt' }),
+        } as const
+        yield { _tag: 'done' } as const
+      })()
+    }
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    state.config.maxTurns = 12
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('ignored')),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+    }
+    const events: AgentEvent[] = []
+    for await (const ev of agentLoop(state, deps)) {
+      events.push(ev)
+    }
+    expect(turn).toBe(7)
+    const guardError = events.find(
+      (e) =>
+        e._tag === 'error' && e.error._tag === 'unexpected' && /Loop guard/i.test(e.error.message),
+    )
+    expect(guardError).toBeDefined()
+    expect(state.status._tag).toBe('stopped')
+    const steered = requests.some((req) =>
+      req.messages.some(
+        (m) => typeof m.content === 'string' && m.content.includes('failed 5 times in a row'),
+      ),
+    )
+    expect(steered).toBe(true)
+  })
+
   it('overflow 先本地 shake 旧 tool 输出并重试；再次 overflow 再压缩', async () => {
     let call = 0
     async function* shakeOverflowStream(): AsyncGenerator<StreamChunk> {
