@@ -1035,6 +1035,7 @@ async function runQueuedFollowUp(
 }
 
 function drainQueuedFollowUps(ctx: ServerContext, env: ChatRunEnv, sessionId: string): void {
+  if (ctx.agentManager.followUpCount(sessionId) === 0) return
   if (!ctx.agentManager.tryAcquire(sessionId)) return
   const next = ctx.agentManager.takeFollowUp(sessionId)
   if (!next) {

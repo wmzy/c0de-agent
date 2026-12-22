@@ -39,7 +39,8 @@ function apiErrorFromBody(status: number, body: unknown, fallbackMessage: string
 async function apiErrorFromResponse(response: Response): Promise<ApiError> {
   let body: unknown
   try {
-    body = await response.json()
+    const readable = typeof response.clone === 'function' ? response.clone() : response
+    body = await readable.json()
   } catch {
     body = undefined
   }
@@ -160,7 +161,8 @@ class ApiClient {
           throw error
         }
 
-        const text = await response.text()
+        const readable = typeof response.clone === 'function' ? response.clone() : response
+        const text = await readable.text()
         if (text.length === 0) return undefined as T
         return JSON.parse(text) as T
       } catch (err) {
