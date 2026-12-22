@@ -95,7 +95,10 @@ function builtinSections(): PromptSection[] {
       condition: (c) => Boolean(c.skills && c.skills.length > 0),
       render: (c) => {
         const lines = ['## Loaded Skills']
-        for (const skill of c.skills ?? []) lines.push(`- ${skill}`)
+        for (const skill of c.skills ?? []) {
+          const label = skill.description ? `: ${skill.description}` : ''
+          lines.push(`- ${skill.name}${label}（read skill://${skill.name}）`)
+        }
         return lines.join('\n')
       },
     },

@@ -46,7 +46,11 @@ describe('discoverSkills', () => {
     writeFileSync(join(projSkills, 'stray.md'), 'x')
 
     const names = discoverSkills(cwd, { projectTrusted: true })
-    expect(names).toEqual(['my-alpha', 'no-frontmatter', 'my-beta'])
+    expect(names).toEqual([
+      { name: 'my-alpha', description: 'test' },
+      { name: 'no-frontmatter' },
+      { name: 'my-beta' },
+    ])
   })
 
   it('skips project skills unless the project is trusted', () => {
@@ -57,8 +61,28 @@ describe('discoverSkills', () => {
     writeSkill(projSkills, 'proj', '---\nname: proj-skill\n---\n# P')
     writeSkill(join(globalDir, 'skills'), 'glob', '---\nname: global-skill\n---\n# G')
 
-    expect(discoverSkills(cwd)).toEqual(['global-skill'])
-    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['proj-skill', 'global-skill'])
+    expect(discoverSkills(cwd)).toEqual([{ name: 'global-skill' }])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
+      { name: 'proj-skill' },
+      { name: 'global-skill' },
+    ])
+  })
+
+  it('parses description and hides skills with disable-model-invocation', () => {
+    const cwd = makeTmp('skills-cwd-')
+    const globalDir = makeTmp('skills-global-')
+    process.env.C0DE_CONFIG_DIR = globalDir
+    const projSkills = join(cwd, '.c0de', 'skills')
+    writeSkill(projSkills, 'visible', '---\nname: visible\ndescription: "Visible skill"\n---\n# V')
+    writeSkill(
+      projSkills,
+      'hidden',
+      '---\nname: hidden\ndescription: secret\ndisable-model-invocation: true\n---\n# H',
+    )
+
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([
+      { name: 'visible', description: 'Visible skill' },
+    ])
   })
 
   it('caches per cwd within the process lifetime', () => {
@@ -67,9 +91,27 @@ describe('discoverSkills', () => {
     process.env.C0DE_CONFIG_DIR = globalDir
     const projSkills = join(cwd, '.c0de', 'skills')
     writeSkill(projSkills, 'first', '---\nname: first\n---\n# 1')
-    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['first'])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([{ name: 'first' }])
     writeSkill(projSkills, 'second', '---\nname: second\n---\n# 2')
-    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['first'])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual([{ name: 'first' }])
     expect(existsSync(join(projSkills, 'second'))).toBe(true)
+  })
+
+  it('refreshes skills after the 5s cache TTL', () => {
+    const cwd = makeTmp('skills-cwd-')
+    const globalDir = makeTmp('skills-global-')
+    process.env.C0DE_CONFIG_DIR = globalDir
+    const projSkills = join(cwd, '.c0de', 'skills')
+    writeSkill(projSkills, 'first', '---\nname: first\n---\n# 1')
+    let t = 1_000
+    const now = () => t
+    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([{ name: 'first' }])
+    writeSkill(projSkills, 'second', '---\nname: second\n---\n# 2')
+    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([{ name: 'first' }])
+    t += 5_001
+    expect(discoverSkills(cwd, { projectTrusted: true, now })).toEqual([
+      { name: 'first' },
+      { name: 'second' },
+    ])
   })
 })

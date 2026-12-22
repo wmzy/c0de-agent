@@ -19,6 +19,7 @@ import type { PermissionChecker, ToolRegistry } from '../tools/types.js'
 import type { AgentRegistry } from './agents/types.js'
 import type { Config } from './config.js'
 import type { ContextFileBundle } from './context-files.js'
+import type { ModelSkill } from './skills.js'
 
 type ChildRunHandle = {
   sessionId: string
@@ -79,7 +80,7 @@ type PromptContext = {
   tools: ToolDef[]
   config: AgentConfig
   projectInfo: ProjectInfo
-  skills?: string[]
+  skills?: ModelSkill[]
   cwd?: string
 }
 
@@ -87,7 +88,7 @@ type PromptBuildContext = {
   tools: ToolDef[]
   config: AgentConfig
   projectInfo: ProjectInfo
-  skills?: string[]
+  skills?: ModelSkill[]
   agents?: string[]
   cwd?: string
   projectTrusted?: boolean

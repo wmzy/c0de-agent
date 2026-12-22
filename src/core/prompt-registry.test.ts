@@ -53,6 +53,17 @@ afterEach(() => {
   for (const dir of cleanups.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
+describe('skills section rendering', () => {
+  it('renders name, optional description and skill:// hint', () => {
+    const out = buildDynamicPrompt(createPromptRegistry(), {
+      ...ctx,
+      skills: [{ name: 'alpha', description: 'does alpha' }, { name: 'beta' }],
+    })
+    expect(out).toContain('- alpha: does alpha（read skill://alpha）')
+    expect(out).toContain('- beta（read skill://beta）')
+  })
+})
+
 describe('PROMPT_BODIES（生成器输出）', () => {
   it('含 src/core/prompts 下全部分片文件（键=文件名去 .md，正文逐字一致）', () => {
     const promptsDir = fileURLToPath(new URL('./prompts', import.meta.url))

@@ -93,9 +93,11 @@ describe('buildSystemPrompt', () => {
       tools: [],
       config,
       projectInfo: { name: 'x', language: 'TS', rootDir: '/' },
-      skills: ['brainstorming'],
+      skills: [{ name: 'brainstorming', description: 'diverge then converge' }],
     })
     expect(prompt).toContain('brainstorming')
+    expect(prompt).toContain('diverge then converge')
+    expect(prompt).toContain('read skill://brainstorming')
   })
 
   it('includes custom systemPrompt when set', () => {

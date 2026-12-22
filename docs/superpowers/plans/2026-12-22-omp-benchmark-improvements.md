@@ -360,9 +360,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`skills.test.ts`：带 `description:` 的 SKILL.md 返回 `{name, description}`；`disable-model-invocation: true` 不出现在列表；同一 cwd 新增技能在 TTL（5s，注入时钟）后可见；未信任项目不扫 `.c0de/skills`。`prompt-registry.test.ts`：`## Loaded Skills` 行形如 `- name: description（read skill://name）`，无 description 时 `- name（read skill://name）`。
-- [ ] 2. `skills.ts`：`ModelSkill = { name, description? }`；frontmatter 解析 `description` / `disable-model-invocation`；缓存条目带时间戳，TTL 5s（与 `context-files.ts:28-30` 同口径）；`discoverSkills(cwd, { projectTrusted })`（A13 已加参数）。
-- [ ] 3. `prompt-registry.ts` `skills` section 渲染新格式；`PromptBuildContext.skills` 类型同步（调用点 `loop-deps.ts:49`、`cli/deps.ts:148`）。
+- [x] 1. 失败测试：`skills.test.ts`：带 `description:` 的 SKILL.md 返回 `{name, description}`；`disable-model-invocation: true` 不出现在列表；同一 cwd 新增技能在 TTL（5s，注入时钟）后可见；未信任项目不扫 `.c0de/skills`。`prompt-registry.test.ts`：`## Loaded Skills` 行形如 `- name: description（read skill://name）`，无 description 时 `- name（read skill://name）`。
+- [x] 2. `skills.ts`：`ModelSkill = { name, description? }`；frontmatter 解析 `description` / `disable-model-invocation`；缓存条目带时间戳，TTL 5s（与 `context-files.ts:28-30` 同口径）；`discoverSkills(cwd, { projectTrusted })`（A13 已加参数）。
+- [x] 3. `prompt-registry.ts` `skills` section 渲染新格式；`PromptBuildContext.skills` 类型同步（调用点 `loop-deps.ts:49`、`cli/deps.ts:148`）。
 
 **验收：** `pnpm test -- src/core/skills.test.ts src/core/prompt-registry.test.ts`
 

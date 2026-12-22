@@ -33,6 +33,7 @@ import {
   createPromptRegistry,
   registerPromptSection,
 } from './prompt-registry.js'
+import type { ModelSkill } from './skills.js'
 import { drainSteering, injectSteering } from './steering.js'
 import type { CollectedToolCall } from './tool-exec.js'
 import type { AgentDependencies, ContextFileBundle } from './types.js'
@@ -49,7 +50,7 @@ type LoopDeps = AgentDependencies & {
   readonly _subagentDepth?: number
   readonly budgetPause?: boolean
   readonly budgetAbort?: boolean
-  readonly skills?: string[]
+  readonly skills?: ModelSkill[]
 }
 
 export type { LoopDeps }
