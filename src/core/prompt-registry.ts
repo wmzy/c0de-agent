@@ -55,6 +55,23 @@ function builtinSections(): PromptSection[] {
         return lines.join('\n')
       },
     },
+    {
+      id: 'discoverable-tools',
+      content: '',
+      priority: 25,
+      condition: (c) => Boolean(c.discoverableTools && c.discoverableTools.length > 0),
+      render: (c) => {
+        const lines = [
+          '## Discoverable Tools',
+          'These tools are available but their full schemas are hidden to save tokens. Call `load_tools` with their names before using them; the schemas appear in subsequent turns.',
+        ]
+        for (const tool of c.discoverableTools ?? []) {
+          const desc = (tool.description.split('\n')[0] ?? '').trim().slice(0, 200)
+          lines.push(`- **${tool.name}**: ${desc}`)
+        }
+        return lines.join('\n')
+      },
+    },
     { id: 'codebase', content: builtinBody('codebase'), priority: 30 },
     { id: 'constraints', content: builtinBody('constraints'), priority: 40 },
     { id: 'execution-workflow', content: builtinBody('execution-workflow'), priority: 50 },

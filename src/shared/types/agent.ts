@@ -157,6 +157,7 @@ type AgentState = {
   status: AgentStatus
   abortController: AbortController
   steeringQueue: string[]
+  loadedTools?: string[]
   segments: LLMSegment[]
   pendingSegmentTrigger?: SegmentTrigger
   tokenBudget: TokenBudget

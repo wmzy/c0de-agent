@@ -158,6 +158,9 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
         sessionMode: 'normal',
       }))
     },
+    persistLoadedTools: async (sessionId, names) => {
+      await updateSessionMetadata(opts.db, sessionId, (meta) => ({ ...meta, loadedTools: names }))
+    },
     ...(() => {
       const { rules } = discoverStreamRules(opts.cwd, { projectTrusted })
       return rules.length > 0 ? { streamRuleChecker: createStreamRuleChecker(rules) } : {}

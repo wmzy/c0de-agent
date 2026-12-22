@@ -98,6 +98,10 @@ type PlanInput = {
   plan: string
 }
 
+type LoadToolsInput = {
+  names: string[]
+}
+
 type GrepMatch = {
   file: string
   line: number
@@ -115,6 +119,7 @@ export type {
   GrepInput,
   GrepMatch,
   JSONSchema,
+  LoadToolsInput,
   PermissionChecker,
   PermissionResult,
   PlanInput,

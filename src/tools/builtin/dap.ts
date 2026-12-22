@@ -183,7 +183,7 @@ const dapTools: ToolDef[] = [
   debugVarsTool,
   debugEvalTool,
   debugStopTool,
-]
+].map((tool) => ({ ...tool, discoverable: true }))
 
 export {
   dapTools,

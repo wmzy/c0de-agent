@@ -12,6 +12,7 @@ const PLAN_MODE_READONLY_TOOLS = new Set([
   'websearch',
   'todo',
   'ask',
+  'load_tools',
   'propose_plan',
 ])
 

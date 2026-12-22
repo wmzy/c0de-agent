@@ -558,6 +558,7 @@ const todoParameters: JSONSchema = {
 
 export const todoTool: ToolDef = {
   name: 'todo',
+  discoverable: true,
   description:
     'Manage a phased task list to track progress within a session. 7 operations: init (create/replace list), start (mark in progress), done (mark completed), drop (mark abandoned), rm (remove task/phase), append (add tasks to a phase), view (read-only). Tasks auto-promote: completing a task moves the in-progress pointer to the next pending task. Pass the task content text (NOT an ID) to target a specific task.',
   parameters: todoParameters,

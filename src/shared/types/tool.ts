@@ -68,6 +68,11 @@ type ToolContext = {
   bashJobs?: BashJobs
   sessionMode?: () => SessionMode
   approvePlan?: (sessionId: string, plan: string) => Promise<void> | void
+  loadToolSchemas?: (names: string[]) => Promise<{
+    loaded: string[]
+    alreadyResident: string[]
+    unknown: string[]
+  }>
   runSubAgent?: (input: SubAgentRequest) => Promise<SubAgentResult>
   runSubAgents?: (input: SubAgentRequest[]) => Promise<SubAgentResult[]>
   debugSpawn?: (config: unknown) => DebugTransport
@@ -116,6 +121,7 @@ type ToolDef = {
   execute: ToolExecutor
   timeout?: number
   modes?: ToolMode[]
+  discoverable?: boolean
 }
 
 type ModelToolMetrics = {

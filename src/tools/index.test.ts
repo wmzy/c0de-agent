@@ -16,6 +16,7 @@ import {
   globToRegex,
   grepTool,
   listTools,
+  loadToolsTool,
   proposePlanTool,
   readTool,
   registerTool,
@@ -41,6 +42,7 @@ describe('tools index', () => {
   it('exports all builtin tools', () => {
     expect(askTool.name).toBe('ask')
     expect(bashJobTool.name).toBe('bash_job')
+    expect(loadToolsTool.name).toBe('load_tools')
     expect(proposePlanTool.name).toBe('propose_plan')
     expect(readTool.name).toBe('read')
     expect(writeTool.name).toBe('write')
@@ -62,6 +64,7 @@ describe('tools index', () => {
       'glob',
       'grep',
       'kanban',
+      'load_tools',
       'lsp',
       'lsp_rename',
       'propose_plan',

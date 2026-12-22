@@ -64,6 +64,9 @@ export async function buildLoopDeps(
       }
     },
     isSessionActive: (sessionId) => ctx.agentManager.get(sessionId) !== undefined,
+    persistLoadedTools: async (sessionId, names) => {
+      await updateSessionMetadata(ctx.db, sessionId, (meta) => ({ ...meta, loadedTools: names }))
+    },
     approvePlan: async (sessionId, plan) => {
       await updateSessionMetadata(ctx.db, sessionId, (meta) => ({
         ...meta,

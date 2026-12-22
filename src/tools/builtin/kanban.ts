@@ -118,6 +118,7 @@ const kanbanParameters: JSONSchema = {
 
 export const kanbanTool: ToolDef = {
   name: 'kanban',
+  discoverable: true,
   description: `Manage the project's shared kanban task board. 5 operations:
 - view: list all columns and cards (read-only)
 - add: create a new task card (title required; optional description, columnId defaults to the board's first column, priority defaults to medium, labels)

@@ -16,6 +16,7 @@ export { editTool } from './builtin/edit.js'
 export { globTool, globToRegex } from './builtin/glob.js'
 export { grepTool } from './builtin/grep.js'
 export { kanbanTool } from './builtin/kanban.js'
+export { loadToolsTool } from './builtin/load-tools.js'
 export { lspRenameTool, lspTool } from './builtin/lsp.js'
 export { proposePlanTool } from './builtin/plan.js'
 export { readTool } from './builtin/read.js'
@@ -80,6 +81,7 @@ import { editTool } from './builtin/edit.js'
 import { globTool } from './builtin/glob.js'
 import { grepTool } from './builtin/grep.js'
 import { kanbanTool } from './builtin/kanban.js'
+import { loadToolsTool } from './builtin/load-tools.js'
 import { lspTools } from './builtin/lsp.js'
 import { proposePlanTool } from './builtin/plan.js'
 import { readTool } from './builtin/read.js'
@@ -99,6 +101,7 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
     if (!disabled.has(tool.name)) registerTool(reg, tool)
   }
   register(askTool)
+  register(loadToolsTool)
   register(proposePlanTool)
   register(readTool)
   register(writeTool)

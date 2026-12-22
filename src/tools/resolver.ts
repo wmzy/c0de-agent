@@ -1,5 +1,6 @@
 import type {
   ResolveResult,
+  ToolDef,
   URLRegistry,
   URLResolveContext,
   URLResolver,
@@ -75,4 +76,26 @@ async function writeURL(
   return settle(() => write(url, content, ctx))
 }
 
-export { createURLRegistry, isURLPath, parseScheme, registerURLResolver, resolveURL, writeURL }
+function splitToolSchemas(
+  tools: ToolDef[],
+  loadedNames: Iterable<string> = [],
+): { exposed: ToolDef[]; discoverable: ToolDef[] } {
+  const loaded = new Set(loadedNames)
+  const exposed: ToolDef[] = []
+  const discoverable: ToolDef[] = []
+  for (const tool of tools) {
+    if (!tool.discoverable || loaded.has(tool.name)) exposed.push(tool)
+    else discoverable.push(tool)
+  }
+  return { exposed, discoverable }
+}
+
+export {
+  createURLRegistry,
+  isURLPath,
+  parseScheme,
+  registerURLResolver,
+  resolveURL,
+  splitToolSchemas,
+  writeURL,
+}

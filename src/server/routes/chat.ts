@@ -594,7 +594,16 @@ async function streamAgentRun(
     const segs = await getLLMSegments(ctx.db, sessionId)
     const active = segs[segs.length - 1]
     if (active) {
-      const reqTools = new Set(resolvedTools)
+      const loadedTools = new Set(
+        Array.isArray(session.metadata.loadedTools)
+          ? session.metadata.loadedTools.filter((name): name is string => typeof name === 'string')
+          : [],
+      )
+      const exposedResolved = resolvedTools.filter((name) => {
+        const def = ctx.toolRegistry.tools.get(name)
+        return !def?.discoverable || loadedTools.has(name)
+      })
+      const reqTools = new Set(exposedResolved)
       const segTools = new Set(active.tools.map((t) => t.name))
       const toolsDiffer =
         reqTools.size !== segTools.size || [...reqTools].some((t) => !segTools.has(t))

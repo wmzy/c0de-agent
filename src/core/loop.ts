@@ -14,6 +14,7 @@ import type { ChatRequest, ChatTool } from '../shared/types/llm.js'
 import type { Session } from '../shared/types/message.js'
 import type { ToolResult } from '../shared/types/tool.js'
 import { errorMessage } from '../shared/utils/string.js'
+import { splitToolSchemas } from '../tools/resolver.js'
 import { createAgent } from './agent.js'
 import { calibrateEstimate, createTokenBudget, estimateBudget } from './context.js'
 import { discoverContextFiles, EMPTY_CONTEXT_FILES } from './context-files.js'
@@ -276,8 +277,16 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
         contextFiles = { ...contextFiles, files: contextFiles.files.filter((f) => f.forSubagents) }
       }
     } catch {}
+    const { exposed: exposedTools, discoverable: hiddenTools } = splitToolSchemas(
+      state.tools,
+      state.loadedTools ?? [],
+    )
     const promptCtx = {
-      tools: state.tools,
+      tools: exposedTools,
+      discoverableTools: hiddenTools.map((tool) => ({
+        name: tool.name,
+        description: tool.description,
+      })),
       config: state.config,
       projectInfo: detectProjectInfo(deps.cwd),
       skills: deps.skills ?? [],
@@ -316,7 +325,7 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
     const systemPrompt =
       (state.config.systemPrompt ?? buildDynamicPrompt(baseReg, promptCtx)) + modeHint
 
-    const tools: ChatTool[] = state.tools.map((t) => ({
+    const tools: ChatTool[] = exposedTools.map((t) => ({
       name: t.name,
       description: t.description,
       parameters: t.parameters,

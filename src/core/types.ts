@@ -55,6 +55,7 @@ type AgentDependencies = {
   bashJobs?: BashJobs
   sessionMode?: () => SessionMode
   approvePlan?: (sessionId: string, plan: string) => Promise<void> | void
+  persistLoadedTools?: (sessionId: string, names: string[]) => Promise<void> | void
   isSessionActive?: (sessionId: string) => boolean
   advisorRuntime?: AdvisorRuntime
 }
@@ -103,6 +104,7 @@ type PromptBuildContext = {
   contextFiles?: ContextFileBundle
   memoryContext?: string
   sessionMode?: SessionMode
+  discoverableTools?: Array<{ name: string; description: string }>
 }
 
 type PromptSection = {

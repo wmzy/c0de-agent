@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { URLResolveContext } from '../shared/types/tool.js'
+import type { ToolDef, URLResolveContext } from '../shared/types/tool.js'
 import {
   createURLRegistry,
   isURLPath,
   parseScheme,
   registerURLResolver,
   resolveURL,
+  splitToolSchemas,
 } from './resolver.js'
 
 const ctx: URLResolveContext = { cwd: '/tmp', session: { id: 's1', cwd: '/tmp' } }
@@ -83,6 +84,31 @@ describe('URL path detection', () => {
   it('parseScheme returns null for plain paths', () => {
     expect(parseScheme('src/main.ts')).toBeNull()
     expect(parseScheme('/abs/path.ts')).toBeNull()
+  })
+})
+
+describe('splitToolSchemas', () => {
+  const tool = (name: string, discoverable?: boolean): ToolDef => ({
+    name,
+    description: `${name} tool`,
+    parameters: { type: 'object', properties: {} },
+    permission: 'auto',
+    execute: async () => ({ _tag: 'success', output: '' }),
+    ...(discoverable ? { discoverable: true } : {}),
+  })
+
+  it('keeps resident tools exposed and hides unloaded discoverable tools', () => {
+    const tools = [tool('read'), tool('websearch', true), tool('todo', true)]
+    const split = splitToolSchemas(tools, [])
+    expect(split.exposed.map((t) => t.name)).toEqual(['read'])
+    expect(split.discoverable.map((t) => t.name)).toEqual(['websearch', 'todo'])
+  })
+
+  it('exposes discoverable tools once loaded', () => {
+    const tools = [tool('read'), tool('websearch', true), tool('todo', true)]
+    const split = splitToolSchemas(tools, ['todo'])
+    expect(split.exposed.map((t) => t.name)).toEqual(['read', 'todo'])
+    expect(split.discoverable.map((t) => t.name)).toEqual(['websearch'])
   })
 })
 

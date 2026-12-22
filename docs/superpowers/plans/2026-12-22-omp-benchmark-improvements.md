@@ -645,6 +645,8 @@
 
 **验收：** 默认请求工具 schema 体积明显下降；模型调用 `load_tools` 后可使用对应工具。
 
+- [x] 已完成（ToolDef.discoverable + splitToolSchemas + 请求只发常驻/已加载工具，系统提示 Discoverable Tools 一行目录；`load_tools` 元工具更新 state.loadedTools 并持久化 metadata.loadedTools；websearch/lsp_rename/dap_*/kanban/todo 标记 discoverable）。
+
 **量：** S–M。
 
 ### Task B14 — 插件 API 扩展（S–M）

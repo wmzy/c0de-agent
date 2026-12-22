@@ -35,7 +35,7 @@ afterEach(async () => {
   await resetTestDB(db)
 })
 
-const WEB_HOST_ONLY = ['agentRegistry', 'registerChildRun', 'steerAgent']
+const WEB_HOST_ONLY = ['agentRegistry', 'isSessionActive', 'registerChildRun', 'steerAgent']
 
 describe('buildLoopDeps — 通道能力对齐', () => {
   it('与 CLI buildAgentDeps 的能力字段集一致（差异仅限 Web 宿主专属项）', async () => {

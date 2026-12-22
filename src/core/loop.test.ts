@@ -393,6 +393,55 @@ describe('agentLoop', () => {
     expect((resultPart as { id: string }).id).toBe('tc1')
   })
 
+  it('discoverable 工具默认隐藏 schema，load_tools 加载后下一轮可见并持久化', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    state.config.tools = ['read', 'websearch', 'load_tools']
+    const requests: ChatRequest[] = []
+    let turn = 0
+    const streamFn = (_ctx: unknown, request: ChatRequest) => {
+      requests.push(request)
+      const current = turn++
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        if (current === 0) {
+          yield { _tag: 'tool_call_start', id: 'tc1', name: 'load_tools' } as const
+          yield {
+            _tag: 'tool_call_end',
+            id: 'tc1',
+            argumentsFinal: JSON.stringify({ names: ['websearch'] }),
+          } as const
+          yield { _tag: 'done' } as const
+          return
+        }
+        yield { _tag: 'text', text: 'loaded' } as const
+        yield { _tag: 'done' } as const
+      })()
+    }
+    const persistLoadedTools = vi.fn()
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('unused')),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+      persistLoadedTools,
+    }
+    state.tools = listTools(deps.toolRegistry, { config: {}, cwd: deps.cwd }).filter((t) =>
+      state.config.tools.includes(t.name),
+    )
+    const events: AgentEvent[] = []
+    for await (const ev of agentLoop(state, deps)) events.push(ev)
+
+    expect(requests[0]?.tools?.map((t) => t.name).sort()).toEqual(['load_tools', 'read'])
+    expect(requests[0]?.system).toContain('## Discoverable Tools')
+    expect(requests[0]?.system).toContain('**websearch**')
+    expect(requests[1]?.tools?.map((t) => t.name).sort()).toEqual([
+      'load_tools',
+      'read',
+      'websearch',
+    ])
+    expect(state.loadedTools).toEqual(['websearch'])
+    expect(persistLoadedTools).toHaveBeenCalledWith(session.id, ['websearch'])
+    expect(events.some((e) => e._tag === 'tool_call_end' && e.result._tag === 'success')).toBe(true)
+  })
+
   it('发往 provider 前对消息与工具输出中的密钥做单向脱敏', async () => {
     const githubToken = `ghp_${'a'.repeat(36)}`
     const apiKey = `sk-${'b'.repeat(24)}`

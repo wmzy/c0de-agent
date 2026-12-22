@@ -70,6 +70,32 @@ export async function* persistAssistantAndTools(
         ...(deps.bashJobs ? { bashJobs: deps.bashJobs } : {}),
         ...(deps.sessionMode ? { sessionMode: deps.sessionMode } : {}),
         ...(deps.approvePlan ? { approvePlan: deps.approvePlan } : {}),
+        loadToolSchemas: async (names: string[]) => {
+          const resident = new Set(state.tools.filter((t) => !t.discoverable).map((t) => t.name))
+          const hidden = new Set(state.tools.filter((t) => t.discoverable).map((t) => t.name))
+          const loadedSet = new Set(state.loadedTools ?? [])
+          const loaded: string[] = []
+          const alreadyResident: string[] = []
+          const unknown: string[] = []
+          for (const raw of names) {
+            const name = raw.trim()
+            if (!name) continue
+            if (resident.has(name)) alreadyResident.push(name)
+            else if (hidden.has(name)) {
+              if (!loadedSet.has(name)) loaded.push(name)
+              loadedSet.add(name)
+            } else unknown.push(name)
+          }
+          state.loadedTools = [...loadedSet].sort()
+          if (loaded.length > 0) {
+            await deps.persistLoadedTools?.(state.session.id, state.loadedTools)
+          }
+          return {
+            loaded: [...new Set(loaded)],
+            alreadyResident: [...new Set(alreadyResident)],
+            unknown: [...new Set(unknown)],
+          }
+        },
         ...(deps.debugSpawn ? { debugSpawn: deps.debugSpawn } : {}),
         runSubAgent: (req) => runSubAgent({ ...deps, _subagentEventSink: eventSink }, state, req),
         runSubAgents: (reqs) =>

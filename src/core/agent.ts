@@ -34,11 +34,17 @@ async function createAgent(
     reserveTokens > 0 ? { reserved: reserveTokens } : undefined,
   )
 
+  const storedLoaded = Array.isArray(session.metadata.loadedTools)
+    ? session.metadata.loadedTools.filter((name): name is string => typeof name === 'string')
+    : []
+  const loadedTools = storedLoaded.filter((name) => tools.some((t) => t.name === name))
+
   return {
     id: generateId(),
     session,
     messages,
     tools,
+    loadedTools,
     config,
     status: { _tag: 'idle' },
     abortController: new AbortController(),

@@ -605,6 +605,7 @@ function applyTextEditsToString(content: string, edits: LspTextEdit[]): string {
 
 const lspRenameTool: ToolDef = {
   name: 'lsp_rename',
+  discoverable: true,
   description:
     'Rename a symbol across the project via the language server (LSP textDocument/rename). Takes the same (file, line, symbol) triple as the lsp tool (symbol rules: whole-word for bare identifiers, substring otherwise, #N picks the Nth occurrence). Set apply=false to only preview the edits; default apply=true writes them to disk and re-syncs the language server.',
   parameters: {

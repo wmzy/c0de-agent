@@ -553,14 +553,12 @@ describe('chat route (SSE)', () => {
       'edit',
       'glob',
       'grep',
+      'load_tools',
       'lsp',
-      'lsp_rename',
       'propose_plan',
       'read',
       'send',
       'task',
-      'todo',
-      'websearch',
       'write',
       'yield',
     ])
@@ -572,12 +570,17 @@ describe('chat route (SSE)', () => {
     const project = await fromDirectory(db, dir)
     await trustProject(db, project.id)
     const session = await createSession(db, 'WithProject', project.id)
+    let capturedSystem = ''
+    const streamFn = (_c: unknown, request: ChatRequest) => {
+      capturedSystem = request.system ?? ''
+      return mockChatStream()
+    }
     const ctx = createServerContext({
       db,
       llmRegistry: createRegistry(),
       config: { ...DEFAULT_CONFIG, tools: { enabled: ['*'], disabled: [] } },
       cwd: dir,
-      chatStream: mockChatStream,
+      chatStream: streamFn as unknown as ServerContext['chatStream'],
     })
     const app = createChatRoute(ctx)
 
@@ -592,7 +595,9 @@ describe('chat route (SSE)', () => {
     const segments = await getLLMSegments(db, session.id)
     expect(segments).toHaveLength(1)
     const toolNames = segments[0]?.tools.map((t) => t.name).sort()
-    expect(toolNames).toContain('kanban')
+    expect(toolNames).not.toContain('kanban')
+    expect(capturedSystem).toContain('## Discoverable Tools')
+    expect(capturedSystem).toContain('**kanban**')
   })
 
   it('POST / config.tools.disabled 工具不进入 LLM 工具集', async () => {

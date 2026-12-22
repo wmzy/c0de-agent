@@ -43,6 +43,7 @@ type SessionMetadata = {
   sessionMode?: SessionMode
   plan?: string
   pendingSubagentNotices?: string[]
+  loadedTools?: string[]
   alwaysAllow?: string[]
   trashSeenAt?: number
   purgePendingAt?: number

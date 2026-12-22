@@ -11,6 +11,7 @@ const NO_RESULTS = 'No search results found. Try a different query.'
 export function createWebSearchTool(config: WebSearchConfig): ToolDef {
   return {
     name: 'websearch',
+    discoverable: true,
     description:
       'Search the web for up-to-date information beyond knowledge cutoff. ' +
       'Returns titled sources with snippets (and a synthesized answer when the ' +
