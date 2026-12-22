@@ -213,10 +213,10 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`app.test.ts`）：路由抛错时响应体 `message` 为 `'Internal server error'`（不泄露内部文案），响应头含 `x-request-id`；正常请求也带 `x-request-id` 响应头。
-- [ ] 2. `error.ts`：`getLogger('server.http').error(...)` 记录 method/path/status/name/message/stack（单行 JSON 字符串）；500 响应体用通用文案，其它状态码的 `apiError` 调用不受影响。
-- [ ] 3. 新建 `request-log.ts`：中间件生成/透传 `x-request-id`（写入 `c.set` 与响应头），请求完成时 `logger.info(JSON.stringify({ requestId, method, path, status, durationMs }))`；`app.ts` 在 `/api/*` 上 auth 之后、路由之前挂载。
-- [ ] 4. 核对 `src/server/routes/*.test.ts` 中断言错误 `message` 的用例（若有，改为断言 code/status）。
+- [x] 1. 失败测试（`app.test.ts`）：路由抛错时响应体 `message` 为 `'Internal server error'`（不泄露内部文案），响应头含 `x-request-id`；正常请求也带 `x-request-id` 响应头。
+- [x] 2. `error.ts`：`getLogger('server.http').error(...)` 记录 method/path/status/name/message/stack（单行 JSON 字符串）；500 响应体用通用文案，其它状态码的 `apiError` 调用不受影响。
+- [x] 3. 新建 `request-log.ts`：中间件生成/透传 `x-request-id`（写入 `c.set` 与响应头），请求完成时 `logger.info(JSON.stringify({ requestId, method, path, status, durationMs }))`；`app.ts` 在 `/api/*` 上 auth 之后、路由之前挂载。
+- [x] 4. 核对 `src/server/routes/*.test.ts` 中断言错误 `message` 的用例（若有，改为断言 code/status）。
 
 **验收：** `pnpm test -- src/server/app.test.ts`；`pnpm test -- --changed` 中 server 相关测试通过。
 

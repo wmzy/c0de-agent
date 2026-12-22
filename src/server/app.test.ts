@@ -142,4 +142,29 @@ describe('createApp (integration)', () => {
     const res = await app.request('/api/nonexistent')
     expect(res.status).toBe(404)
   })
+
+  it('正常请求响应携带 x-request-id（透传客户端传入值）', async () => {
+    const { app } = await setupApp()
+    const res = await app.request('/api/health')
+    expect(res.headers.get('x-request-id')).toBeTruthy()
+
+    const echoed = await app.request('/api/health', {
+      headers: { 'x-request-id': 'client-req-1' },
+    })
+    expect(echoed.headers.get('x-request-id')).toBe('client-req-1')
+  })
+
+  it('未处理异常返回 500 通用文案且不泄露内部错误，响应带 x-request-id', async () => {
+    const { app } = await setupApp()
+    app.get('/api/boom', () => {
+      throw new Error('secret internal detail')
+    })
+    const res = await app.request('/api/boom')
+    expect(res.status).toBe(500)
+    expect(res.headers.get('x-request-id')).toBeTruthy()
+    const body = (await res.json()) as { error: { code: string; message: string } }
+    expect(body.error.code).toBe('INTERNAL')
+    expect(body.error.message).toBe('Internal server error')
+    expect(JSON.stringify(body)).not.toContain('secret internal detail')
+  })
 })

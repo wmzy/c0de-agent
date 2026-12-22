@@ -7,6 +7,7 @@ import { cliTokenAllowedPath } from './cli-token.js'
 import { createAuthMiddleware } from './middleware/auth.js'
 import { createCORSMiddleware } from './middleware/cors.js'
 import { errorHandler } from './middleware/error.js'
+import { createRequestLogMiddleware } from './middleware/request-log.js'
 import { createAgentRoute } from './routes/agent.js'
 import { createAuthRoute } from './routes/auth.js'
 import { createCatalogRoute } from './routes/catalog.js'
@@ -63,6 +64,7 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
         : {}),
     }),
   )
+  app.use('/api/*', createRequestLogMiddleware())
 
   app.route('/api/health', createHealthRoute())
   app.route('/api/auth', createAuthRoute(ctx))
