@@ -284,6 +284,22 @@ async function searchSessions(
   return result
 }
 
+async function markStaleRuns(handle: DB): Promise<number> {
+  const rows = await handle.db
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(sql`${sessions.metadata}->'lastRun'->>'status' = 'running'`)
+  let marked = 0
+  for (const row of rows) {
+    const updated = await updateSessionMetadata(handle, row.id, (meta) => {
+      if (meta.lastRun?.status !== 'running') return null
+      return { ...meta, lastRun: { ...meta.lastRun, status: 'interrupted' } }
+    })
+    if (updated) marked += 1
+  }
+  return marked
+}
+
 async function markUnfinishedTurn(handle: DB, sessionId: string): Promise<void> {
   const [row] = await handle.db
     .select({ metadata: sessions.metadata })
@@ -329,6 +345,7 @@ export {
   listSessions,
   listSessionsByProject,
   markBudgetPause,
+  markStaleRuns,
   markUnfinishedTurn,
   mutateSessionMetadata,
   readSessionMetadata,

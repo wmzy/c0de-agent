@@ -10,6 +10,7 @@ export type ChatRequestOptions = {
   images?: Array<{ mediaType: string; data: string }>
   files?: string[]
   confirmSegmentBreak?: boolean
+  continue?: boolean
 }
 
 export function parseSSEFrame(frame: string): AgentEvent | null {
@@ -65,7 +66,7 @@ async function sendChatMessage(
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({ sessionId, message, ...opts }),
+    body: JSON.stringify({ sessionId, ...(message !== '' ? { message } : {}), ...opts }),
     signal: controller.signal,
   })
 

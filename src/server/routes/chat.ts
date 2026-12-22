@@ -18,10 +18,11 @@ import { injectSteering } from '../../core/steering.js'
 import { createWorkflowRegistry, discoverWorkflows } from '../../core/workflows/index.js'
 import type { Registry } from '../../llm/registry.js'
 import { getProject } from '../../project/project.js'
-import { getMessages, insertEntry } from '../../session/message.js'
+import { appendMessage, getEntries, getMessages, insertEntry } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
 import {
   consumeBudgetPauseMarker,
+  getSession,
   isPermissionMode,
   markUnfinishedTurn,
   updateSessionLastRun,
@@ -105,6 +106,7 @@ async function parseChatRequestBody(c: Context): Promise<
     sessionId: string
     message: string | undefined
     images: Array<{ mediaType: string; data: string }> | undefined
+    isContinue: boolean
   }>
 > {
   const bodyParsed = await readJsonObject(c)
@@ -113,11 +115,18 @@ async function parseChatRequestBody(c: Context): Promise<
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId : undefined
   const message = typeof body.message === 'string' ? body.message : undefined
   const images = body.images as Array<{ mediaType: string; data: string }> | undefined
+  const isContinue = body.continue === true
 
-  if (!sessionId || (!message && !images?.length)) {
+  if (!sessionId || (!message && !images?.length && !isContinue)) {
     return {
       ok: false,
       response: apiError(c, 400, 'BAD_REQUEST', '消息内容不能为空：请输入文字或附带图片后再发送'),
+    }
+  }
+  if (isContinue && (message || images?.length)) {
+    return {
+      ok: false,
+      response: apiError(c, 400, 'BAD_REQUEST', 'continue 不能与 message/images 同时提供'),
     }
   }
   if (images !== undefined) {
@@ -175,7 +184,7 @@ async function parseChatRequestBody(c: Context): Promise<
       }
     }
   }
-  return { ok: true, value: { body, sessionId, message, images } }
+  return { ok: true, value: { body, sessionId, message, images, isContinue } }
 }
 
 async function restoreChatSession(
@@ -499,6 +508,7 @@ async function streamAgentRun(
   userContent: MessageContent[],
   provider: string,
   model: string,
+  isContinue = false,
 ): Promise<Response> {
   const { ctx, c, sessionId, session, body, cwd, sessionConfig, sessionDefaultMode } = env
   const sessionRegistry = env.sessionRegistry
@@ -516,6 +526,18 @@ async function streamAgentRun(
   }
   let handedOff = false
   try {
+    if (isContinue) {
+      const fresh = await getSession(ctx.db, sessionId)
+      const lastStatus = fresh?.metadata.lastRun?.status
+      if (lastStatus !== 'interrupted' && lastStatus !== 'aborted' && lastStatus !== 'error') {
+        return apiError(
+          c,
+          409,
+          'NOTHING_TO_CONTINUE',
+          '该会话没有可续跑的中断对话（最近一次运行未处于中断或失败状态）',
+        )
+      }
+    }
     const sessionHasProject = Boolean(session.projectId)
     const tools = resolveEnabledToolNames(
       ctx.toolRegistry,
@@ -561,10 +583,12 @@ async function streamAgentRun(
     const response = streamSSE(c, async (stream) => {
       const stopHeartbeat = startHeartbeat(stream)
       let doneSent = false
+      let outcome: 'completed' | 'aborted' | 'error' = 'error'
       let runStartedAt: number | undefined
       let advisorRuntime: AdvisorRuntimeHandle | undefined
       try {
         await markUnfinishedTurn(ctx.db, sessionId).catch(() => {})
+        if (isContinue) await appendInterruptedToolResults(ctx.db, sessionId).catch(() => {})
         const permissionChecker = createStreamPermissionChecker(ctx, {
           stream,
           sessionId,
@@ -661,13 +685,24 @@ async function streamAgentRun(
 
         try {
           for await (const event of runAgent(state, userContent, deps)) {
-            if (event._tag === 'done') doneSent = true
+            if (event._tag === 'done') {
+              doneSent = true
+              outcome = 'completed'
+            } else if (event._tag === 'error') {
+              outcome =
+                event.error._tag === 'aborted' || state.abortController.signal.aborted
+                  ? 'aborted'
+                  : 'error'
+            }
             await emitSseEvent(stream, event._tag, event)
           }
+          if (!doneSent && state.abortController.signal.aborted) outcome = 'aborted'
         } catch (err) {
+          outcome = state.abortController.signal.aborted ? 'aborted' : 'error'
           await emitSseError(stream, err)
         }
       } catch (err) {
+        outcome = 'error'
         await emitSseError(stream, err, { swallow: true })
       } finally {
         stopHeartbeat()
@@ -678,7 +713,7 @@ async function streamAgentRun(
         }
         if (runStartedAt !== undefined) {
           await updateSessionLastRun(ctx.db, sessionId, {
-            status: 'completed',
+            status: outcome,
             ...(agentName !== 'default' ? { agentName } : {}),
             provider,
             model: resolvedModel,
@@ -692,6 +727,35 @@ async function streamAgentRun(
   } finally {
     if (!handedOff) ctx.agentManager.unregister(sessionId)
   }
+}
+
+async function appendInterruptedToolResults(
+  db: ServerContext['db'],
+  sessionId: string,
+): Promise<number> {
+  const entries = await getEntries(db, sessionId)
+  const pending = new Map<string, string>()
+  for (const entry of entries) {
+    if ('_tag' in entry) continue
+    if (entry.role === 'assistant') {
+      for (const part of entry.content) {
+        if (part._tag === 'tool_call' && part.id.length > 0) pending.set(part.id, part.tool)
+      }
+    } else if (entry.role === 'tool') {
+      for (const part of entry.content) {
+        if (part._tag === 'tool_result') pending.delete(part.id)
+      }
+    }
+  }
+  if (pending.size === 0) return 0
+  const content: MessageContent[] = [...pending.entries()].map(([id, tool]) => ({
+    _tag: 'tool_result',
+    id,
+    tool,
+    output: { _tag: 'error', error: 'outcome unknown after interruption' },
+  }))
+  await appendMessage(db, sessionId, { role: 'tool', content })
+  return content.length
 }
 
 function resolveControlTarget(
@@ -712,7 +776,7 @@ function createChatRoute(ctx: ServerContext): Hono {
   app.post('/', async (c) => {
     const request = await parseChatRequestBody(c)
     if (!request.ok) return request.response
-    const { body, sessionId, message, images } = request.value
+    const { body, sessionId, message, images, isContinue } = request.value
 
     const restored = await restoreChatSession(ctx, c, sessionId)
     if (!restored.ok) return restored.response
@@ -750,13 +814,21 @@ function createChatRoute(ctx: ServerContext): Hono {
       if (slash) return slash
     }
 
-    const content = await buildUserContent(env)
+    const content: ChatStageResult<MessageContent[]> = isContinue
+      ? { ok: true, value: [] }
+      : await buildUserContent(env)
     if (!content.ok) return content.response
 
     const resolved = resolveProviderForRun(env)
     if (!resolved.ok) return resolved.response
 
-    return streamAgentRun(env, content.value, resolved.value.provider, resolved.value.model)
+    return streamAgentRun(
+      env,
+      content.value,
+      resolved.value.provider,
+      resolved.value.model,
+      isContinue,
+    )
   })
 
   app.post('/abort', async (c) => {

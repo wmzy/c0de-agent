@@ -19,11 +19,13 @@ import {
   getSession,
   listAllSessions,
   markBudgetPause,
+  updateSessionLastRun,
 } from '../../session/session.js'
 import { getFileSnapshots } from '../../session/snapshot.js'
-import type { StreamChunk } from '../../shared/types/llm.js'
+import type { ChatRequest, StreamChunk } from '../../shared/types/llm.js'
 import { createServerContext } from '../context.js'
 import { resolveAgentCwd } from '../runtime/session-guards.js'
+import type { ServerContext } from '../types.js'
 import { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat } from '../util/sse.js'
 import { createChatRoute } from './chat.js'
 import { createCommandsRoute } from './commands.js'
@@ -47,14 +49,14 @@ afterEach(async () => {
   await resetTestDB(dbHandle)
 })
 
-async function setup(opts: { cwd?: string } = {}) {
+async function setup(opts: { cwd?: string; chatStream?: ServerContext['chatStream'] } = {}) {
   const db = dbHandle
   const session = await createSession(db, 'Test')
   const ctx = createServerContext({
     db,
     llmRegistry: createRegistry(),
     ...(opts.cwd ? { cwd: opts.cwd } : {}),
-    chatStream: mockChatStream,
+    chatStream: opts.chatStream ?? mockChatStream,
   })
   const app = createChatRoute(ctx)
   return { app, ctx, sessionId: session.id }
@@ -1665,5 +1667,171 @@ describe('POST / body 形状校验', () => {
       body: JSON.stringify({ sessionId: 123, message: 'hi' }),
     })
     expect(res.status).toBe(400)
+  })
+})
+
+describe('run 终态与 continue 续跑', () => {
+  it('正常完成写入 lastRun.status=completed', async () => {
+    const { app, ctx, sessionId } = await setup()
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: 'hello' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect((await getSession(ctx.db, sessionId))?.metadata.lastRun?.status).toBe('completed')
+  })
+
+  it('abort 中断的 run 记为 aborted 而非 completed', async () => {
+    let abortRun: (() => void) | undefined
+    const abortingStream = () =>
+      (async function* (): AsyncGenerator<StreamChunk> {
+        abortRun?.()
+        yield { _tag: 'text', text: 'partial' }
+        yield { _tag: 'done' }
+      })()
+    const db = dbHandle
+    const session = await createSession(db, 'Test')
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: abortingStream,
+    })
+    abortRun = () => ctx.agentManager.abort(session.id)
+    const app = createChatRoute(ctx)
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'hello' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect((await getSession(ctx.db, session.id))?.metadata.lastRun?.status).toBe('aborted')
+  })
+
+  it('provider 报错记为 error', async () => {
+    const errorStream = () =>
+      (async function* (): AsyncGenerator<StreamChunk> {
+        yield { _tag: 'error', error: { message: 'provider down' } }
+      })()
+    const { app, ctx, sessionId } = await setup({ chatStream: errorStream })
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: 'hello' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect((await getSession(ctx.db, sessionId))?.metadata.lastRun?.status).toBe('error')
+  })
+
+  it('continue: 补全未完成的 tool_result 并从最后消息续跑（不追加用户消息）', async () => {
+    const captured: ChatRequest[] = []
+    const capturingStream = (_ctx: unknown, request: ChatRequest) => {
+      captured.push(request)
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        yield { _tag: 'text', text: 'resumed' }
+        yield { _tag: 'done' }
+      })()
+    }
+    const { app, ctx, sessionId } = await setup({ chatStream: capturingStream as never })
+    await appendMessage(ctx.db, sessionId, {
+      role: 'user',
+      content: [{ _tag: 'text', text: 'run tool' }],
+    })
+    await appendMessage(ctx.db, sessionId, {
+      role: 'assistant',
+      content: [{ _tag: 'tool_call', id: 'tc1', tool: 'read', input: { path: 'a.ts' } }],
+    })
+    await updateSessionLastRun(ctx.db, sessionId, {
+      status: 'interrupted',
+      provider: 'demo',
+      model: 'demo-model',
+      startedAt: 1,
+    })
+
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, continue: true }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+
+    expect((await getSession(ctx.db, sessionId))?.metadata.lastRun?.status).toBe('completed')
+    const entries = await getEntries(ctx.db, sessionId)
+    const toolEntry = entries.find(
+      (e) =>
+        !('_tag' in e) &&
+        e.role === 'tool' &&
+        e.content.some((p) => p._tag === 'tool_result' && p.id === 'tc1'),
+    )
+    expect(toolEntry).toBeDefined()
+    if (toolEntry && !('_tag' in toolEntry)) {
+      const part = toolEntry.content.find((p) => p._tag === 'tool_result')
+      expect(part).toEqual({
+        _tag: 'tool_result',
+        id: 'tc1',
+        tool: 'read',
+        output: { _tag: 'error', error: 'outcome unknown after interruption' },
+      })
+    }
+    const userEntries = entries.filter((e) => !('_tag' in e) && e.role === 'user')
+    expect(userEntries).toHaveLength(1)
+    const toolMsg = captured[0]?.messages.find((m) => m.role === 'tool')
+    expect(toolMsg?.toolCallId).toBe('tc1')
+    expect(toolMsg?.content).toContain('outcome unknown after interruption')
+  })
+
+  it('continue 仅在最近一次 run 为 interrupted/aborted/error 时允许，否则 409 NOTHING_TO_CONTINUE', async () => {
+    const { app, ctx, sessionId } = await setup()
+    await appendMessage(ctx.db, sessionId, {
+      role: 'user',
+      content: [{ _tag: 'text', text: 'hi' }],
+    })
+    await updateSessionLastRun(ctx.db, sessionId, {
+      status: 'completed',
+      provider: 'demo',
+      model: 'demo-model',
+      startedAt: 1,
+    })
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, continue: true }),
+    })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { error: { code: string } }
+    expect(body.error.code).toBe('NOTHING_TO_CONTINUE')
+  })
+
+  it('continue 与 message 同时提供 → 400', async () => {
+    const { app, sessionId } = await setup()
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, continue: true, message: 'hi' }),
+    })
+    expect(res.status).toBe(400)
+  })
+
+  it('continue 在已有活跃 run 时 → 409 RUN_ACTIVE', async () => {
+    const { app, ctx, sessionId } = await setup()
+    await appendMessage(ctx.db, sessionId, {
+      role: 'user',
+      content: [{ _tag: 'text', text: 'hi' }],
+    })
+    await updateSessionLastRun(ctx.db, sessionId, { status: 'interrupted', startedAt: 1 })
+    ctx.agentManager.tryAcquire(sessionId)
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, continue: true }),
+    })
+    expect(res.status).toBe(409)
+    const body = (await res.json()) as { error: { code: string } }
+    expect(body.error.code).toBe('RUN_ACTIVE')
+    ctx.agentManager.unregister(sessionId)
   })
 })

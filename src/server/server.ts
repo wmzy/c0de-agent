@@ -32,6 +32,7 @@ import {
 } from '../memory/index.js'
 import { deactivateAll } from '../plugins/lifecycle.js'
 import { markDeadBackgroundJobs } from '../session/jobs.js'
+import { markStaleRuns } from '../session/session.js'
 import {
   purgeDeletedSessions,
   purgeEmptySessions,
@@ -467,7 +468,8 @@ async function bootstrapServerContext(opts: StartServerOptions = {}): Promise<Bo
   purgeTimer.unref()
   void purgeTemporarySessions(db).catch(() => {})
   void purgeEmptySessions(db).catch(() => {})
-  void markDeadBackgroundJobs(db).catch(() => {})
+  await markDeadBackgroundJobs(db).catch(() => {})
+  await markStaleRuns(db).catch(() => {})
 
   const syncTimer = db.sync
     ? setInterval(() => {

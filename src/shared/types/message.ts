@@ -20,7 +20,7 @@ type Message = {
 }
 
 type LastRun = {
-  status: 'running' | 'completed' | 'paused'
+  status: 'running' | 'completed' | 'paused' | 'aborted' | 'error' | 'interrupted'
   agentName?: string
   provider?: string
   model?: string

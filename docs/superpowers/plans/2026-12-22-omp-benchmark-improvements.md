@@ -272,15 +272,15 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`chat.test.ts`）：流在 `done` 前 abort → `lastRun.status !== 'completed'`；provider 报错 → `status` 为错误态；正常 `done` → `'completed'`。`session.test.ts`：`markUnfinishedTurn` 对 `status: 'interrupted'` 的会话不重复改写。
-- [ ] 2. `LastRun.status` 扩为 `'running' | 'completed' | 'paused' | 'aborted' | 'error' | 'interrupted'`；`chat.ts` 在 `streamAgentRun` 内按事件记 `outcome`（收到 `done` → completed；`error` 事件 → error；abortSignal 触发 → aborted；其余异常 → error），`finally` 写对应状态。`markUnfinishedTurn` 的 `status` 判断（`session.ts:295`）同步。
-- [ ] 3. 启动清扫：`src/server/server.ts` 启动完成、开始监听前调用新 helper（`session.ts`：`markStaleRuns`），把 `lastRun.status === 'running'` 的会话标 `interrupted`（只改 metadata，不动消息）。
-- [ ] 4. continue 续跑：`POST /api/chat` 接受 `continue: true`（无 `message`）：
+- [x] 1. 失败测试（`chat.test.ts`）：流在 `done` 前 abort → `lastRun.status !== 'completed'`；provider 报错 → `status` 为错误态；正常 `done` → `'completed'`。`session.test.ts`：`markUnfinishedTurn` 对 `status: 'interrupted'` 的会话不重复改写。
+- [x] 2. `LastRun.status` 扩为 `'running' | 'completed' | 'paused' | 'aborted' | 'error' | 'interrupted'`；`chat.ts` 在 `streamAgentRun` 内按事件记 `outcome`（收到 `done` → completed；`error` 事件 → error；abortSignal 触发 → aborted；其余异常 → error），`finally` 写对应状态。`markUnfinishedTurn` 的 `status` 判断（`session.ts:295`）同步。
+- [x] 3. 启动清扫：`src/server/server.ts` 启动完成、开始监听前调用新 helper（`session.ts`：`markStaleRuns`），把 `lastRun.status === 'running'` 的会话标 `interrupted`（只改 metadata，不动消息）。
+- [x] 4. continue 续跑：`POST /api/chat` 接受 `continue: true`（无 `message`）：
   - 仅当无活跃 run（`tryAcquire`）且 `lastRun.status` 为 `interrupted`/`aborted`/`error` 时允许，否则 400/409；
   - 构造：把未完成轮次里「已发出调用但没有结果」的 tool_call 补一条 `error: 'outcome unknown after interruption'` 的 tool_result（保证配对合法），然后 `runAgent(state, [], deps)` 不追加新用户消息；
   - 返回常规 SSE 流（`done`/`error` 事件同现有协议）。
-- [ ] 5. Web：`useRetryResume.ts` 的 `handleResume` 改为 `POST /api/chat { sessionId, continue: true, provider, model, agent }` 并走与 `handleRetryLast` 相同的流式附着逻辑；`handleRetryLast`（显式重试）维持重发原消息。`useRetryResume.test.tsx` 更新断言（`continue: true` 而非重发）。
-- [ ] 6. `src/server/routes/chat-finally.test.ts` 的 unregister 断言保持；确认 `agent-manager.test.ts`、web `useChat.test.ts` 不回归。
+- [x] 5. Web：`useRetryResume.ts` 的 `handleResume` 改为 `POST /api/chat { sessionId, continue: true, provider, model, agent }` 并走与 `handleRetryLast` 相同的流式附着逻辑；`handleRetryLast`（显式重试）维持重发原消息。`useRetryResume.test.tsx` 更新断言（`continue: true` 而非重发）。
+- [x] 6. `src/server/routes/chat-finally.test.ts` 的 unregister 断言保持；确认 `agent-manager.test.ts`、web `useChat.test.ts` 不回归。
 
 **验收：** `pnpm test -- src/server/routes/chat.test.ts src/server/routes/chat-finally.test.ts src/session/session.test.ts src/web/hooks/useRetryResume.test.tsx`
 

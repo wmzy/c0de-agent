@@ -780,6 +780,27 @@ describe('useChat segment break', () => {
     expect(result.current.messages.some((m) => m.role === 'user')).toBe(false)
   })
 
+  it('continueRun 以 continue: true 发起 /api/chat 并继续流式接收', async () => {
+    const chunk = new TextEncoder().encode('data: {"_tag":"done"}\n\n')
+    const fetchMock = stubFetch((url) => {
+      if (url === '/api/chat') return chatResponse(sseBody([chunk]))
+      return jsonResponse(200, {})
+    })
+    const { result } = renderChat()
+
+    await act(async () => {
+      await result.current.continueRun({ provider: 'openai', model: 'gpt-4o' })
+    })
+
+    const call = fetchMock.mock.calls.find((c) => c[0] === '/api/chat')
+    expect(call).toBeDefined()
+    const body = JSON.parse(String(call?.[1]?.body)) as Record<string, unknown>
+    expect(body.sessionId).toBe('s1')
+    expect(body.continue).toBe(true)
+    expect(body.provider).toBe('openai')
+    expect(body.model).toBe('gpt-4o')
+  })
+
   it('409 TRUST_REQUIRED → 设置 pendingTrust（含风险项 details）', async () => {
     stubFetch(() =>
       httpError(

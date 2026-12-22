@@ -76,7 +76,7 @@ async function* runAgent(
         return false
       })
 
-    if (!isDupUser) {
+    if (!isDupUser && userInput.length > 0) {
       await appendMessage(deps.db, state.session.id, {
         role: 'user',
         content: userInput,

@@ -574,6 +574,14 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     [doStream],
   )
 
+  const continueRun = useCallback(
+    async (opts?: ChatOpts): Promise<boolean> => {
+      setState((s) => ({ ...s, isStreaming: true, error: null, interrupted: false }))
+      return doStream('', { ...opts, continue: true })
+    },
+    [doStream],
+  )
+
   const reopenPermission = useCallback(() => {
     setState((s) => {
       if (!s.permissionTimeout) return s
@@ -790,6 +798,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     confirmTrust,
     cancelTrust,
     retry,
+    continueRun,
     reopenPermission,
     denyTimedOutPermission,
     clearInterrupted,

@@ -8,11 +8,13 @@ import { sessions } from '../db/schema.js'
 import { createTestDB, resetTestDB } from '../db/test-utils.js'
 import { fromDirectory } from '../project/project.js'
 import { markDeadBackgroundJobs } from './jobs.js'
-import { insertEntry } from './message.js'
+import { appendMessage, insertEntry } from './message.js'
 import {
   createSession,
   getSession,
   listSessions,
+  markStaleRuns,
+  markUnfinishedTurn,
   mutateSessionMetadata,
   touchSession,
   updateSessionLastRun,
@@ -654,6 +656,73 @@ describe('markDeadBackgroundJobs', () => {
       startedAt: Date.now(),
     })
     expect(await markDeadBackgroundJobs(handle)).toBe(0)
+  })
+})
+
+describe('markStaleRuns / markUnfinishedTurn', () => {
+  let handle: DB
+  beforeEach(async () => {
+    handle = await setupDB()
+  })
+
+  it('启动清扫：running → interrupted（保留 provider/model/agentName/startedAt），其他状态不动', async () => {
+    const stale = await createSession(handle, 'stale')
+    const done = await createSession(handle, 'done')
+    await updateSessionLastRun(handle, stale.id, {
+      status: 'running',
+      agentName: 'coder',
+      provider: 'p',
+      model: 'm',
+      startedAt: 123,
+    })
+    await updateSessionLastRun(handle, done.id, {
+      status: 'completed',
+      provider: 'p',
+      model: 'm',
+      startedAt: 456,
+    })
+
+    expect(await markStaleRuns(handle)).toBe(1)
+    expect((await getSession(handle, stale.id))?.metadata.lastRun).toEqual({
+      status: 'interrupted',
+      agentName: 'coder',
+      provider: 'p',
+      model: 'm',
+      startedAt: 123,
+    })
+    expect((await getSession(handle, done.id))?.metadata.lastRun?.status).toBe('completed')
+    expect(await markStaleRuns(handle)).toBe(0)
+  })
+
+  it('markUnfinishedTurn 对 interrupted 不重复改写（不设置 unfinished 区间）', async () => {
+    const s = await createSession(handle, 'interrupted')
+    await appendMessage(handle, s.id, { role: 'user', content: [{ _tag: 'text', text: 'hi' }] })
+    await appendMessage(handle, s.id, {
+      role: 'assistant',
+      content: [{ _tag: 'text', text: 'partial' }],
+    })
+    await updateSessionLastRun(handle, s.id, { status: 'interrupted', startedAt: 1 })
+
+    await markUnfinishedTurn(handle, s.id)
+    const meta = (await getSession(handle, s.id))?.metadata
+    expect(meta?.unfinishedSinceEntryId).toBeUndefined()
+    expect(meta?.unfinishedUntilEntryId).toBeUndefined()
+    expect(meta?.lastRun?.status).toBe('interrupted')
+  })
+
+  it('markUnfinishedTurn 仍对 running 校正未完成区间', async () => {
+    const s = await createSession(handle, 'running')
+    await appendMessage(handle, s.id, { role: 'user', content: [{ _tag: 'text', text: 'hi' }] })
+    await appendMessage(handle, s.id, {
+      role: 'assistant',
+      content: [{ _tag: 'text', text: 'partial' }],
+    })
+    await updateSessionLastRun(handle, s.id, { status: 'running', startedAt: 1 })
+
+    await markUnfinishedTurn(handle, s.id)
+    const meta = (await getSession(handle, s.id))?.metadata
+    expect(meta?.unfinishedSinceEntryId).toBeDefined()
+    expect(meta?.unfinishedUntilEntryId).toBeDefined()
   })
 })
 

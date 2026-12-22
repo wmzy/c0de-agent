@@ -80,6 +80,7 @@ export type ChatActions = {
   confirmTrust: () => Promise<void>
   cancelTrust: () => void
   retry: (content: string, opts?: ChatOpts) => Promise<boolean>
+  continueRun: (opts?: ChatOpts) => Promise<boolean>
   reopenPermission: () => void
   denyTimedOutPermission: () => void
   clearInterrupted: () => void

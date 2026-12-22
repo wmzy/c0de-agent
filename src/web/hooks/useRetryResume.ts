@@ -61,19 +61,14 @@ export function useRetryResume({
       chat.clearInterrupted()
       chat.reset()
       qc.setQueryData(sessionMessagesKey(sessionId), msgs)
-      let lastAssistantIdx = -1
-      for (let i = msgs.length - 1; i >= 0; i--) {
-        if (msgs[i]?.role === 'assistant') {
-          lastAssistantIdx = i
-          break
-        }
-      }
-      const prompt = findLastPrompt(msgs, lastAssistantIdx)
-      if (!prompt) {
-        setResendError('恢复对话失败：中断前没有可重发的用户消息，无法自动续接。')
-        return
-      }
-      await retryPrompt(prompt, isStale)
+      const session = await sessionAPI.get(sessionId)
+      if (isStale()) return
+      const lr = session.metadata.lastRun
+      await chat.continueRun({
+        ...(lr?.provider ? { provider: lr.provider } : { provider: selection.provider }),
+        ...(lr?.model ? { model: lr.model } : { model: selection.model }),
+        ...(lr?.agentName ? { agent: lr.agentName } : { agent: agentName }),
+      })
       if (isStale()) return
       qc.invalidateQueries({ queryKey: sessionMetaKey(sessionId) })
     })

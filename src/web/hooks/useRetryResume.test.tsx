@@ -50,6 +50,7 @@ function fakeChat() {
     runPauseReason: null,
     workflowProgress: null,
     retry: vi.fn().mockResolvedValue(true),
+    continueRun: vi.fn().mockResolvedValue(true),
     reset: vi.fn(),
     clearInterrupted: vi.fn(),
   } as unknown as ChatState & ChatActions
@@ -131,7 +132,13 @@ describe('useRetryResume 重发防重入', () => {
 
     expect(onResumeStart).toHaveBeenCalledTimes(1)
     expect(chat.reset).toHaveBeenCalledTimes(1)
-    expect(chat.retry).toHaveBeenCalledTimes(1)
+    expect(chat.retry).not.toHaveBeenCalled()
+    expect(chat.continueRun).toHaveBeenCalledTimes(1)
+    expect(chat.continueRun).toHaveBeenCalledWith({
+      provider: 'openai',
+      model: 'gpt-4o',
+      agent: 'primary',
+    })
   })
 })
 
@@ -158,7 +165,7 @@ describe('useRetryResume 失败反馈', () => {
     vi.mocked(sessionAPI.messages).mockResolvedValue([userMessage] as never)
     vi.mocked(sessionAPI.get).mockResolvedValue({ metadata: {} } as never)
     const { chat, view } = setup()
-    vi.mocked(chat.retry).mockRejectedValueOnce(new Error('该会话已有进行中的对话'))
+    vi.mocked(chat.continueRun).mockRejectedValueOnce(new Error('该会话已有进行中的对话'))
 
     await act(async () => {
       await view.result.current.handleResume()
@@ -168,15 +175,19 @@ describe('useRetryResume 失败反馈', () => {
     expect(view.result.current.resendError).toContain('已有进行中的对话')
   })
 
-  it('无可重发消息时不静默退出，恢复入口已被消费则必须说明原因', async () => {
+  it('恢复对话直接以 continue 续跑，不要求存在可重发的用户消息', async () => {
     vi.mocked(sessionAPI.messages).mockResolvedValue([] as never)
+    vi.mocked(sessionAPI.get).mockResolvedValue({ metadata: {} } as never)
 
-    const { view } = setup()
+    const { chat, view, onResumeStart } = setup()
     await act(async () => {
       await view.result.current.handleResume()
     })
 
-    expect(view.result.current.resendError).toContain('没有可重发的用户消息')
+    expect(onResumeStart).toHaveBeenCalledTimes(1)
+    expect(chat.continueRun).toHaveBeenCalledTimes(1)
+    expect(chat.retry).not.toHaveBeenCalled()
+    expect(view.result.current.resendError).toBeNull()
   })
 
   it('重试失败同样有原因，且再次点击会清掉上一条错误', async () => {
@@ -281,6 +292,7 @@ describe('useRetryResume 切会话后的在途重发', () => {
     expect(chat.reset).not.toHaveBeenCalled()
     expect(setQueryData).not.toHaveBeenCalled()
     expect(chat.retry).not.toHaveBeenCalled()
+    expect(chat.continueRun).not.toHaveBeenCalled()
     expect(result.current.resendPending).toBe(false)
   })
 
