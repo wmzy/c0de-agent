@@ -180,7 +180,7 @@ src/
 
 ## 发布
 
-采用 [semantic-release](https://github.com/semantic-release/semantic-release) 自动化发布，基于 conventional commits（`feat:`、`fix:`、`refactor:` 等）自动计算版本号、生成 changelog 并发布到 npm。
+采用 [semantic-release](https://github.com/semantic-release/semantic-release) 自动化发布，基于 conventional commits（`feat:`、`fix:`、`refactor:` 等）自动计算版本号、生成发布说明（GitHub Releases）并发布到 npm。
 
 - `main` 分支推送触发 `.github/workflows/release.yml`
 - 通过 GitHub Actions OIDC trusted publishing 发布（无需 NPM_TOKEN）

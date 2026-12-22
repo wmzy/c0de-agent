@@ -6,8 +6,18 @@ on:
     branches: [main]
     paths:
       - "src/**"
+      - "drizzle/**"
+      - "vite.config.ts"
+      - "tsconfig*.json"
+      - "scripts/**"
       - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
       - ".github/workflows/release.yml"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write

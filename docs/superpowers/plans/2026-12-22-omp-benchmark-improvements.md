@@ -727,6 +727,8 @@
 
 **验收：** workflow 校验；一次 main 推送只跑一个 release。
 
+- [x] 已完成（release.yml paths 补 drizzle/vite/tsconfig/scripts/lock/workspace，加 concurrency release-${{ github.ref }} cancel-in-progress false；README 发布说明口径与现有 semantic-release 插件（notes→GitHub Releases）对齐）。
+
 **量：** S。
 
 ---
