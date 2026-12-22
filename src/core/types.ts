@@ -2,6 +2,7 @@ import type { DB } from '../db/client.js'
 import type { chat as ChatFn } from '../llm/provider.js'
 import type { Registry } from '../llm/registry.js'
 import type { HookRunner } from '../plugins/types.js'
+import type { SessionMode } from '../shared/permissions.js'
 import type {
   AgentConfig,
   AgentError,
@@ -52,6 +53,8 @@ type AgentDependencies = {
   steerAgent?: (sessionId: string, message: string) => { delivered: boolean; detail: string }
   askUser?: (questions: AskQuestion[], signal?: AbortSignal) => Promise<AskResult>
   bashJobs?: BashJobs
+  sessionMode?: () => SessionMode
+  approvePlan?: (sessionId: string, plan: string) => Promise<void> | void
   advisorRuntime?: AdvisorRuntime
 }
 
@@ -98,6 +101,7 @@ type PromptBuildContext = {
   projectTrusted?: boolean
   contextFiles?: ContextFileBundle
   memoryContext?: string
+  sessionMode?: SessionMode
 }
 
 type PromptSection = {

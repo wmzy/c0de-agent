@@ -390,6 +390,81 @@ describe('agentLoop', () => {
     expect((resultPart as { id: string }).id).toBe('tc1')
   })
 
+  it('Plan 模式：写工具在循环中被拒绝；propose_plan 批准后切回普通模式并把计划注入下一轮', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    state.config.tools = ['read', 'write', 'propose_plan']
+    let mode: 'normal' | 'plan' = 'plan'
+    const approved: Array<{ sessionId: string; plan: string }> = []
+    const requests: ChatRequest[] = []
+    let turn = 0
+    const streamFn = (_ctx: unknown, request: ChatRequest) => {
+      requests.push(request)
+      const current = turn++
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        if (current === 0) {
+          yield { _tag: 'tool_call_start', id: 'tc1', name: 'write' } as const
+          yield {
+            _tag: 'tool_call_end',
+            id: 'tc1',
+            argumentsFinal: JSON.stringify({ path: 'blocked.txt', content: 'x' }),
+          } as const
+          yield { _tag: 'tool_call_start', id: 'tc2', name: 'propose_plan' } as const
+          yield {
+            _tag: 'tool_call_end',
+            id: 'tc2',
+            argumentsFinal: JSON.stringify({ plan: '1. 修改 src/a.ts\n2. 运行测试' }),
+          } as const
+          yield { _tag: 'done' } as const
+          return
+        }
+        yield { _tag: 'text', text: 'Executing plan.' } as const
+        yield { _tag: 'done' } as const
+      })()
+    }
+    const planAwarePermission: LoopDeps['permission'] = {
+      check: async (tool, input, ctx) => {
+        const base = await autoAllowChecker.check(tool, input, ctx)
+        return base._tag === 'ask' ? { _tag: 'allow' } : base
+      },
+      confirm: () => {},
+    }
+    const deps: LoopDeps = {
+      ...makeMockDeps(db, () => mockTextStream('unused')),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+      permission: planAwarePermission,
+      sessionMode: () => mode,
+      approvePlan: (sessionId, plan) => {
+        approved.push({ sessionId, plan })
+        mode = 'normal'
+      },
+    }
+    state.tools = listTools(deps.toolRegistry, { config: {}, cwd: deps.cwd }).filter((t) =>
+      state.config.tools.includes(t.name),
+    )
+    const events: AgentEvent[] = []
+    for await (const ev of agentLoop(state, deps)) events.push(ev)
+    const ends = events.filter(
+      (e): e is Extract<AgentEvent, { _tag: 'tool_call_end' }> => e._tag === 'tool_call_end',
+    )
+    const writeEnd = ends.find((e) => e.id === 'tc1')
+    expect(writeEnd?.result._tag).toBe('error')
+    if (writeEnd?.result._tag === 'error') {
+      expect(writeEnd.result.error).toContain('Plan 模式')
+    }
+    const planEnd = ends.find((e) => e.id === 'tc2')
+    expect(planEnd?.result._tag).toBe('success')
+    expect(approved).toEqual([{ sessionId: session.id, plan: '1. 修改 src/a.ts\n2. 运行测试' }])
+    expect(mode).toBe('normal')
+    expect(requests[0]?.system).toContain('# Plan Mode')
+    expect(requests[1]?.system).not.toContain('# Plan Mode')
+    const secondHasSteering = (requests[1]?.messages ?? []).some((m) => {
+      const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content)
+      return content.includes('Plan mode approved') && content.includes('1. 修改 src/a.ts')
+    })
+    expect(secondHasSteering).toBe(true)
+  })
+
   it('工具参数解析失败时透明跳过而非中断会话', async () => {
     const messages = await getMessages(db, session.id)
     const state = makeState(session, messages)

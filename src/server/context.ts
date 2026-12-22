@@ -61,6 +61,7 @@ function createServerContext(opts: CreateServerContextOptions): ServerContext {
     }),
     permissionMode: config.permission.defaultMode,
     sessionPermissionModes: new Map(),
+    sessionModes: new Map(),
     sessionAlwaysAllow: new Map(),
     workflowBusyBySession: new Map(),
     workflowBusyByScope: new Map(),

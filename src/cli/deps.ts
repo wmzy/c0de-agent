@@ -7,6 +7,7 @@ import { createDebugSpawn } from '../dap/index.js'
 import type { DB } from '../db/client.js'
 import { createSharpshooterBackend, resolveMemorySettings } from '../memory/index.js'
 import { createBashJobs } from '../server/jobs/bash-jobs.js'
+import { updateSessionMetadata } from '../session/session.js'
 import { budgetGateEnabled } from '../session/usage.js'
 import { matchPermissionRules, normalizePermissionRules } from '../shared/permission-rules.js'
 import type { Config, PermissionRule } from '../shared/types/config.js'
@@ -150,6 +151,13 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
     cwd: opts.cwd,
     skills: discoverSkills(opts.cwd, { projectTrusted }),
     debugSpawn: createDebugSpawn() as LoopDeps['debugSpawn'],
+    approvePlan: async (sessionId, plan) => {
+      await updateSessionMetadata(opts.db, sessionId, (meta) => ({
+        ...meta,
+        plan,
+        sessionMode: 'normal',
+      }))
+    },
     ...(() => {
       const { rules } = discoverStreamRules(opts.cwd, { projectTrusted })
       return rules.length > 0 ? { streamRuleChecker: createStreamRuleChecker(rules) } : {}

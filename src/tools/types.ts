@@ -93,6 +93,10 @@ type BashJobInput = {
   timeout?: number
 }
 
+type PlanInput = {
+  plan: string
+}
+
 type GrepMatch = {
   file: string
   line: number
@@ -112,6 +116,7 @@ export type {
   JSONSchema,
   PermissionChecker,
   PermissionResult,
+  PlanInput,
   ReadInput,
   TodoInput,
   ToolContext,

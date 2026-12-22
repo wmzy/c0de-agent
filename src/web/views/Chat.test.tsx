@@ -41,6 +41,9 @@ vi.mock('@/services/permission.js', () => ({
   permissionAPI: {
     getMode: vi.fn().mockResolvedValue({ mode: 'default' }),
     setMode: vi.fn().mockResolvedValue({ mode: 'auto' }),
+    setSessionMode: vi
+      .fn()
+      .mockImplementation(async (sessionMode: string) => ({ mode: 'default', sessionMode })),
     removeAlwaysAllow: vi.fn().mockResolvedValue({ alwaysAllow: [] }),
   },
   broadcastModeChange: vi.fn(),
@@ -257,6 +260,45 @@ describe('Chat permission mode toggle', () => {
     const toggle = screen.getByTestId('permission-mode-toggle') as HTMLInputElement
     await waitFor(() => expect(toggle.checked).toBe(true))
     expect(screen.getByTestId('permission-mode-warning').textContent).toContain('自动授权已开启')
+  })
+})
+
+describe('Chat Plan 模式切换', () => {
+  it('无 sessionId 时不显示 Plan 模式开关', () => {
+    renderChat()
+    expect(screen.queryByTestId('plan-mode-toggle')).toBeNull()
+  })
+
+  it('切换 Plan 模式调用 setSessionMode 并显示只读提示', async () => {
+    renderChat({ sessionId: 's1' })
+    const toggle = screen.getByTestId('plan-mode-toggle') as HTMLInputElement
+    await waitFor(() => expect(permissionAPI.getMode).toHaveBeenCalledWith('s1'))
+    fireEvent.click(toggle)
+    expect(vi.mocked(permissionAPI.setSessionMode)).toHaveBeenCalledWith('plan', 's1')
+    await waitFor(() => expect(toggle.checked).toBe(true))
+    expect(toggle.parentElement?.textContent).toContain('只读规划')
+  })
+
+  it('切换失败时回滚并显示错误', async () => {
+    vi.mocked(permissionAPI.setSessionMode).mockRejectedValueOnce(new Error('Plan 写入失败'))
+    renderChat({ sessionId: 's1' })
+    const toggle = screen.getByTestId('plan-mode-toggle') as HTMLInputElement
+    await waitFor(() => expect(permissionAPI.getMode).toHaveBeenCalledWith('s1'))
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(screen.getByTestId('plan-mode-error').textContent).toContain('Plan 写入失败'),
+    )
+    expect(toggle.checked).toBe(false)
+  })
+
+  it('服务端返回 plan 时默认勾选', async () => {
+    vi.mocked(permissionAPI.getMode).mockResolvedValueOnce({
+      mode: 'default',
+      sessionMode: 'plan',
+    })
+    renderChat({ sessionId: 's1' })
+    const toggle = screen.getByTestId('plan-mode-toggle') as HTMLInputElement
+    await waitFor(() => expect(toggle.checked).toBe(true))
   })
 })
 

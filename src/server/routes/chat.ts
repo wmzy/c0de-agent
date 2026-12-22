@@ -32,7 +32,7 @@ import {
 import { upsertFileSnapshot } from '../../session/snapshot.js'
 import { upgradeTemporarySession } from '../../session/trash.js'
 import { budgetGateEnabled } from '../../session/usage.js'
-import { permissionTimeoutPauseReason } from '../../shared/permissions.js'
+import { isSessionMode, permissionTimeoutPauseReason } from '../../shared/permissions.js'
 import type { AgentConfig } from '../../shared/types/agent.js'
 import type { MessageContent } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
@@ -597,6 +597,10 @@ async function streamAgentRun(
       }
     }
 
+    ctx.sessionModes.set(
+      sessionId,
+      isSessionMode(session.metadata.sessionMode) ? session.metadata.sessionMode : 'normal',
+    )
     const response = streamSSE(c, async (stream) => {
       const stopHeartbeat = startHeartbeat(stream)
       let doneSent = false

@@ -9,6 +9,7 @@ import { Dialog } from '@/components/Dialog.js'
 import { SegmentBreakDialog } from '@/components/SegmentBreakDialog.js'
 import { SessionSummary } from '@/components/SessionSummary.js'
 import { AskFormModal } from '@/components/session/AskFormModal.js'
+import { PlanPanel } from '@/components/session/PlanPanel.js'
 import { ShakeProvider } from '@/components/session/ShakeContext.js'
 import { mergeSessionMessages } from '@/components/session/utils/normalizeParts.js'
 import { buildTimeline } from '@/components/session/utils/timeline.js'
@@ -536,6 +537,7 @@ export function ChatSession({
         topPanel={
           <>
             <SetupBanner projectId={projectId} />
+            {sessionMeta?.metadata?.plan ? <PlanPanel plan={sessionMeta.metadata.plan} /> : null}
             {sessionMetaFailed ? (
               <div className={interruptBanner} role="alert" data-testid="session-meta-error">
                 <span>

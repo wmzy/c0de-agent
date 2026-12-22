@@ -23,6 +23,7 @@ export const BUILTIN_SECTION_IDS = [
   'delivery-contract',
   'git-safety',
   'tone',
+  'plan',
   'project',
   'repo-rules',
   'skills',
@@ -61,6 +62,13 @@ function builtinSections(): PromptSection[] {
     { id: 'delivery-contract', content: builtinBody('delivery-contract'), priority: 70 },
     { id: 'git-safety', content: builtinBody('git-safety'), priority: 80 },
     { id: 'tone', content: builtinBody('tone'), priority: 90 },
+    {
+      id: 'plan',
+      content: '',
+      priority: 95,
+      condition: (c) => c.sessionMode === 'plan',
+      render: () => builtinBody('plan'),
+    },
     {
       id: 'project',
       content: '',

@@ -5,6 +5,7 @@ import type { MessageContent } from '../../shared/types/message.js'
 import type { ToolResult } from '../../shared/types/tool.js'
 import type { LoopDeps } from '../loop.js'
 import { inferToolMode, recordToolMetrics } from '../metrics.js'
+import { injectSteering } from '../steering.js'
 import type { CollectedToolCall } from '../tool-exec.js'
 import { executeToolCalls } from '../tool-exec.js'
 import { runSubAgent, runSubAgents } from './subagent.js'
@@ -67,6 +68,8 @@ export async function* persistAssistantAndTools(
         ...(deps.steerAgent ? { steerAgent: deps.steerAgent } : {}),
         ...(deps.askUser ? { askUser: deps.askUser } : {}),
         ...(deps.bashJobs ? { bashJobs: deps.bashJobs } : {}),
+        ...(deps.sessionMode ? { sessionMode: deps.sessionMode } : {}),
+        ...(deps.approvePlan ? { approvePlan: deps.approvePlan } : {}),
         ...(deps.debugSpawn ? { debugSpawn: deps.debugSpawn } : {}),
         runSubAgent: (req) => runSubAgent({ ...deps, _subagentEventSink: eventSink }, state, req),
         runSubAgents: (reqs) =>
@@ -95,6 +98,15 @@ export async function* persistAssistantAndTools(
           role: 'tool',
           content: toolResultToContent(id, tc.tool, result),
         })
+        if (tc.tool === 'propose_plan' && result._tag === 'success') {
+          const plan = (tc.input as { plan?: unknown }).plan
+          if (typeof plan === 'string' && plan.trim().length > 0) {
+            injectSteering(
+              state,
+              `[Plan mode approved] 用户已批准以下计划，会话已切回普通模式。请立即按计划开始执行：\n${plan.trim()}`,
+            )
+          }
+        }
         if (metricsEnabled) {
           const mode = inferToolMode(tc.tool, tc.input)
           const success = result._tag === 'success' || result._tag === 'truncated'

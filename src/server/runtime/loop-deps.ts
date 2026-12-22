@@ -6,6 +6,7 @@ import type { RegisterChildRun } from '../../core/types.js'
 import { createDebugSpawn } from '../../dap/index.js'
 import type { Registry } from '../../llm/registry.js'
 import { resolveCwdProjectTrusted } from '../../project/index.js'
+import { updateSessionMetadata } from '../../session/session.js'
 import { budgetGateEnabled } from '../../session/usage.js'
 import { createStreamRuleChecker, discoverStreamRules } from '../../stream-rules/index.js'
 import type { AgentManager } from '../agent-manager.js'
@@ -62,8 +63,17 @@ export async function buildLoopDeps(
           : 'Target session has no active run (finished, aborted, or never started). Only running agents can receive messages.',
       }
     },
+    approvePlan: async (sessionId, plan) => {
+      await updateSessionMetadata(ctx.db, sessionId, (meta) => ({
+        ...meta,
+        plan,
+        sessionMode: 'normal',
+      }))
+      ctx.sessionModes.set(sessionId, 'normal')
+    },
     ...(opts.sessionId
       ? {
+          sessionMode: () => ctx.sessionModes.get(opts.sessionId as string) ?? 'normal',
           askUser: (
             questions: Parameters<NonNullable<LoopDeps['askUser']>>[0],
             signal?: AbortSignal,

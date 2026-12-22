@@ -26,6 +26,7 @@ import {
   broadcastModeChange,
   type PermissionMode,
   permissionAPI,
+  type SessionMode,
   subscribeModeChange,
 } from '@/services/permission.js'
 import { MOBILE } from '@/styles/breakpoints.js'
@@ -567,6 +568,9 @@ export function Chat({
   const [permissionModeError, setPermissionModeError] = useState<string | null>(null)
   const [permissionModeTarget, setPermissionModeTarget] = useState<PermissionMode | null>(null)
   const [permissionModeSaving, setPermissionModeSaving] = useState<PermissionMode | null>(null)
+  const [sessionMode, setSessionMode] = useState<SessionMode>('normal')
+  const [planModeSaving, setPlanModeSaving] = useState(false)
+  const [planModeError, setPlanModeError] = useState<string | null>(null)
   const permissionGuard = useScopeGuard()
   const loadPermissionMode = useCallback(() => {
     const gen = permissionGuard.token()
@@ -575,6 +579,7 @@ export function Chat({
       .then((res) => {
         if (permissionGuard.stale(gen)) return
         setPermissionMode(res.mode)
+        setSessionMode(res.sessionMode === 'plan' ? 'plan' : 'normal')
         if (Array.isArray(res.alwaysAllow)) setAlwaysAllow(res.alwaysAllow)
         setPermissionLoadError(null)
       })
@@ -591,6 +596,9 @@ export function Chat({
     setPermissionModeError(null)
     setPermissionModeTarget(null)
     setPermissionModeSaving(null)
+    setSessionMode('normal')
+    setPlanModeSaving(false)
+    setPlanModeError(null)
     loadPermissionMode()
     const unsubscribe = subscribeModeChange(sessionId ?? null, setPermissionMode)
     return () => {
@@ -631,6 +639,28 @@ export function Chat({
   }
   const togglePermissionMode = () => {
     void applyPermissionMode(permissionMode === 'auto' ? 'default' : 'auto')
+  }
+  const togglePlanMode = () => {
+    if (!sessionId || planModeSaving) return
+    const next: SessionMode = sessionMode === 'plan' ? 'normal' : 'plan'
+    const previous = sessionMode
+    const gen = permissionGuard.token()
+    setPlanModeError(null)
+    setPlanModeSaving(true)
+    setSessionMode(next)
+    void permissionAPI
+      .setSessionMode(next, sessionId)
+      .then((res) => {
+        if (permissionGuard.stale(gen)) return
+        setSessionMode(res.sessionMode === 'plan' ? 'plan' : 'normal')
+        setPlanModeSaving(false)
+      })
+      .catch((e: unknown) => {
+        if (permissionGuard.stale(gen)) return
+        setPlanModeSaving(false)
+        setSessionMode(previous)
+        setPlanModeError(messageOf(e))
+      })
   }
   const handleSend = (payload: SendPayload) => {
     scrollToBottom('smooth')
@@ -927,6 +957,27 @@ export function Chat({
               工具执行前逐个确认{sessionId ? '（本会话）' : '（全局默认）'}
             </span>
           )}
+          {sessionId ? (
+            <label
+              className={sessionMode === 'plan' ? `${modeToggle} ${modeWarn}` : modeToggle}
+              data-testid="plan-mode-bar"
+              title="Plan 模式只允许只读工具调研；agent 调用 propose_plan 提交计划，你批准后自动切回普通模式并执行"
+            >
+              <input
+                type="checkbox"
+                checked={sessionMode === 'plan'}
+                onChange={togglePlanMode}
+                disabled={planModeSaving}
+                data-testid="plan-mode-toggle"
+              />
+              {sessionMode === 'plan' ? 'Plan 模式（只读规划，待批准）' : 'Plan 模式'}
+            </label>
+          ) : null}
+          {planModeError ? (
+            <span className={modeError} role="alert" data-testid="plan-mode-error">
+              切换 Plan 模式失败：{planModeError}
+            </span>
+          ) : null}
           {toolToggle}
         </div>
       </div>

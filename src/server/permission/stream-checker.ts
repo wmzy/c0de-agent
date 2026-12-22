@@ -31,6 +31,7 @@ export function createStreamPermissionChecker(
     ...(opts.rules ? { rules: opts.rules } : {}),
     getMode: () =>
       ctx.sessionPermissionModes.get(sessionId) ?? opts.defaultMode ?? ctx.permissionMode,
+    getSessionMode: () => ctx.sessionModes.get(sessionId) ?? 'normal',
     alwaysAllow: () => ctx.sessionAlwaysAllow.get(sessionId) ?? [],
     reportSessionId: sessionId,
     onPermissionRequired: async (req) => {

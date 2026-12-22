@@ -245,6 +245,7 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
         : undefined,
       cwd: deps.cwd,
       projectTrusted: await resolveCwdProjectTrusted(deps.db, deps.cwd),
+      sessionMode: deps.sessionMode?.() ?? 'normal',
     }
     if (state.toolModeHint === undefined) {
       state.toolModeHint = ''

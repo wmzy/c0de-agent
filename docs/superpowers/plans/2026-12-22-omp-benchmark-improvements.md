@@ -549,6 +549,8 @@
 
 **验收：** 单测：plan 模式下 mutation 工具被拒、`propose_plan` 批准后模式切换且计划入上下文；web 组件测试；手动走一遍「调研 → 提交计划 → 批准 → 执行」。
 
+- [x] 已完成（`sessionMode` metadata + permissions 路由读写 + 双 checker 只读门禁 + `propose_plan` + plan 提示分片 + Chat 开关/审批卡片/已批准计划面板）。
+
 **量：** M。
 
 ## 其它

@@ -41,6 +41,7 @@ function makeChecker(
     alwaysDeny?: string[]
     rules?: PermissionRule[]
     getMode?: () => 'default' | 'auto'
+    getSessionMode?: () => 'normal' | 'plan'
     timeoutMs?: number
     onPermissionRequired?: (req: {
       toolCallId: string
@@ -69,6 +70,36 @@ describe('InteractivePermissionChecker', () => {
     const checker = makeChecker()
     const result = await checker.check(denyTool, {}, ctx)
     expect(result._tag).toBe('deny')
+  })
+
+  it('Plan 模式拒绝写工具与 bash（即使 auto 模式或 alwaysAllow），放行只读工具', async () => {
+    const checker = makeChecker({
+      alwaysAllow: ['write'],
+      getMode: () => 'auto',
+      getSessionMode: () => 'plan',
+    })
+    const write = await checker.check(askTool, { path: 'a.ts' }, ctx)
+    expect(write._tag).toBe('deny')
+    if (write._tag === 'deny') expect(write.reason).toContain('Plan 模式')
+    const bashTool: ToolDef = { ...autoTool, name: 'bash' }
+    expect((await checker.check(bashTool, { command: 'rm -rf /' }, ctx))._tag).toBe('deny')
+    expect((await checker.check(autoTool, {}, ctx))._tag).toBe('allow')
+  })
+
+  it('Plan 模式下 propose_plan 仍进入用户审批流程', async () => {
+    const captured: { req?: { toolCallId: string; tool: string } } = {}
+    const checker = makeChecker({
+      getSessionMode: () => 'plan',
+      onPermissionRequired: (req) => {
+        captured.req = req
+      },
+    })
+    const proposePlan: ToolDef = { ...askTool, name: 'propose_plan' }
+    const checkPromise = checker.check(proposePlan, { plan: 'steps' }, ctx)
+    await Promise.resolve()
+    expect(captured.req?.tool).toBe('propose_plan')
+    checker.confirm(captured.req?.toolCallId ?? '', true)
+    await expect(checkPromise).resolves.toEqual({ _tag: 'allow' })
   })
 
   it('alwaysAllow 列表中的工具直接 allow（即使 permission=ask）', async () => {

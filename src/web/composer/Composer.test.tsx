@@ -613,6 +613,39 @@ describe('Composer 工具权限确认 dock 的到达/拒绝可达性', () => {
     fireEvent.click(screen.getByText('允许'))
     expect(onConfirm).toHaveBeenCalledWith(false)
   })
+
+  it('propose_plan 展示计划审批卡片：显示计划正文与批准/拒绝计划按钮，不提供始终允许', async () => {
+    const onConfirm = vi.fn()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <FileSelectionContext.Provider
+          value={{ selectedFile: null, openFile: () => {}, closeFile: () => {} }}
+        >
+          <Composer
+            onSend={vi.fn()}
+            isStreaming
+            hasHistory
+            agents={[]}
+            permission={{
+              tool: 'propose_plan',
+              input: { plan: '1. 修改 src/a.ts\n2. 运行测试' },
+            }}
+            permissionAllowAlways
+            onPermissionConfirm={onConfirm}
+            onPermissionCancel={vi.fn()}
+          />
+        </FileSelectionContext.Provider>
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(screen.getByTestId('permission-dock')).toBeTruthy())
+    const dock = screen.getByTestId('permission-dock')
+    expect(dock.textContent).toContain('计划待批准')
+    expect(dock.textContent).toContain('1. 修改 src/a.ts')
+    expect(dock.textContent).not.toContain('本会话始终允许该工具')
+    fireEvent.click(screen.getByText('批准计划'))
+    expect(onConfirm).toHaveBeenCalledWith(false)
+  })
 })
 
 describe('Composer 浮层候选插不进去时不再吞掉 Enter', () => {

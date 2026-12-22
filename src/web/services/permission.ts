@@ -1,3 +1,4 @@
+import type { SessionMode } from '@shared/permissions.js'
 import { del, get, post, put } from '@/services/api.js'
 import { broadcastOnChannel, subscribeChannel } from '@/utils/broadcast.js'
 
@@ -6,6 +7,7 @@ type PermissionMode = 'default' | 'auto'
 type SessionPermissionState = {
   mode: PermissionMode
   alwaysAllow?: string[]
+  sessionMode?: SessionMode
 }
 
 const permissionAPI = {
@@ -17,6 +19,11 @@ const permissionAPI = {
     put<{ mode: PermissionMode }>(
       sessionId ? `/api/permissions/${encodeURIComponent(sessionId)}` : '/api/permissions',
       { mode },
+    ),
+  setSessionMode: (sessionMode: SessionMode, sessionId: string) =>
+    put<{ mode: PermissionMode; sessionMode: SessionMode }>(
+      `/api/permissions/${encodeURIComponent(sessionId)}`,
+      { sessionMode },
     ),
   setAlwaysAllow: (tool: string, sessionId: string) =>
     post<{ alwaysAllow: string[] }>(
@@ -46,5 +53,5 @@ function subscribeModeChange(
   })
 }
 
-export type { ModeChangeMessage, PermissionMode, SessionPermissionState }
+export type { ModeChangeMessage, PermissionMode, SessionMode, SessionPermissionState }
 export { broadcastModeChange, permissionAPI, subscribeModeChange }

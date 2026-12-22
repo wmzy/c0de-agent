@@ -227,4 +227,63 @@ describe('permissions route', () => {
     const otherRes = await app.request('/other-session/pending')
     expect(((await otherRes.json()) as { pending: unknown }).pending).toBeNull()
   })
+
+  it('GET/PUT /:sessionId 读取与持久化 sessionMode（plan 模式）', async () => {
+    const { app, ctx } = await setup()
+    const [row] = await ctx.db.db
+      .insert(sessions)
+      .values({ title: 'plan-session' })
+      .returning({ id: sessions.id })
+    const sid = row?.id ?? ''
+
+    const initial = await app.request(`/${sid}`)
+    expect(initial.status).toBe(200)
+    expect(await initial.json()).toMatchObject({ sessionMode: 'normal' })
+
+    const put = await app.request(`/${sid}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionMode: 'plan' }),
+    })
+    expect(put.status).toBe(200)
+    expect(await put.json()).toMatchObject({ mode: 'default', sessionMode: 'plan' })
+    expect(ctx.sessionModes.get(sid)).toBe('plan')
+
+    const get = await app.request(`/${sid}`)
+    expect(await get.json()).toMatchObject({ sessionMode: 'plan' })
+
+    const [after] = await ctx.db.db
+      .select({ metadata: sessions.metadata })
+      .from(sessions)
+      .where(eq(sessions.id, sid))
+    expect((after?.metadata as { sessionMode?: string })?.sessionMode).toBe('plan')
+
+    const invalid = await app.request(`/${sid}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionMode: 'yolo' }),
+    })
+    expect(invalid.status).toBe(400)
+  })
+
+  it('PUT /:sessionId 空 body 返回 400 且不误删已有 permissionMode', async () => {
+    const { app, ctx } = await setup()
+    const [row] = await ctx.db.db
+      .insert(sessions)
+      .values({ title: 's' })
+      .returning({ id: sessions.id })
+    const sid = row?.id ?? ''
+    await app.request(`/${sid}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'auto' }),
+    })
+    const empty = await app.request(`/${sid}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    })
+    expect(empty.status).toBe(400)
+    expect(ctx.sessionPermissionModes.get(sid)).toBe('auto')
+  })
 })

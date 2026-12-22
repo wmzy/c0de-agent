@@ -545,6 +545,7 @@ describe('chat route (SSE)', () => {
       'grep',
       'lsp',
       'lsp_rename',
+      'propose_plan',
       'read',
       'send',
       'task',

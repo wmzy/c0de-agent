@@ -5,6 +5,7 @@ import type { chatStream as chatStreamFn } from '../llm/provider.js'
 import type { Registry } from '../llm/registry.js'
 import type { SharpshooterBackend } from '../memory/backend.js'
 import type { HookRunner, PluginRegistry } from '../plugins/types.js'
+import type { SessionMode } from '../shared/permissions.js'
 import type { Config as SharedConfig } from '../shared/types/config.js'
 import type { BashJobs } from '../shared/types/jobs.js'
 import type { URLRegistry } from '../shared/types/tool.js'
@@ -31,6 +32,7 @@ type ServerContext = {
   bashJobs: BashJobs
   permissionMode: 'default' | 'auto'
   sessionPermissionModes: Map<string, 'default' | 'auto'>
+  sessionModes: Map<string, SessionMode>
   sessionAlwaysAllow: Map<string, string[]>
   authToken?: string
   authManager?: AuthManager

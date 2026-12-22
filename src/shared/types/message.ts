@@ -1,3 +1,4 @@
+import type { SessionMode } from '../permissions.js'
 import type { LLMSegment } from './agent.js'
 import type { MessageRole } from './base.js'
 import type { ToolResult } from './tool.js'
@@ -39,6 +40,8 @@ type SessionMetadata = {
   lastOpenedAt?: number
   lastRecap?: { anchorId: string; text: string; createdAt: number }
   permissionMode?: 'auto' | 'default'
+  sessionMode?: SessionMode
+  plan?: string
   alwaysAllow?: string[]
   trashSeenAt?: number
   purgePendingAt?: number

@@ -7,6 +7,7 @@ import {
   mutateSessionMetadata,
   readSessionMetadata,
 } from '../../session/session.js'
+import { isSessionMode } from '../../shared/permissions.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { apiError } from '../middleware/error.js'
 import { uuidParamOr404 } from '../middleware/uuid-param.js'
@@ -45,8 +46,23 @@ async function ensureSessionAllowLoaded(
   )
 }
 
+async function ensurePlanModeLoaded(
+  ctx: ServerContext,
+  sessionId: string,
+  metaRow?: { metadata: unknown } | null,
+): Promise<void> {
+  if (ctx.sessionModes.has(sessionId)) return
+  const row = metaRow !== undefined ? metaRow : await readSessionMetadata(ctx.db, sessionId)
+  const mode = (row?.metadata as Record<string, unknown> | undefined)?.sessionMode
+  ctx.sessionModes.set(sessionId, isSessionMode(mode) ? mode : 'normal')
+}
+
 function invalidModeResponse(c: Context): Response {
   return apiError(c, 400, 'INVALID_MODE', "mode 必须是 'default' 或 'auto'")
+}
+
+function invalidSessionModeResponse(c: Context): Response {
+  return apiError(c, 400, 'INVALID_SESSION_MODE', "sessionMode 必须是 'normal' 或 'plan'")
 }
 
 function createPermissionsRoute(ctx: ServerContext): Hono {
@@ -99,10 +115,12 @@ function createPermissionsRoute(ctx: ServerContext): Hono {
     const sessionId = c.req.param('sessionId')
     const metaRow = await readSessionMetadata(ctx.db, sessionId)
     await ensureSessionModeLoaded(ctx, sessionId, metaRow)
+    await ensurePlanModeLoaded(ctx, sessionId, metaRow)
     await ensureSessionAllowLoaded(ctx, sessionId, metaRow)
     return c.json({
       mode: ctx.sessionPermissionModes.get(sessionId) ?? ctx.permissionMode,
       alwaysAllow: ctx.sessionAlwaysAllow.get(sessionId) ?? [],
+      sessionMode: ctx.sessionModes.get(sessionId) ?? 'normal',
     })
   })
 
@@ -110,21 +128,46 @@ function createPermissionsRoute(ctx: ServerContext): Hono {
     const sessionId = c.req.param('sessionId')
     const parsed = await readJsonObject(c)
     if (!parsed.ok) return parsed.response
+    const hasMode = Object.hasOwn(parsed.body, 'mode')
+    const hasSessionMode = Object.hasOwn(parsed.body, 'sessionMode')
     const mode = parsed.body.mode
-    if (mode !== undefined && !isPermissionMode(mode)) return invalidModeResponse(c)
-    if (mode === undefined) {
-      ctx.sessionPermissionModes.delete(sessionId)
-    } else {
-      ctx.sessionPermissionModes.set(sessionId, mode)
+    const sessionMode = parsed.body.sessionMode
+    if (hasMode && mode !== undefined && !isPermissionMode(mode)) return invalidModeResponse(c)
+    if (hasSessionMode && sessionMode !== undefined && !isSessionMode(sessionMode)) {
+      return invalidSessionModeResponse(c)
+    }
+    if (!hasMode && !hasSessionMode) {
+      return apiError(c, 400, 'BAD_REQUEST', 'mode 或 sessionMode 至少提供一个')
+    }
+    if (hasMode) {
+      if (mode === undefined) {
+        ctx.sessionPermissionModes.delete(sessionId)
+      } else {
+        ctx.sessionPermissionModes.set(sessionId, mode as 'default' | 'auto')
+      }
+    }
+    if (hasSessionMode) {
+      if (sessionMode === undefined) {
+        ctx.sessionModes.delete(sessionId)
+      } else {
+        ctx.sessionModes.set(sessionId, sessionMode as 'normal' | 'plan')
+      }
     }
     await mutateSessionMetadata(ctx.db, sessionId, (meta) => {
-      if (mode === undefined) {
-        delete meta.permissionMode
-      } else {
-        meta.permissionMode = mode
+      if (hasMode) {
+        if (mode === undefined) delete meta.permissionMode
+        else meta.permissionMode = mode as 'default' | 'auto'
       }
+      if (hasSessionMode) {
+        if (sessionMode === undefined) delete meta.sessionMode
+        else meta.sessionMode = sessionMode as 'normal' | 'plan'
+      }
+      return meta
     })
-    return c.json({ mode: ctx.sessionPermissionModes.get(sessionId) ?? ctx.permissionMode })
+    return c.json({
+      mode: ctx.sessionPermissionModes.get(sessionId) ?? ctx.permissionMode,
+      sessionMode: ctx.sessionModes.get(sessionId) ?? 'normal',
+    })
   })
 
   app.get('/:sessionId/pending', (c) => {

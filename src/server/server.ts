@@ -277,6 +277,7 @@ async function buildServerContext(
     }),
     permissionMode: resolvedConfig.permission.defaultMode,
     sessionPermissionModes: new Map(),
+    sessionModes: new Map(),
     sessionAlwaysAllow: new Map(),
     workflowBusyBySession: new Map(),
     workflowBusyByScope: new Map(),

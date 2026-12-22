@@ -1,3 +1,4 @@
+import type { SessionMode } from '../permissions.js'
 import type { AskQuestion, AskResult } from './ask.js'
 import type { JSONSchema, SessionRef } from './base.js'
 import type { BashJobs } from './jobs.js'
@@ -47,6 +48,8 @@ type ToolContext = {
   steerAgent?: (sessionId: string, message: string) => { delivered: boolean; detail: string }
   askUser?: (questions: AskQuestion[], signal?: AbortSignal) => Promise<AskResult>
   bashJobs?: BashJobs
+  sessionMode?: () => SessionMode
+  approvePlan?: (sessionId: string, plan: string) => Promise<void> | void
   runSubAgent?: (input: SubAgentRequest) => Promise<SubAgentResult>
   runSubAgents?: (input: SubAgentRequest[]) => Promise<SubAgentResult[]>
   debugSpawn?: (config: unknown) => DebugTransport

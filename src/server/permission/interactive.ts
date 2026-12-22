@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { matchPermissionRules } from '../../shared/permission-rules.js'
+import { planModeDenial, type SessionMode } from '../../shared/permissions.js'
 import type { PermissionRule } from '../../shared/types/config.js'
 import type { ToolContext, ToolDef } from '../../shared/types/tool.js'
 import type { PermissionChecker, PermissionResult } from '../../tools/types.js'
@@ -14,6 +15,7 @@ type InteractivePermissionCheckerOptions = {
   alwaysDeny?: string[]
   rules?: PermissionRule[]
   getMode?: () => PermissionMode
+  getSessionMode?: () => SessionMode
   onPermissionRequired?: (request: PermissionRequest) => void | Promise<void>
   onPermissionTimeout?: (request: PermissionRequest) => void
   onPermissionExpired?: (request: PermissionRequest) => void
@@ -48,6 +50,10 @@ function createInteractivePermissionChecker(
       const ruleDecision = matchPermissionRules(opts.rules, tool.name, input, ctx.cwd)
       if (ruleDecision === 'deny') {
         return { _tag: 'deny', reason: `Tool "${tool.name}" is denied by permission rule` }
+      }
+      if (opts.getSessionMode?.() === 'plan') {
+        const denial = planModeDenial(tool.name, input)
+        if (denial) return { _tag: 'deny', reason: denial }
       }
       if (ruleDecision === 'allow') {
         return { _tag: 'allow' }
