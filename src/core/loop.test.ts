@@ -393,6 +393,47 @@ describe('agentLoop', () => {
     expect((resultPart as { id: string }).id).toBe('tc1')
   })
 
+  it('发往 provider 前对消息与工具输出中的密钥做单向脱敏', async () => {
+    const githubToken = `ghp_${'a'.repeat(36)}`
+    const apiKey = `sk-${'b'.repeat(24)}`
+    await appendMessage(db, session.id, {
+      role: 'assistant',
+      content: [{ _tag: 'tool_call', id: 'tc-secret', tool: 'read', input: { path: 'x' } }],
+    })
+    await appendMessage(db, session.id, {
+      role: 'tool',
+      content: [
+        {
+          _tag: 'tool_result',
+          id: 'tc-secret',
+          tool: 'read',
+          output: {
+            _tag: 'success',
+            output: `GITHUB=${githubToken} KEY=${apiKey}`,
+          },
+        },
+      ],
+    })
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    let captured: ChatRequest | undefined
+    const captureStream = (_ctx: unknown, request: ChatRequest) => {
+      captured = request
+      return mockTextStream('done')
+    }
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('unused')),
+      chatStream: captureStream as unknown as () => AsyncGenerator<StreamChunk>,
+    }
+    for await (const _event of agentLoop(state, deps)) {
+    }
+    const serialized = JSON.stringify(captured?.messages ?? [])
+    expect(serialized).not.toContain(githubToken)
+    expect(serialized).not.toContain(apiKey)
+    expect(serialized).toContain('[REDACTED:github-token]')
+    expect(serialized).toContain('[REDACTED:api-key]')
+  })
+
   it('Plan 模式：写工具在循环中被拒绝；propose_plan 批准后切回普通模式并把计划注入下一轮', async () => {
     const messages = await getMessages(db, session.id)
     const state = makeState(session, messages)

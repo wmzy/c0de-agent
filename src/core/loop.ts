@@ -35,6 +35,7 @@ import {
   createPromptRegistry,
   registerPromptSection,
 } from './prompt-registry.js'
+import { scrubSecrets } from './redact.js'
 import type { ModelSkill } from './skills.js'
 import { drainSteering, injectSteering } from './steering.js'
 import type { CollectedToolCall } from './tool-exec.js'
@@ -62,6 +63,47 @@ const FALLBACK_CONTEXT_WINDOW = 32_000
 const effectiveContextWindowCache = new WeakMap<AgentState, number>()
 
 const budgetWarnedStates = new WeakSet<AgentState>()
+
+function scrubRequestSecrets(request: ChatRequest): ChatRequest {
+  let hits = 0
+  const kinds = new Set<string>()
+  const scrubText = (text: string): string => {
+    const res = scrubSecrets(text)
+    if (res.found.length > 0) {
+      hits += res.found.length
+      for (const kind of res.found) kinds.add(kind)
+    }
+    return res.text
+  }
+  const messages = request.messages.map((msg) => {
+    if (typeof msg.content === 'string') {
+      return { ...msg, content: scrubText(msg.content) }
+    }
+    const parts = msg.content.map((part) =>
+      part.type === 'text' ? { ...part, text: scrubText(part.text) } : part,
+    )
+    const toolCalls = msg.toolCalls?.map((tc) => ({
+      ...tc,
+      arguments: scrubText(tc.arguments),
+    }))
+    return {
+      ...msg,
+      content: parts,
+      ...(toolCalls ? { toolCalls } : {}),
+    }
+  })
+  const system = request.system !== undefined ? scrubText(request.system) : undefined
+  if (hits > 0) {
+    logger.warn(
+      `[redact] 已在发往 provider 前脱敏 ${hits} 处密钥（${[...kinds].sort().join(', ')}）`,
+    )
+  }
+  return {
+    ...request,
+    messages,
+    ...(system !== undefined ? { system } : {}),
+  }
+}
 
 function resolveEffectiveContextWindow(
   state: AgentState,
@@ -331,6 +373,8 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       }
       request = hookResult.request
     }
+
+    request = scrubRequestSecrets(request)
 
     const requestStartTime = Date.now()
 

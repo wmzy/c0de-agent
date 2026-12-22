@@ -633,6 +633,8 @@
 
 **验收：** 单测覆盖各模式与边界（不误伤普通 URL/哈希）；loop 测试确认请求体里无原文。
 
+- [x] 已完成（`scrubSecrets` 锚定 7 类密钥 + `[REDACTED:<kind>]`；loop 发 provider 前单向脱敏 messages/system/toolCalls，日志仅计数与类别；redact/loop 单测覆盖边界与请求体无原文）。
+
 **量：** S–M。
 
 ### Task B13 — 工具 schema 发现层（S–M）

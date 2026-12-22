@@ -59,6 +59,7 @@ pnpm add -g c0de-agent
 
 - **密钥存储**：`config.json` 写入时强制 `chmod 600`；`providers[].apiKey` 与 `websearch.tavilyApiKey/braveApiKey` 落盘前自动加密（AES-256-GCM，机器绑定，`enc:` 前缀），无论经 Web 设置、`c0de config set` 还是 `/config` 斜杠命令写入均不落明文。例外：`security.token`（静态模式专用）以明文存储，仅建议 CI/脚本场景使用，交互使用请走设备配对。`/config` 与 `c0de config get` 展示配置时对 apiKey/token 等字段自动脱敏。
   - 项目级配置（`<项目>/.c0de/config.json`）含密钥且目录在 git 仓库内时，设置页会提示将 `.c0de/` 加入 `.gitignore`，防止误提交。
+- **发往 provider 前脱敏**：消息、工具输出、工具调用参数与系统提示中夹带的 AWS access key / GitHub token / `sk-` API key / Slack token / Google API key / PEM 私钥 / `Bearer` token 在请求发出前单向替换为 `[REDACTED:<kind>]`（不可还原），日志只记录命中计数与类别，不记原文。
 - **认证**：`security.authEnabled` 默认开启。首次启动自动生成 bootstrap token（持久化于数据目录 `auth-token` 文件），浏览器首访凭启动打印的 URL `?token=` 注册为**首台设备**，服务端随即**轮换 bootstrap token**（旧 token 立即失效，杜绝 URL/shell 历史泄漏）并下发设备 token；后续 API 请求与终端 WebSocket 均携带设备 token。新增设备无 token 时进入**配对流程**：新设备生成 6 位配对码，由已授权设备在「设备配对」弹窗中**输入对方屏幕显示的 6 位配对码**（服务端核对匹配，防多个请求并存时看错行误批）批准后下发新设备 token（设备**在 token 实际交付时**才登记——审批后、新设备取 token 前若服务重启，审批态随内存清空、重新配对即可，不会留下「已授权却永远拿不到 token」的僵尸设备条目）。显式配置 `security.token` 时为静态模式（不轮换、不配对，适合 CI/脚本）。**已有已注册设备后**，`c0de serve` 打印的启动 URL 不再携带 `?token=`（那已是轮换失效的旧值）——新浏览器直接走配对流程，已注册浏览器凭 localStorage 中的设备 token 无缝使用。
   - **首设备先到先得**：任何能看见启动打印 URL 的人（同机其他用户、终端输出被截图/共享）都能抢先注册为首台设备，随后真实用户只能经其配对审批。请勿在共享主机或会被录屏的场景让 URL 暴露。默认防护：bootstrap token 生成后 **5 分钟**内有效（`security.firstDeviceTtlMs` 默认值），超时需重启 `c0de serve`（无已注册设备时重启会重新生成 bootstrap，窗口随之刷新）；共享主机/CI 等场景可显式配置更短的值。
   - token 解析优先级：`security.token` 配置 > 环境变量 `C0DE_AUTH_TOKEN` > 数据目录 token 文件 > 自动生成并持久化。
