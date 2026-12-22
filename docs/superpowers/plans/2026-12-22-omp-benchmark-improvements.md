@@ -251,9 +251,9 @@
 
 **Steps:**
 
-- [ ] 1. `const OMP_CATALOG_PATH = process.env.C0DE_OMP_CATALOG_PATH`；`main()` 仅在环境变量存在时尝试 fallback，否则打印清晰提示（设置 `C0DE_MODELS_URL` 或 `C0DE_OMP_CATALOG_PATH`）并 `exit(1)`，不写半成品。
-- [ ] 2. `DEVELOPMENT.md` 模型目录段落补这两个环境变量。
-- [ ] 3. 验收：`rg '/home/zlt' scripts src` 为空；`node scripts/gen-models.mjs --date=2026-12-22`（有网）正常；`C0DE_MODELS_URL=http://127.0.0.1:1 node scripts/gen-models.mjs` 退出码 1 且提示清晰。
+- [x] 1. `const OMP_CATALOG_PATH = process.env.C0DE_OMP_CATALOG_PATH`；`main()` 仅在环境变量存在时尝试 fallback，否则打印清晰提示（设置 `C0DE_MODELS_URL` 或 `C0DE_OMP_CATALOG_PATH`）并 `exit(1)`，不写半成品。
+- [x] 2. `DEVELOPMENT.md` 模型目录段落补这两个环境变量。
+- [x] 3. 验收：`rg '/home/zlt' scripts src` 为空；`node scripts/gen-models.mjs --date=2026-12-22`（有网）正常；`C0DE_MODELS_URL=http://127.0.0.1:1 node scripts/gen-models.mjs` 退出码 1 且提示清晰。
 
 **验收：** 上述命令；不修改 `model-catalog.generated.ts` 的产物来源标识（仍由生成器写入）。
 

@@ -6,7 +6,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const MODELS_DEV_URL = process.env.C0DE_MODELS_URL || 'https://models.dev/api.json'
-const OMP_CATALOG_PATH = '/home/zlt/projects/oh-my-pi/packages/catalog/src/models.json'
+const OMP_CATALOG_PATH = process.env.C0DE_OMP_CATALOG_PATH
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const OUT_PATH = resolve(SCRIPT_DIR, '../src/llm/model-catalog.generated.ts')
 const FETCH_TIMEOUT_MS = 60_000
@@ -89,8 +89,8 @@ const decodeOmpValue = (data, value) => {
   return object
 }
 
-function readOmpCatalog() {
-  const data = JSON.parse(readFileSync(OMP_CATALOG_PATH, 'utf8'))
+function readOmpCatalog(catalogPath) {
+  const data = JSON.parse(readFileSync(catalogPath, 'utf8'))
   if (data.version !== 1) throw new Error(`omp catalog: unsupported version ${data.version}`)
   const providers = {}
   for (const [id, encodedConstants, rows] of data.providers) {
@@ -212,9 +212,17 @@ async function main() {
     upstream = await fetchModelsDev()
   } catch (fetchError) {
     console.error(`[gen-models] ${fetchError.message}`)
+    if (!OMP_CATALOG_PATH) {
+      console.error('[gen-models] giving up: no usable upstream source.')
+      console.error(
+        '[gen-models] set C0DE_MODELS_URL (models.dev-compatible) or C0DE_OMP_CATALOG_PATH (oh-my-pi catalog JSON), or fix network access.',
+      )
+      console.error('[gen-models] keeping the previously generated file untouched.')
+      process.exit(1)
+    }
     console.error(`[gen-models] falling back to local catalog ${OMP_CATALOG_PATH}`)
     try {
-      upstream = readOmpCatalog()
+      upstream = readOmpCatalog(OMP_CATALOG_PATH)
     } catch (fallbackError) {
       console.error(`[gen-models] fallback failed: ${fallbackError.message}`)
       console.error('[gen-models] giving up: no usable upstream source.')

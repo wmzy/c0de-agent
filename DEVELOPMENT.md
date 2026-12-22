@@ -129,4 +129,4 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 - **加子 agent 类型**：`src/core/agents/builtin.ts` 定义 + `registry.ts` 注册。
 - **改 schema**：只改 `src/db/schema.ts` → `pnpm db:generate` 生成迁移（AGENTS.md §1），勿手写 `drizzle/*.sql`。
 - **改系统提示词分片**：改 `src/core/prompts/<分片id>.md` → `pnpm gen:prompts`（禁手改 `prompts.generated.ts`，AGENTS.md §12）。
-- **更新模型价目目录**：`pnpm gen:models` 从 models.dev 拉取重生成（`-- --date=YYYY-MM-DD` 固定日期可复现）；解析链与 provider 别名表在 `src/llm/model-catalog.ts`。
+- **更新模型价目目录**：`pnpm gen:models` 从 models.dev 拉取重生成（`-- --date=YYYY-MM-DD` 固定日期可复现）；解析链与 provider 别名表在 `src/llm/model-catalog.ts`。联网失败时可用 `C0DE_MODELS_URL` 指向镜像源，或设 `C0DE_OMP_CATALOG_PATH` 指向 oh-my-pi 的 catalog JSON 作本地回退（未设则退出且不写半成品）。
