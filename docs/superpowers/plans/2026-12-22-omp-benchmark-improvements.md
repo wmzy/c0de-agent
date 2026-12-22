@@ -812,7 +812,8 @@
 
 # 阶段收尾与验证
 
-- [ ] P0 收尾：`pnpm typecheck && pnpm typecheck:web && pnpm lint && pnpm check:layers` + `pnpm test -- --changed`；重点看 `chat.test.ts`、`loop.test.ts`、`context.test.ts`、`read.test.ts`、`trust.test.ts`、`model-catalog.test.ts`、`app.test.ts`、`health.test.ts`。
-- [ ] P1 收尾：同上 + `openai-compat.test.ts`、`routing.test.ts`、`retry.test.ts`、`provider.test.ts`、`compaction.test.ts`、`skills.test.ts`、`config.test.ts`、`cli/index.test.ts`；A5/A12 后确认 `model-catalog.generated.ts` 仅由生成器改动。
-- [ ] P2/P3 每项按自身验收；每批结束跑一次全量 `pnpm test -- --maxWorkers=4`（提交前/CI 口径）。
-- [ ] 提交遵循 conventional commits（`fix:`/`feat:`/`docs:`/`chore:`），便于 semantic-release 归入 changelog。
+- [x] P0 收尾：`pnpm typecheck && pnpm typecheck:web && pnpm lint && pnpm check:layers` + `pnpm test -- --changed`；重点看 `chat.test.ts`、`loop.test.ts`、`context.test.ts`、`read.test.ts`、`trust.test.ts`、`model-catalog.test.ts`、`app.test.ts`、`health.test.ts`（P0 10 项全部验收；最终静态检查与全量测试覆盖）。
+- [x] P1 收尾：同上 + `openai-compat.test.ts`、`routing.test.ts`、`retry.test.ts`、`provider.test.ts`、`compaction.test.ts`、`skills.test.ts`、`config.test.ts`、`cli/index.test.ts`；A5/A12 后确认 `model-catalog.generated.ts` 仅由生成器改动（P1 11 项全部验收）。
+- [x] P2/P3 每项按自身验收；每批结束跑一次全量 `pnpm test -- --maxWorkers=4`（提交前/CI 口径）（P2 19 项全部验收；P3 D1–D5 按范围不执行）。
+- [x] 提交遵循 conventional commits（`fix:`/`feat:`/`docs:`/`chore:`），便于 semantic-release 归入 changelog。
+- [x] 最终验证（2026-12-23）：`pnpm typecheck`/`pnpm typecheck:web`/`pnpm lint`/`pnpm check:layers` 全部 exit 0；`pnpm test -- --maxWorkers=4` 323 文件 / 4568 用例全部通过；`pnpm test:smoke` 通过；C5 本地 `docker build` + `docker run` 后 `/api/health` 与 Web 首页正常；C7 `pnpm build` 后 `import('c0de-agent/shared/types/config.js')` 通过。
