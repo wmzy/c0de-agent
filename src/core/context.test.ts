@@ -41,6 +41,12 @@ describe('createTokenBudget', () => {
     const b = createTokenBudget(100_000, { keepRecent: 5_000 })
     expect(b.keepRecent).toBe(5_000)
   })
+
+  it('uses the explicit reserved budget from compaction config', () => {
+    const b = createTokenBudget(100_000, { reserved: 8_000 })
+    expect(b.reserved).toBe(8_000)
+    expect(b.available).toBe(92_000)
+  })
 })
 
 describe('estimateBudget', () => {

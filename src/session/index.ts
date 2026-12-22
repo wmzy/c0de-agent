@@ -43,7 +43,6 @@ export {
   getLatestFileSnapshot,
   upsertFileSnapshot,
 } from './snapshot.js'
-export { squashRecent } from './squash.js'
 export { estimateMessageTokens, estimateTokens } from './token.js'
 export {
   emptyTrash,

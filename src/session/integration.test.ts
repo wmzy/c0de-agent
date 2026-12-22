@@ -12,7 +12,6 @@ import {
   getMessages,
   getSessionContext,
   searchArchives,
-  squashRecent,
 } from './index.js'
 
 async function setupDB(): Promise<DB> {
@@ -40,7 +39,7 @@ describe('session integration', () => {
     handle = await setupDB()
   })
 
-  it('full lifecycle: create → chat → compact → branch → squash', async () => {
+  it('full lifecycle: create → chat → compact → branch', async () => {
     const session = await createSession(handle, 'Integration Test')
 
     for (let i = 0; i < 8; i++) {
@@ -85,29 +84,6 @@ describe('session integration', () => {
       (m) => m.role === 'system' && (m.content as string).includes('Compacted History'),
     )
     expect(hasCompactionMsg).toBe(true)
-  })
-
-  it('squash then reconstruct context', async () => {
-    const session = await createSession(handle, 'Squash Test')
-    for (let i = 0; i < 8; i++) {
-      await appendMessage(handle, session.id, {
-        role: i % 2 === 0 ? 'user' : 'assistant',
-        content: textContent(`turn ${i}`),
-      })
-    }
-
-    const result = await squashRecent(handle, session.id, 4, async () => 'squashed turn', {
-      keepRecent: 2,
-      preserveFileSnapshots: false,
-      archiveOriginal: true,
-    })
-    expect(result.compacted).toBe(true)
-
-    const { entries } = await getSessionContext(handle, session.id)
-    const hasSquash = entries.some((e) => '_tag' in e && e._tag === 'squash')
-    expect(hasSquash).toBe(true)
-
-    expect(await getMessages(handle, session.id)).toHaveLength(6)
   })
 
   it('handles concurrent sessions independently', async () => {

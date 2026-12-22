@@ -360,7 +360,11 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
     contextWindow = effectiveWindow
     if (state.tokenBudget.total !== effectiveWindow) {
       const used = state.tokenBudget.used
-      state.tokenBudget = createTokenBudget(effectiveWindow)
+      const reserveTokens = deps.config.compaction.reserveTokens
+      state.tokenBudget = createTokenBudget(
+        effectiveWindow,
+        reserveTokens > 0 ? { reserved: reserveTokens } : undefined,
+      )
       state.tokenBudget.used = used
     }
 

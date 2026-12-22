@@ -28,7 +28,11 @@ async function createAgent(
     const { capabilities } = resolveRoute(deps.llmRegistry, config.provider, config.model)
     contextWindow = capabilities.contextWindow
   } catch {}
-  const tokenBudget = createTokenBudget(contextWindow)
+  const reserveTokens = deps.config.compaction.reserveTokens
+  const tokenBudget = createTokenBudget(
+    contextWindow,
+    reserveTokens > 0 ? { reserved: reserveTokens } : undefined,
+  )
 
   return {
     id: generateId(),

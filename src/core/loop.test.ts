@@ -20,7 +20,7 @@ import { editTool } from '../tools/builtin/edit.js'
 import { createDefaultRegistry, createToolRegistry } from '../tools/index.js'
 import { autoAllowChecker } from '../tools/permission.js'
 import { listTools } from '../tools/registry.js'
-import { pauseAgent } from './agent.js'
+import { createAgent, pauseAgent } from './agent.js'
 import { BUILTIN_AGENTS, createAgentRegistry } from './agents/index.js'
 import { DEFAULT_CONFIG } from './config.js'
 import type { LoopDeps } from './loop.js'
@@ -480,6 +480,32 @@ describe('agentLoop', () => {
     }
     expect(calls.map((c) => c.willContinue)).toEqual([true, false])
     expect(calls.every((c) => c.messageCount > 0)).toBe(true)
+  })
+
+  it('wires compaction.reserveTokens into createAgent and loop token budgets', async () => {
+    const compactConfig = {
+      enabled: false,
+      threshold: 0.8,
+      reserveTokens: 1234,
+      keepRecentTokens: 4000,
+    }
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('ok')),
+      config: testConfig({ compaction: compactConfig }),
+    }
+    const messages = await getMessages(db, session.id)
+    const created = await createAgent(
+      session,
+      { provider: 'mock', model: 'mock', tools: ['read'], plugins: [], maxTurns: 10 },
+      deps,
+    )
+    expect(created.tokenBudget.reserved).toBe(1234)
+
+    const state = makeState(session, messages)
+    for await (const _ev of agentLoop(state, deps)) {
+    }
+    expect(state.tokenBudget.total).not.toBe(100_000)
+    expect(state.tokenBudget.reserved).toBe(1234)
   })
 
   it('drains steering messages before LLM call', async () => {

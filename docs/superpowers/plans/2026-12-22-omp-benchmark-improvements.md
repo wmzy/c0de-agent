@@ -234,9 +234,9 @@
 
 **Steps:**
 
-- [ ] 1. `reserveTokens` 接线：`src/core/loop.ts:356` 的 `createTokenBudget(effectiveWindow, ...)` 与 `src/core/agent.ts:31` 传入 `reserved: compaction.reserveTokens > 0 ? compaction.reserveTokens : undefined`（0 回退 20% 比例）；`context.test.ts` 加断言。
-- [ ] 2. 核对 `rg "squashRecent|squash.js" src` 无产品引用后，删除 `src/session/squash.ts` 与其测试及 `src/session/index.ts` 导出（metadata `squashCount` 与 archiveType `'squash'` 是既有数据形状，保留）。
-- [ ] 3. `health.ts`、`app.ts` 改用 `getCurrentVersion()`。
+- [x] 1. `reserveTokens` 接线：`src/core/loop.ts:356` 的 `createTokenBudget(effectiveWindow, ...)` 与 `src/core/agent.ts:31` 传入 `reserved: compaction.reserveTokens > 0 ? compaction.reserveTokens : undefined`（0 回退 20% 比例）；`context.test.ts` 加断言。
+- [x] 2. 核对 `rg "squashRecent|squash.js" src` 无产品引用后，删除 `src/session/squash.ts` 与其测试及 `src/session/index.ts` 导出（metadata `squashCount` 与 archiveType `'squash'` 是既有数据形状，保留）。
+- [x] 3. `health.ts`、`app.ts` 改用 `getCurrentVersion()`。
 
 **验收：** `pnpm test -- src/core/context.test.ts src/server/routes/health.test.ts`；`pnpm typecheck`。
 

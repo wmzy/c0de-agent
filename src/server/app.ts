@@ -3,6 +3,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
+import { getCurrentVersion } from '../update/version.js'
 import { cliTokenAllowedPath } from './cli-token.js'
 import { createAuthMiddleware } from './middleware/auth.js'
 import { createCORSMiddleware } from './middleware/cors.js'
@@ -100,7 +101,7 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
     if (webAssets) return c.html(readFileSync(indexHtmlPath, 'utf-8'))
     return c.json({
       name: 'c0de-agent',
-      version: '0.1.0',
+      version: getCurrentVersion(),
       endpoints: [
         '/api/health',
         '/api/agents',

@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import { getCurrentVersion } from '../../update/version.js'
 
 function createHealthRoute(): Hono {
   const app = new Hono()
@@ -6,7 +7,7 @@ function createHealthRoute(): Hono {
   app.get('/', (c) => {
     return c.json({
       status: 'ok',
-      version: '0.1.0',
+      version: getCurrentVersion(),
       timestamp: Date.now(),
     })
   })
