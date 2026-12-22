@@ -85,11 +85,14 @@ type MemoryConfig = {
   sharpshooter: MemorySharpshooterConfig
 }
 
+type AdvisorContinueSeverity = 'off' | 'blocker' | 'concern'
+
 type AdvisorConfig = {
   enabled: boolean
   model?: { provider: string; model: string }
   maxNotesPerUpdate: number
   immuneTurns: number
+  continueSeverity?: AdvisorContinueSeverity
 }
 
 type AssistConfig = {

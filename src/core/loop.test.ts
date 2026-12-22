@@ -463,6 +463,24 @@ describe('agentLoop', () => {
     }
   })
 
+  it('顾问在工具轮收 willContinue=true、无工具终答收 willContinue=false', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    const calls: { willContinue: boolean; messageCount: number }[] = []
+    const deps = {
+      ...makeMockDeps(db, () => mockToolThenTextStream()),
+      advisorRuntime: {
+        onTurnEnd: (input: { willContinue: boolean; messages: Message[] }) => {
+          calls.push({ willContinue: input.willContinue, messageCount: input.messages.length })
+        },
+      },
+    }
+    for await (const _ev of agentLoop(state, deps)) {
+    }
+    expect(calls.map((c) => c.willContinue)).toEqual([true, false])
+    expect(calls.every((c) => c.messageCount > 0)).toBe(true)
+  })
+
   it('drains steering messages before LLM call', async () => {
     const messages = await getMessages(db, session.id)
     const state = makeState(session, messages)

@@ -414,6 +414,8 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
 
     yield* processTodoTags(state, collected.text.join(''))
 
+    const latestMessages = await getMessages(deps.db, state.session.id)
+
     if (validToolCalls.length === 0) {
       if (collected.truncated !== null) {
         const message =
@@ -425,11 +427,16 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
         return
       }
       state.status = { _tag: 'stopped', reason: 'completed' }
+      deps.advisorRuntime?.onTurnEnd({
+        sessionId: state.session.id,
+        cwd: deps.cwd,
+        messages: latestMessages,
+        willContinue: false,
+      })
       yield { _tag: 'done' }
       return
     }
 
-    const latestMessages = await getMessages(deps.db, state.session.id)
     if (collected.usage && collected.usage.inputTokens > 0) {
       const estimatedRequest =
         estimateTokens(systemPrompt) +

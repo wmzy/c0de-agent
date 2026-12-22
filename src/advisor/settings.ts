@@ -11,6 +11,7 @@ export interface AdvisorSettings {
   model: { provider: string; model: string }
   maxNotesPerUpdate: number
   immuneTurns: number
+  continueSeverity: 'off' | 'blocker' | 'concern'
 }
 
 function intIn(value: unknown, min: number, max: number, fallback: number): number {
@@ -35,5 +36,9 @@ export function resolveAdvisorSettings(
       ADVISOR_DEFAULT_BUDGET_PER_UPDATE,
     ),
     immuneTurns: intIn(raw?.immuneTurns, 0, Number.MAX_SAFE_INTEGER, ADVISOR_DEFAULT_IMMUNE_TURNS),
+    continueSeverity:
+      raw?.continueSeverity === 'off' || raw?.continueSeverity === 'concern'
+        ? raw.continueSeverity
+        : 'blocker',
   }
 }

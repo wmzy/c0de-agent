@@ -59,7 +59,7 @@ const DEFAULT_CONFIG: Config = {
       maxFileLines: 120,
     },
   },
-  advisor: { enabled: false, maxNotesPerUpdate: 4, immuneTurns: 3 },
+  advisor: { enabled: false, maxNotesPerUpdate: 4, immuneTurns: 3, continueSeverity: 'blocker' },
   assist: { predictionEnabled: false, recapEnabled: false, recapIdleSeconds: 240 },
   toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
   security: { authEnabled: true, allowedOrigins: [] },

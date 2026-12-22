@@ -4,6 +4,7 @@ import type { MemoryLlmCall, MemoryLlmConfig, MemoryToolCallResult } from '../me
 import type { Config } from '../shared/types/config.js'
 import type { Message, MessageContent } from '../shared/types/message.js'
 import { createAdvisorRuntime } from './runtime.js'
+import { resolveAdvisorSettings } from './settings.js'
 import type { AdvisorNote } from './types.js'
 
 function settle(): Promise<void> {
@@ -63,6 +64,22 @@ function adviseResult(notes: { note: string; severity?: string }[]): MemoryToolC
     finishReason: 'tool-calls',
   }
 }
+
+describe('resolveAdvisorSettings', () => {
+  it('continueSeverity 默认 blocker，显式值保留，非法值回退 blocker', () => {
+    expect(resolveAdvisorSettings(advisorConfig()).continueSeverity).toBe('blocker')
+    expect(
+      resolveAdvisorSettings(advisorConfig({ continueSeverity: 'concern' })).continueSeverity,
+    ).toBe('concern')
+    expect(
+      resolveAdvisorSettings(advisorConfig({ continueSeverity: 'off' })).continueSeverity,
+    ).toBe('off')
+    expect(
+      resolveAdvisorSettings(advisorConfig({ continueSeverity: 'bogus' as never }))
+        .continueSeverity,
+    ).toBe('blocker')
+  })
+})
 
 describe('createAdvisorRuntime', () => {
   it('enabled=false 时整体 no-op（不打 LLM）', async () => {
