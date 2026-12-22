@@ -54,6 +54,7 @@ type ChatProps = {
   usage: { input: number; output: number } | null
   error?: string | null
   pendingPermission: { toolCallId: string; tool: string; input: unknown } | null
+  queuedCount?: number
   onSend: (payload: SendPayload) => boolean | undefined | Promise<boolean | undefined>
   restoreDraft?: { prompt: Prompt; images: ImagePart[] } | null
   onAbort: () => void
@@ -450,6 +451,7 @@ export function Chat({
   usage,
   error,
   pendingPermission,
+  queuedCount = 0,
   permissionTimeout,
   onReopenPermission,
   onDenyTimedOutPermission,
@@ -990,6 +992,7 @@ export function Chat({
         onAbort={onAbort}
         onSteer={onSteer}
         isStreaming={isStreaming}
+        queuedCount={queuedCount}
         creating={creating}
         hasHistory={timeline.length > 0}
         supportsVision={supportsVision}

@@ -12,7 +12,7 @@ import { sessions } from '../../db/schema.js'
 import { createTestDB, resetTestDB } from '../../db/test-utils.js'
 import { createRegistry } from '../../llm/registry.js'
 import { fromDirectory, trustProject } from '../../project/project.js'
-import { appendMessage, getEntries } from '../../session/message.js'
+import { appendMessage, getEntries, getMessages } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
 import {
   appendPendingSubagentNotice,
@@ -30,6 +30,7 @@ import type { ServerContext } from '../types.js'
 import { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat } from '../util/sse.js'
 import { createChatRoute } from './chat.js'
 import { createCommandsRoute } from './commands.js'
+import { createSessionRoute } from './session.js'
 
 const advisorMock = vi.hoisted(() => ({
   onNote: null as
@@ -401,7 +402,7 @@ describe('chat route (SSE)', () => {
   it('POST / 活跃 run 期间变更型斜杠命令（/clear）→ 409 RUN_ACTIVE（P3 竞态守卫）', async () => {
     const { app, ctx, sessionId } = await setup()
     ctx.agentManager.register({ sessionId, state: {} as never, deps: {} as never })
-    for (const cmd of ['/clear --yes', '/compact', '/fork']) {
+    for (const cmd of ['/clear --yes', '/fork']) {
       const res = await app.request('/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -411,6 +412,14 @@ describe('chat route (SSE)', () => {
       const body = (await res.json()) as { error: { code: string } }
       expect(body.error.code).toBe('RUN_ACTIVE')
     }
+    const compactRes = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: '/compact' }),
+    })
+    expect(compactRes.status).toBe(200)
+    expect(await compactRes.text()).toContain('已排队')
+    expect(ctx.agentManager.followUpCount(sessionId)).toBe(1)
   })
 
   it('POST / 同 sessionId 连发两次：第一个占住后第二个必 409 RUN_ACTIVE', async () => {
@@ -2009,6 +2018,131 @@ describe('run 终态与 continue 续跑', () => {
       body: JSON.stringify({ sessionId, continue: true, message: 'hi' }),
     })
     expect(res.status).toBe(400)
+  })
+
+  it('queue:true 在 run 进行中入队，当前 run 结束后自动开始下一 run', async () => {
+    const db = dbHandle
+    const session = await createSession(db, 'Test')
+    let call = 0
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r
+    })
+    let notifyStart!: () => void
+    const started = new Promise<void>((r) => {
+      notifyStart = r
+    })
+    const capturedRequests: ChatRequest[] = []
+    const chatStream = (_ctx: unknown, request: ChatRequest): AsyncGenerator<StreamChunk> => {
+      capturedRequests.push(request)
+      call += 1
+      const current = call
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        if (current === 1) {
+          notifyStart()
+          await firstGate
+          yield { _tag: 'text', text: 'first done' }
+          yield { _tag: 'done' }
+          return
+        }
+        yield { _tag: 'text', text: 'second done' }
+        yield { _tag: 'done' }
+      })()
+    }
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: chatStream as unknown as ServerContext['chatStream'],
+    })
+    const app = createChatRoute(ctx)
+    const firstPromise = app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'first message' }),
+    })
+    await started
+    const queuedRes = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'second message', queue: true }),
+    })
+    expect(queuedRes.status).toBe(202)
+    expect(await queuedRes.json()).toEqual({ queued: true, position: 1 })
+    expect(ctx.agentManager.followUpCount(session.id)).toBe(1)
+
+    releaseFirst()
+    const firstRes = await firstPromise
+    expect(firstRes.status).toBe(200)
+    await firstRes.text()
+
+    await vi.waitFor(() => expect(call).toBe(2), { timeout: 5000 })
+    await vi.waitFor(
+      async () => {
+        const msgs = await getMessages(db, session.id)
+        const serialized = JSON.stringify(msgs)
+        expect(serialized).toContain('second message')
+        expect(serialized).toContain('second done')
+      },
+      { timeout: 5000 },
+    )
+    expect(ctx.agentManager.followUpCount(session.id)).toBe(0)
+    expect(ctx.agentManager.get(session.id)).toBeUndefined()
+  })
+
+  it('run 进行中调用 REST /compact 入队，run 结束后自动排空队列', async () => {
+    const db = dbHandle
+    const session = await createSession(db, 'Test')
+    let call = 0
+    let releaseFirst!: () => void
+    const firstGate = new Promise<void>((r) => {
+      releaseFirst = r
+    })
+    let notifyStart!: () => void
+    const started = new Promise<void>((r) => {
+      notifyStart = r
+    })
+    const chatStream = (): AsyncGenerator<StreamChunk> => {
+      call += 1
+      const current = call
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        if (current === 1) {
+          notifyStart()
+          await firstGate
+          yield { _tag: 'text', text: 'first done' }
+          yield { _tag: 'done' }
+          return
+        }
+        yield { _tag: 'text', text: 'after compact' }
+        yield { _tag: 'done' }
+      })()
+    }
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: chatStream as unknown as ServerContext['chatStream'],
+    })
+    const chatApp = createChatRoute(ctx)
+    const sessionApp = createSessionRoute(ctx)
+    const firstPromise = chatApp.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'hi' }),
+    })
+    await started
+    const compactRes = await sessionApp.request(`/${session.id}/compact`, { method: 'POST' })
+    expect(compactRes.status).toBe(202)
+    expect(await compactRes.json()).toMatchObject({
+      queued: true,
+      compacted: false,
+      position: 1,
+    })
+    releaseFirst()
+    const firstRes = await firstPromise
+    await firstRes.text()
+    await vi.waitFor(() => expect(ctx.agentManager.followUpCount(session.id)).toBe(0), {
+      timeout: 5000,
+    })
+    expect(ctx.agentManager.get(session.id)).toBeUndefined()
   })
 
   it('continue 在已有活跃 run 时 → 409 RUN_ACTIVE', async () => {

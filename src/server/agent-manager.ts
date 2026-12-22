@@ -2,6 +2,11 @@ import { abortAgent, injectSteering, pauseAgent, resumeAgent } from '../core/ind
 import type { AgentDependencies } from '../core/types.js'
 import { sleep } from '../shared/timer.js'
 import type { AgentState } from '../shared/types/agent.js'
+import type { MessageContent } from '../shared/types/message.js'
+
+type FollowUpEntry =
+  | { kind?: 'message'; content: MessageContent[]; provider?: string; model?: string }
+  | { kind: 'compact' }
 
 type ActiveRun = {
   sessionId: string
@@ -31,6 +36,11 @@ type AgentManager = {
     timeoutMs?: number,
   ): Promise<{ paused: number; forcedAbort: number; pausedIds: string[] }>
   steer(sessionId: string, message: string): boolean
+  enqueueFollowUp(sessionId: string, entry: FollowUpEntry): number
+  prependFollowUp(sessionId: string, entry: FollowUpEntry): void
+  takeFollowUp(sessionId: string): FollowUpEntry | undefined
+  followUpCount(sessionId: string): number
+  clearFollowUps(sessionId: string): void
   backgroundJobs(): ActiveRun[]
   listActive(): Array<{
     sessionId: string
@@ -59,6 +69,7 @@ function cascadeTargets(runs: Map<string, RunSlot>, sessionId: string): ActiveRu
 
 function createAgentManager(): AgentManager {
   const runs = new Map<string, RunSlot>()
+  const followUps = new Map<string, FollowUpEntry[]>()
 
   const manager: AgentManager = {
     tryAcquire(sessionId) {
@@ -162,6 +173,30 @@ function createAgentManager(): AgentManager {
       injectSteering(run.state, message)
       return true
     },
+    enqueueFollowUp(sessionId, entry) {
+      const queue = followUps.get(sessionId) ?? []
+      queue.push(entry)
+      followUps.set(sessionId, queue)
+      return queue.length
+    },
+    prependFollowUp(sessionId, entry) {
+      const queue = followUps.get(sessionId) ?? []
+      queue.unshift(entry)
+      followUps.set(sessionId, queue)
+    },
+    takeFollowUp(sessionId) {
+      const queue = followUps.get(sessionId)
+      if (!queue || queue.length === 0) return undefined
+      const next = queue.shift()
+      if (queue.length === 0) followUps.delete(sessionId)
+      return next
+    },
+    followUpCount(sessionId) {
+      return followUps.get(sessionId)?.length ?? 0
+    },
+    clearFollowUps(sessionId) {
+      followUps.delete(sessionId)
+    },
     backgroundJobs() {
       return Array.from(runs.values())
         .map((slot) => slotRun(slot))
@@ -190,11 +225,12 @@ function createAgentManager(): AgentManager {
         if (run) manager.abort(run.sessionId)
       }
       runs.clear()
+      followUps.clear()
     },
   }
 
   return manager
 }
 
-export type { ActiveRun, AgentManager }
+export type { ActiveRun, AgentManager, FollowUpEntry }
 export { createAgentManager }

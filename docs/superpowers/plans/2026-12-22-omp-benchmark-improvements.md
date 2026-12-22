@@ -382,7 +382,7 @@
 - [x] 2. 改默认值（`config.ts` 与 `CompactionPanel` 文案）；`test-utils.ts` 保持关闭压缩的基线与 `keepRecentTokens: 4000`。
 - [x] 3. 溢出恢复先本地 shake：`recoverFromOverflow` 先对最旧的中段消息 `collectShakeRegions` + `applyShakeRegions` 并重试一次请求；仍溢出再走 `compactContext`（LLM 摘要）。
 - [x] 4. `session/compaction.ts` 的 `buildCompactionPrompt`/`rewriteWithSummary`：把被压缩区间的用户消息原文作为独立段附在摘要后（当前 summary 注入位置由 `entriesToChatMessages` 拼装）。
-- [ ] 5. `/compact` 运行中 409（`src/server/routes/session.ts:532`）：B5 完成前保留 409，完成后改为入队（在 B5 任务里收尾）。
+- [x] 5. `/compact` 运行中 409（`src/server/routes/session.ts:532`）：B5 完成前保留 409，完成后改为入队（在 B5 任务里收尾）。
 
 **验收：** `pnpm test -- src/session/compaction.test.ts src/core/loop.test.ts src/core/config.test.ts`
 
@@ -598,6 +598,8 @@
 **改动面：** `src/server/agent-manager.ts` 加 `followUps: Map<sessionId, { content: MessageContent[]; provider?: string; model?: string }[]>`；`src/server/routes/chat.ts`：`body.queue === true` 且 busy 时入队（默认仍 409 `RUN_ACTIVE` 兼容）；run 结束且队列非空时自动起下一 run（复用 A3 的 continue 启动路径）；空闲 steer 走普通发送；`src/web/hooks/useChat.ts:476-492` 空闲 steer 改为发送、运行中入队；`Composer.tsx` 显示排队计数。`src/server/routes/session.ts:532` `/compact` 忙时：B5 落地后改为入队一次压缩。测试：`routes/chat.test.ts`、`session.test.ts`、`useChat.test.ts`。
 
 **验收：** 两个消息在 run 中提交，第二个在第一个完成后自动开始；`/compact` 在 run 中排队执行。
+
+- [x] 已完成（AgentManager followUps 队列 + `queue:true` 202 + run 结束自动 drain 下一 run/压缩 + slash `/compact` 排队 + REST `/compact` 202 + Web 运行中追加走排队、空闲直接发送、Composer 排队计数；B9 step 5 已收尾）。
 
 **量：** S–M。
 

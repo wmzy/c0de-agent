@@ -18,6 +18,7 @@ const base: ChatState = {
   error: null,
   pendingPermission: null,
   pendingAsk: null,
+  queuedCount: 0,
   permissionTimeout: null,
   subagents: [],
   pendingSegmentBreak: null,
@@ -1541,13 +1542,19 @@ describe('useChat 附着入口读状态失败（P1）', () => {
   })
 })
 
-describe('useChat steer 的送达语义', () => {
+describe('useChat steer 的送达/排队语义', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  async function renderStreaming() {
-    stubFetch((url) =>
-      jsonResponse(200, String(url).includes('/status') ? { _tag: 'running' } : { pending: null }),
-    )
+  async function renderStreaming(queueResponse: () => unknown) {
+    stubFetch((url, init) => {
+      if (url === '/api/chat' && String(init?.body ?? '').includes('"queue":true')) {
+        return queueResponse()
+      }
+      return jsonResponse(
+        200,
+        String(url).includes('/status') ? { _tag: 'running' } : { pending: null },
+      )
+    })
     const { result } = renderChat()
     await act(async () => {
       await result.current.attach()
@@ -1556,25 +1563,8 @@ describe('useChat steer 的送达语义', () => {
     return result
   }
 
-  it('后端回 steered:false 时不追加乐观条目，并给出原因', async () => {
-    const result = await renderStreaming()
-    vi.spyOn(agentAPI, 'steer').mockResolvedValue({ steered: false })
-
-    let delivered: boolean | undefined
-    await act(async () => {
-      delivered = await result.current.steer('改用 pnpm')
-    })
-
-    expect(delivered).toBe(false)
-    expect(
-      result.current.messages.some((m) => JSON.stringify(m.content).includes('改用 pnpm')),
-    ).toBe(false)
-    expect(result.current.error).toMatch(/追加指令未送达/)
-  })
-
-  it('受理成功后追加 steering 条目', async () => {
-    const result = await renderStreaming()
-    vi.spyOn(agentAPI, 'steer').mockResolvedValue({ steered: true })
+  it('入队成功更新 queuedCount，不追加乐观 steering 条目', async () => {
+    const result = await renderStreaming(() => jsonResponse(200, { queued: true, position: 2 }))
 
     let delivered: boolean | undefined
     await act(async () => {
@@ -1582,16 +1572,14 @@ describe('useChat steer 的送达语义', () => {
     })
 
     expect(delivered).toBe(true)
+    expect(result.current.queuedCount).toBe(2)
     expect(
-      result.current.messages.some((m) =>
-        m.content.some((p) => p._tag === 'steering' && p.text === '改用 pnpm'),
-      ),
-    ).toBe(true)
+      result.current.messages.some((m) => JSON.stringify(m.content).includes('改用 pnpm')),
+    ).toBe(false)
   })
 
-  it('请求失败时透出原因且不谎报已送达', async () => {
-    const result = await renderStreaming()
-    vi.spyOn(agentAPI, 'steer').mockRejectedValue(new Error('连接已中断'))
+  it('后端未受理时给出原因且 queuedCount 不变', async () => {
+    const result = await renderStreaming(() => jsonResponse(200, { queued: false }))
 
     let delivered: boolean | undefined
     await act(async () => {
@@ -1599,12 +1587,56 @@ describe('useChat steer 的送达语义', () => {
     })
 
     expect(delivered).toBe(false)
+    expect(result.current.queuedCount).toBe(0)
+    expect(result.current.error).toMatch(/追加指令未送达/)
+  })
+
+  it('请求失败时透出原因且不谎报已送达', async () => {
+    const result = await renderStreaming(() =>
+      httpError(500, { code: 'INTERNAL', message: '连接已中断' }),
+    )
+
+    let delivered: boolean | undefined
+    await act(async () => {
+      delivered = await result.current.steer('改用 pnpm')
+    })
+
+    expect(delivered).toBe(false)
+    expect(result.current.queuedCount).toBe(0)
     expect(result.current.error).toContain('连接已中断')
     expect(
       result.current.messages.some((m) =>
         m.content.some((p) => p._tag === 'steering' && p.text === '改用 pnpm'),
       ),
     ).toBe(false)
+  })
+
+  it('空闲时 steer 直接作为新消息发送（不带 queue）', async () => {
+    const enc = new TextEncoder()
+    const bodies: string[] = []
+    stubFetch((url, init) => {
+      if (url === '/api/chat') {
+        bodies.push(String(init?.body ?? ''))
+        return chatResponse(
+          sseBody([
+            enc.encode('data: {"_tag":"text_delta","text":"ok"}\n\n'),
+            enc.encode('data: {"_tag":"done"}\n\n'),
+          ]),
+        )
+      }
+      return jsonResponse(200, { pending: null })
+    })
+    const { result } = renderChat()
+    let delivered: boolean | undefined
+    await act(async () => {
+      delivered = await result.current.steer('你好')
+    })
+    expect(delivered).toBe(true)
+    expect(bodies[0]).toContain('"message":"你好"')
+    expect(bodies[0]).not.toContain('"queue":true')
+    expect(result.current.messages.some((m) => JSON.stringify(m.content).includes('你好'))).toBe(
+      true,
+    )
   })
 })
 
@@ -1683,6 +1715,9 @@ describe('useChat 断流收尾（连接与 run 解耦）', () => {
     let statusIdx = 0
     const fetchMock = stubFetch((url, init) => {
       if (url === '/api/chat') {
+        if (String(init?.body ?? '').includes('"queue":true')) {
+          return jsonResponse(200, { queued: true, position: 1 })
+        }
         if (chatStatus !== undefined) {
           return httpError(chatStatus, {
             code: chatCode,
@@ -1915,7 +1950,7 @@ describe('useChat 断流收尾（连接与 run 解耦）', () => {
 
   it('旧会话流收尾不清掉新会话的流式态：新会话的追加指令照常送达', async () => {
     vi.useFakeTimers()
-    const { callsTo, streamOf } = stubTransport()
+    const { streamOf } = stubTransport()
     const { result, rerender } = renderSwitchableChat()
     let sentA: Promise<boolean> = Promise.resolve(true)
     act(() => {
@@ -1935,7 +1970,7 @@ describe('useChat 断流收尾（连接与 run 解耦）', () => {
     await act(async () => {
       accepted = result.current.steer('只对 B 说的指令')
     })
-    expect(callsTo('/steer')).toBe(1)
+    expect(result.current.queuedCount).toBe(1)
     expect(result.current.error).toBeNull()
     await expect(accepted).resolves.toBe(true)
   })
@@ -1986,13 +2021,13 @@ describe('useChat 在途响应的世代守卫', () => {
   function renderStreamingChat() {
     const chunk = new TextEncoder().encode('data: {"_tag":"text_delta","text":"hi"}\n\n')
     let settle: ((res: unknown) => void) | null = null
-    stubFetch((url) => {
-      if (url === '/api/chat') return chatResponse(sseBody([chunk], { hang: true }))
-      if (url === '/api/chat/steer') {
+    stubFetch((url, init) => {
+      if (url === '/api/chat' && String(init?.body ?? '').includes('"queue":true')) {
         return new Promise((resolve) => {
           settle = resolve
         })
       }
+      if (url === '/api/chat') return chatResponse(sseBody([chunk], { hang: true }))
       return jsonResponse(200, {})
     })
     const { wrapper } = queryClientWrapper()
@@ -2020,12 +2055,13 @@ describe('useChat 在途响应的世代守卫', () => {
     rerender({ sid: 's2' })
 
     await act(async () => {
-      settle()?.(jsonResponse(200, { steered: true }))
+      settle()?.(jsonResponse(200, { queued: true, position: 1 }))
       await new Promise((r) => setTimeout(r, 50))
     })
     expect(result.current.messages.some((m) => m.content.some((p) => p._tag === 'steering'))).toBe(
       false,
     )
+    expect(result.current.queuedCount).toBe(0)
     await expect(accepted).resolves.toBe(false)
   })
 

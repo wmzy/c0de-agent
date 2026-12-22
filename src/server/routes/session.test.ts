@@ -576,6 +576,26 @@ describe('session route', () => {
     expect(res.status).toBe(404)
   })
 
+  it('POST /:id/compact 在 run 进行中 → 202 入队而非 409', async () => {
+    const { app, ctx } = await setup()
+    const createRes = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'CompactQueued', projectId: TEST_PROJECT }),
+    })
+    const created = (await createRes.json()) as Session
+    expect(ctx.agentManager.tryAcquire(created.id)).toBe(true)
+    try {
+      const res = await app.request(`/${created.id}/compact`, { method: 'POST' })
+      expect(res.status).toBe(202)
+      expect(await res.json()).toEqual({ queued: true, compacted: false, position: 1 })
+      expect(ctx.agentManager.followUpCount(created.id)).toBe(1)
+      expect((ctx.agentManager.takeFollowUp(created.id) as { kind?: string }).kind).toBe('compact')
+    } finally {
+      ctx.agentManager.unregister(created.id)
+    }
+  })
+
   it('POST /:id/compact 消息过少的会话 → 200 compacted:false（不调 LLM）', async () => {
     const { app } = await setup()
     const createRes = await app.request('/', {

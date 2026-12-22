@@ -76,6 +76,17 @@ const sendBtn = css`
   }
 `
 
+const queuedBadge = css`
+  align-self: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--haze-color-bg-subtle);
+  border: 1px solid var(--haze-color-border);
+  color: var(--haze-color-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+`
+
 const appendBtn = css`
   align-self: flex-end;
   padding: 8px 16px;
@@ -218,6 +229,7 @@ type ComposerProps = {
   onAbort?: () => void
   onSteer?: (message: string) => boolean | undefined | Promise<boolean | undefined>
   isStreaming: boolean
+  queuedCount?: number
   creating?: boolean
   hasHistory: boolean
   supportsVision?: boolean
@@ -613,6 +625,11 @@ function Composer(props: ComposerProps) {
           onKeyDown={handleKeyDown}
           onPaste={composer.handlePaste}
         />
+        {props.queuedCount !== undefined && props.queuedCount > 0 ? (
+          <span className={queuedBadge} data-testid="queued-count">
+            排队中 {props.queuedCount} 条
+          </span>
+        ) : null}
         <button
           className={appendBtn}
           onClick={composer.steer}

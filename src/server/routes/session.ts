@@ -9,10 +9,6 @@ import {
   sanitizePrediction,
   sanitizeRecap,
 } from '../../core/assist.js'
-import { createSummarizerWithFallback } from '../../core/compact.js'
-import type { Config } from '../../core/config.js'
-import { resolveRoleModel } from '../../core/model-roles.js'
-import { createLlmUsageListener } from '../../core/side-usage.js'
 import { fromDirectory, getByDirectory } from '../../project/index.js'
 import { archiveOriginalEntries, listArchives } from '../../session/archive.js'
 import {
@@ -56,7 +52,6 @@ import {
   softDeleteSession,
   touchTrashSeen,
 } from '../../session/trash.js'
-import type { Summarizer } from '../../session/types.js'
 import { generateId } from '../../shared/index.js'
 import type { Session } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
@@ -67,13 +62,12 @@ import {
   guardSessionNotBusy,
   guardSessionNotStarting,
   hasBusySession,
-  resolveAgentCwd,
   workflowRunIdFor,
 } from '../runtime/session-guards.js'
+import { resolveSessionSummarizer } from '../runtime/session-summarizer.js'
 import type { ServerContext } from '../types.js'
 import { readJsonObject } from '../util/json-body.js'
 import { getProjectOr404 } from '../util/project-guard.js'
-import { resolveSessionScope } from '../util/session-scope.js'
 
 export const SESSION_NOT_FOUND_MESSAGE = '会话不存在或已删除'
 
@@ -485,62 +479,18 @@ function createSessionRoute(ctx: ServerContext): Hono {
     return c.json(persisted)
   })
 
-  const resolveSessionSummarizer = async (
-    session: Session,
-    opts?: { maxTokens?: number; signal?: AbortSignal; domain?: 'compaction' | 'assist' },
-  ): Promise<{ summarizer: Summarizer; sessionConfig: Config }> => {
-    let sessionConfig = ctx.config
-    let sessionRegistry = ctx.llmRegistry
-    try {
-      const sessionCwd = await resolveAgentCwd(ctx, session)
-      const resolved = resolveSessionScope(ctx, {
-        cwd: sessionCwd,
-        registryKey: session.projectId ?? undefined,
-        buildWithoutKey: true,
-      })
-      sessionConfig = resolved.config
-      sessionRegistry = resolved.registry
-    } catch {}
-    const segs = await getLLMSegments(ctx.db, session.id)
-    const lastSeg = segs[segs.length - 1]
-    const fallback = {
-      provider: lastSeg?.provider ?? sessionConfig.defaultProvider,
-      model: lastSeg?.model ?? sessionConfig.defaultModel,
-    }
-    const domain = opts?.domain ?? 'compaction'
-    const explicitCompaction =
-      domain === 'compaction' ? sessionConfig.compaction.compactionModel : undefined
-    const roleModel = resolveRoleModel(sessionConfig, 'smol', fallback)
-    const provider = explicitCompaction?.provider ?? roleModel.provider
-    const model = explicitCompaction?.model ?? roleModel.model
-    const summarizerOpts: { maxTokens?: number; signal?: AbortSignal } = {
-      ...(opts?.maxTokens !== undefined ? { maxTokens: opts.maxTokens } : {}),
-      ...(opts?.signal !== undefined ? { signal: opts.signal } : {}),
-    }
-    const onUsage = createLlmUsageListener({
-      db: ctx.db,
-      sessionId: session.id,
-      projectId: session.projectId ?? null,
-      registry: sessionRegistry,
-      domain,
-    })
-    const summarizer = createSummarizerWithFallback(
-      sessionRegistry,
-      sessionConfig,
-      provider,
-      model,
-      { ...summarizerOpts, ...(onUsage ? { onUsage } : {}) },
-    )
-    return { summarizer, sessionConfig }
-  }
-
   app.post('/:id/compact', async (c) => {
     const id = c.req.param('id')
-    const busy = guardSessionNotBusy(ctx, c, id, '压缩')
-    if (busy) return busy
     const live = await getLiveSessionOr404(ctx, c, id, { requireLive: false })
     if (!live.ok) return live.response
-    const { summarizer, sessionConfig } = await resolveSessionSummarizer(live.session)
+    const runBusy = ctx.agentManager.get(id) !== undefined || ctx.agentManager.isStarting(id)
+    if (runBusy) {
+      const position = ctx.agentManager.enqueueFollowUp(id, { kind: 'compact' })
+      return c.json({ queued: true, compacted: false, position }, 202)
+    }
+    const busy = guardSessionNotBusy(ctx, c, id, '压缩')
+    if (busy) return busy
+    const { summarizer, sessionConfig } = await resolveSessionSummarizer(ctx, live.session)
     try {
       const result = await compactSession(ctx.db, id, summarizer, {
         keepRecentTokens: sessionConfig.compaction.keepRecentTokens,
@@ -605,7 +555,7 @@ function createSessionRoute(ctx: ServerContext): Hono {
   }
 
   const runAssistTurn = async (session: Session, prompt: string): Promise<string> => {
-    const { summarizer } = await resolveSessionSummarizer(session, {
+    const { summarizer } = await resolveSessionSummarizer(ctx, session, {
       maxTokens: ASSIST_MAX_TOKENS,
       signal: AbortSignal.timeout(ASSIST_DEADLINE_MS),
       domain: 'assist',

@@ -10,6 +10,7 @@ import {
 } from '../../advisor/index.js'
 import { createAgent, runAgent } from '../../core/agent.js'
 import type { Config } from '../../core/config.js'
+import { getLogger } from '../../core/logger.js'
 import { runManualCompact } from '../../core/loop.js'
 import { buildMagicKeywordNotices } from '../../core/magic-keywords.js'
 import { preflightRoute } from '../../core/provider-registry.js'
@@ -20,6 +21,7 @@ import { createWorkflowRegistry, discoverWorkflows } from '../../core/workflows/
 import type { Registry } from '../../llm/registry.js'
 import { refreshDirtyMCPSessions } from '../../mcp/index.js'
 import { getProject } from '../../project/project.js'
+import { compactSession } from '../../session/compaction.js'
 import { appendMessage, getEntries, getMessages, insertEntry } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
 import {
@@ -40,7 +42,9 @@ import type { MessageContent } from '../../shared/types/message.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { PROJECT_BOUND_TOOLS, resolveEnabledToolNames } from '../../tools/index.js'
 import { autoAllowChecker } from '../../tools/permission.js'
+import type { FollowUpEntry } from '../agent-manager.js'
 import { apiError } from '../middleware/error.js'
+import { createInteractivePermissionChecker } from '../permission/interactive.js'
 import {
   createStreamPermissionChecker,
   resolvePermissionTimeoutAction,
@@ -55,6 +59,7 @@ import {
   resolveAgentCwd,
   workflowRunIdFor,
 } from '../runtime/session-guards.js'
+import { resolveSessionSummarizer } from '../runtime/session-summarizer.js'
 import type { ServerContext } from '../types.js'
 import { readJsonObject } from '../util/json-body.js'
 import { safeResolve } from '../util/safe-path.js'
@@ -332,7 +337,18 @@ async function dispatchSlashCommand(
   const MUTATING_SLASH = new Set(['compact', 'clear', 'fork'])
   if (MUTATING_SLASH.has(parsed.name)) {
     const busy = guardSessionNotBusy(ctx, c, sessionId, `执行 /${parsed.name}`)
-    if (busy) return busy
+    if (busy) {
+      if (
+        parsed.name === 'compact' &&
+        (ctx.agentManager.get(sessionId) !== undefined || ctx.agentManager.isStarting(sessionId))
+      ) {
+        const position = ctx.agentManager.enqueueFollowUp(sessionId, { kind: 'compact' })
+        return streamSSE(c, async (stream) => {
+          await emitSseText(stream, `已排队：当前运行结束后自动压缩（队列第 ${position} 位）`)
+        })
+      }
+      return busy
+    }
   }
   if (!isSlashCommandEnabled(sessionConfig.slashCommands?.enabled, parsed.name)) {
     return streamSSE(c, async (stream) => {
@@ -845,6 +861,11 @@ async function streamAgentRun(
             startedAt: runStartedAt,
           }).catch(() => {})
         }
+        if (outcome === 'completed') {
+          drainQueuedFollowUps(ctx, env, sessionId)
+        } else {
+          ctx.agentManager.clearFollowUps(sessionId)
+        }
       }
     })
     handedOff = true
@@ -893,6 +914,124 @@ function resolveControlTarget(
   const starting = guardSessionNotStarting(ctx, c, sessionId)
   if (starting) return { ok: false, response: starting }
   return { ok: true, targetId: sessionId }
+}
+
+const chatLogger = getLogger('server.chat')
+
+function createHeadlessPermissionChecker(
+  ctx: ServerContext,
+  sessionId: string,
+  sessionConfig: Config,
+  sessionDefaultMode: 'default' | 'auto' | undefined,
+) {
+  return createInteractivePermissionChecker(ctx.permissionStore, {
+    rules: sessionConfig.permission.rules ?? [],
+    getMode: () =>
+      ctx.sessionPermissionModes.get(sessionId) ?? sessionDefaultMode ?? ctx.permissionMode,
+    getSessionMode: () => ctx.sessionModes.get(sessionId) ?? 'normal',
+    alwaysAllow: () => ctx.sessionAlwaysAllow.get(sessionId) ?? [],
+    reportSessionId: sessionId,
+  })
+}
+
+async function runQueuedFollowUp(
+  ctx: ServerContext,
+  env: ChatRunEnv,
+  sessionId: string,
+  entry: FollowUpEntry,
+): Promise<void> {
+  const { cwd, sessionConfig, sessionDefaultMode, sessionRegistry } = env
+  try {
+    const fresh = await getSession(ctx.db, sessionId)
+    if (!fresh) return
+    ctx.sessionModes.set(
+      sessionId,
+      isSessionMode(fresh.metadata.sessionMode) ? fresh.metadata.sessionMode : 'normal',
+    )
+    if (entry.kind === 'compact') {
+      const { summarizer, sessionConfig: resolvedConfig } = await resolveSessionSummarizer(
+        ctx,
+        fresh,
+      )
+      await compactSession(ctx.db, sessionId, summarizer, {
+        keepRecentTokens: resolvedConfig.compaction.keepRecentTokens,
+      })
+      return
+    }
+    const provider = entry.provider ?? sessionConfig.defaultProvider
+    const model = entry.model ?? sessionConfig.defaultModel
+    const sessionHasProject = Boolean(fresh.projectId)
+    const tools = resolveEnabledToolNames(ctx.toolRegistry, sessionConfig).filter(
+      (name) => sessionHasProject || !PROJECT_BOUND_TOOLS.has(name),
+    )
+    const permission = createHeadlessPermissionChecker(
+      ctx,
+      sessionId,
+      sessionConfig,
+      sessionDefaultMode,
+    )
+    const deps = await buildLoopDeps(ctx, {
+      cwd,
+      llmRegistry: sessionRegistry,
+      config: sessionConfig,
+      permission,
+      sessionId,
+      ...(ctx.chatStream ? { chatStream: ctx.chatStream } : {}),
+    })
+    const agentConfig: AgentConfig = {
+      provider,
+      model,
+      tools,
+      plugins: sessionConfig.plugins.enabled,
+    }
+    const state = await createAgent(fresh, agentConfig, deps)
+    const startedAt = Date.now()
+    state.lastRunStartedAt = startedAt
+    await updateSessionLastRun(ctx.db, sessionId, {
+      status: 'running',
+      provider,
+      model,
+      startedAt,
+    }).catch(() => {})
+    ctx.agentManager.register({ sessionId, state, deps })
+    let outcome: 'completed' | 'aborted' | 'error' = 'error'
+    try {
+      for await (const event of runAgent(state, entry.content, deps)) {
+        if (event._tag === 'done') outcome = 'completed'
+        else if (event._tag === 'error') {
+          outcome =
+            event.error._tag === 'aborted' || state.abortController.signal.aborted
+              ? 'aborted'
+              : 'error'
+        }
+      }
+      if (outcome !== 'completed' && state.abortController.signal.aborted) outcome = 'aborted'
+    } catch {
+      outcome = state.abortController.signal.aborted ? 'aborted' : 'error'
+    } finally {
+      await updateSessionLastRun(ctx.db, sessionId, {
+        status: outcome,
+        provider,
+        model,
+        startedAt,
+      }).catch(() => {})
+    }
+  } catch (err) {
+    chatLogger.warn(`[chat] 排队的后续任务失败（session=${sessionId}）：${errorMessage(err)}`)
+  } finally {
+    ctx.agentManager.unregister(sessionId)
+    drainQueuedFollowUps(ctx, env, sessionId)
+  }
+}
+
+function drainQueuedFollowUps(ctx: ServerContext, env: ChatRunEnv, sessionId: string): void {
+  if (!ctx.agentManager.tryAcquire(sessionId)) return
+  const next = ctx.agentManager.takeFollowUp(sessionId)
+  if (!next) {
+    ctx.agentManager.unregister(sessionId)
+    return
+  }
+  void runQueuedFollowUp(ctx, env, sessionId, next)
 }
 
 function createChatRoute(ctx: ServerContext): Hono {
@@ -946,6 +1085,19 @@ function createChatRoute(ctx: ServerContext): Hono {
 
     const resolved = resolveProviderForRun(env)
     if (!resolved.ok) return resolved.response
+
+    if (body.queue === true && !isContinue) {
+      const runBusy =
+        ctx.agentManager.get(sessionId) !== undefined || ctx.agentManager.isStarting(sessionId)
+      if (runBusy) {
+        const position = ctx.agentManager.enqueueFollowUp(sessionId, {
+          content: content.value,
+          provider: resolved.value.provider,
+          model: resolved.value.model,
+        })
+        return c.json({ queued: true, position }, 202)
+      }
+    }
 
     return streamAgentRun(
       env,

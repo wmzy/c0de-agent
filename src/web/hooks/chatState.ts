@@ -29,6 +29,7 @@ export type ChatState = {
   error: string | null
   pendingPermission: PendingPermission | null
   pendingAsk: PendingAsk | null
+  queuedCount: number
   permissionTimeout: {
     toolCallId: string
     tool: string
@@ -107,6 +108,7 @@ export const INITIAL: ChatState = {
   error: null,
   pendingPermission: null,
   pendingAsk: null,
+  queuedCount: 0,
   permissionTimeout: null,
   subagents: [],
   pendingSegmentBreak: null,
@@ -312,6 +314,7 @@ export function reduceChatEvent(state: ChatState, event: AgentEvent): ChatState 
         isStreaming: false,
         pendingPermission: null,
         pendingAsk: null,
+        queuedCount: 0,
         attachedRun: false,
         runPaused: false,
         runPauseReason: null,

@@ -46,6 +46,32 @@ export function consumeSSEBuffer(
   return { events, rest: remaining }
 }
 
+async function queueChatMessage(
+  sessionId: string,
+  message: string,
+  opts?: ChatRequestOptions,
+): Promise<{ queued: boolean; position?: number }> {
+  const token = getAuthToken()
+  const response = await fetch('/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      sessionId,
+      ...(message !== '' ? { message } : {}),
+      ...opts,
+      queue: true,
+    }),
+  })
+  if (!response.ok) {
+    const err = await responseToAPIError(response)
+    throw apiError(err)
+  }
+  return (await response.json()) as { queued: boolean; position?: number }
+}
+
 async function sendChatMessage(
   sessionId: string,
   message: string,
@@ -124,4 +150,4 @@ async function sendChatMessage(
   return { done: doneReceived }
 }
 
-export { sendChatMessage }
+export { queueChatMessage, sendChatMessage }

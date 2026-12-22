@@ -24,7 +24,7 @@ import { generateId } from '@/hooks/id.js'
 import { useScopeGuard } from '@/hooks/useScopeGuard.js'
 import { type ActiveAgentRun, agentAPI } from '@/services/agent.js'
 import { askAPI } from '@/services/ask.js'
-import { sendChatMessage } from '@/services/chat.js'
+import { queueChatMessage, sendChatMessage } from '@/services/chat.js'
 import { filePathPrefix } from '@/services/file.js'
 import { permissionAPI } from '@/services/permission.js'
 import { projectAPI } from '@/services/project.js'
@@ -56,6 +56,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
   const permissionTimeoutRef = useRef<ChatState['permissionTimeout']>(null)
   permissionTimeoutRef.current = state.permissionTimeout
   const denyPendingRef = useRef(false)
+  const queuedRef = useRef(false)
   const streamingRef = useRef(false)
   const attachedRef = useRef(false)
   const attachingRef = useRef(false)
@@ -316,6 +317,12 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         } else if (!runOwnedElsewhere) {
           broadcastRunState({ sessionId, active: false })
         }
+        if (!isStale() && queuedRef.current) {
+          queuedRef.current = false
+          setTimeout(() => {
+            if (mountedRef.current) void attachRef.current()
+          }, 600)
+        }
       }
     },
     [sessionId, projectId, qc, scopeGuard.token, scopeGuard.stale, markInterrupted],
@@ -470,47 +477,32 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     async (message: string): Promise<boolean> => {
       const text = message.trim()
       if (!text) return false
+      if (!streamingRef.current) {
+        return sendMessage(text)
+      }
       const gen = scopeGuard.token()
       const failSteer = (reason: string) => {
         if (scopeGuard.stale(gen)) return
         steerFailureRef.current = reason
         setState((s) => ({ ...s, error: reason }))
       }
-      if (!streamingRef.current) {
-        failSteer(
-          '追加指令未送达：本次对话已结束，没有可注入的运行。请直接发送为新消息（输入已保留）。',
-        )
-        return false
-      }
-      let steered = false
+      let res: { queued: boolean; position?: number }
       try {
-        const res = await agentAPI.steer(sessionId, text)
-        steered = res.steered
+        res = await queueChatMessage(sessionId, text)
       } catch (err) {
-        failSteer(`追加指令发送失败：${messageOf(err)}`)
-        return false
-      }
-      if (!steered) {
-        failSteer(
-          '追加指令未送达：后端没有进行中的运行（可能已在另一个标签页结束），输入已保留，请直接发送。',
-        )
+        failSteer(`追加指令入队失败：${messageOf(err)}`)
         return false
       }
       if (scopeGuard.stale(gen)) return false
+      if (!res.queued) {
+        failSteer('追加指令未送达：后端没有受理排队请求，输入已保留。')
+        return false
+      }
+      queuedRef.current = true
       setState((s) => {
         const next = {
           ...s,
-          messages: [
-            ...s.messages,
-            {
-              id: generateId(),
-              sessionId,
-              role: 'user' as const,
-              content: [{ _tag: 'steering' as const, text }],
-              tokenCount: 0,
-              createdAt: Date.now(),
-            },
-          ],
+          queuedCount: res.position ?? s.queuedCount + 1,
         }
         if (steerFailureRef.current && s.error === steerFailureRef.current) {
           steerFailureRef.current = null
@@ -520,7 +512,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       })
       return true
     },
-    [sessionId, scopeGuard.token, scopeGuard.stale],
+    [sendMessage, sessionId, scopeGuard.token, scopeGuard.stale],
   )
 
   const confirm = useCallback(
@@ -676,6 +668,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       attachError: null,
       pendingPermission: null,
       pendingAsk: null,
+      queuedCount: 0,
       permissionTimeout: null,
     }))
     qc.invalidateQueries({ queryKey: sessionMessagesKey(sessionId) })
@@ -694,7 +687,8 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     })
   }, [])
 
-  const syncActiveSubagents = useCallback((active: ActiveAgentRun[]) => {
+  const syncActiveSubagents = useCallback((incoming: ActiveAgentRun[]) => {
+    const active = Array.isArray(incoming) ? incoming : []
     setState((s) => {
       if (active.length === 0 && !s.subagents.some((sub) => sub.status === 'running')) return s
       const byId = new Map(active.map((a) => [a.sessionId, a]))
@@ -757,7 +751,9 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     const poll = () => {
       agentAPI
         .activeSubagents(sessionId)
-        .then((res) => syncActiveSubagents(res.active))
+        .then((res) => {
+          if (Array.isArray(res?.active)) syncActiveSubagents(res.active)
+        })
         .catch(() => {})
     }
     poll()

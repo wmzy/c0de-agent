@@ -505,6 +505,7 @@ export function ChatSession({
         usage={chat.usage}
         error={chat.error}
         pendingPermission={chat.pendingPermission}
+        queuedCount={chat.queuedCount}
         permissionTimeout={chat.permissionTimeout}
         workflowProgress={chat.workflowProgress}
         onReopenPermission={chat.reopenPermission}

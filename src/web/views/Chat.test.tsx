@@ -263,6 +263,18 @@ describe('Chat permission mode toggle', () => {
   })
 })
 
+describe('Chat 排队计数', () => {
+  it('queuedCount > 0 时在 Composer 显示排队中条数', () => {
+    renderChat({ queuedCount: 2 })
+    expect(screen.getByTestId('queued-count').textContent).toBe('排队中 2 条')
+  })
+
+  it('queuedCount 为 0 时不显示排队提示', () => {
+    renderChat({ queuedCount: 0 })
+    expect(screen.queryByTestId('queued-count')).toBeNull()
+  })
+})
+
 describe('Chat Plan 模式切换', () => {
   it('无 sessionId 时不显示 Plan 模式开关', () => {
     renderChat()

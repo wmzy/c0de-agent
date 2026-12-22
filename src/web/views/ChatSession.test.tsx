@@ -36,6 +36,7 @@ const mockUseChatState = {
   usage: null,
   pendingPermission: null,
   pendingAsk: null,
+  queuedCount: 0,
   permissionTimeout: null,
   subagents: [],
   workflowProgress: null,
