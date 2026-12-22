@@ -45,8 +45,20 @@ describe('discoverSkills', () => {
     mkdirSync(join(projSkills, 'empty-dir'), { recursive: true })
     writeFileSync(join(projSkills, 'stray.md'), 'x')
 
-    const names = discoverSkills(cwd)
+    const names = discoverSkills(cwd, { projectTrusted: true })
     expect(names).toEqual(['my-alpha', 'no-frontmatter', 'my-beta'])
+  })
+
+  it('skips project skills unless the project is trusted', () => {
+    const cwd = makeTmp('skills-cwd-')
+    const globalDir = makeTmp('skills-global-')
+    process.env.C0DE_CONFIG_DIR = globalDir
+    const projSkills = join(cwd, '.c0de', 'skills')
+    writeSkill(projSkills, 'proj', '---\nname: proj-skill\n---\n# P')
+    writeSkill(join(globalDir, 'skills'), 'glob', '---\nname: global-skill\n---\n# G')
+
+    expect(discoverSkills(cwd)).toEqual(['global-skill'])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['proj-skill', 'global-skill'])
   })
 
   it('caches per cwd within the process lifetime', () => {
@@ -55,9 +67,9 @@ describe('discoverSkills', () => {
     process.env.C0DE_CONFIG_DIR = globalDir
     const projSkills = join(cwd, '.c0de', 'skills')
     writeSkill(projSkills, 'first', '---\nname: first\n---\n# 1')
-    expect(discoverSkills(cwd)).toEqual(['first'])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['first'])
     writeSkill(projSkills, 'second', '---\nname: second\n---\n# 2')
-    expect(discoverSkills(cwd)).toEqual(['first'])
+    expect(discoverSkills(cwd, { projectTrusted: true })).toEqual(['first'])
     expect(existsSync(join(projSkills, 'second'))).toBe(true)
   })
 })

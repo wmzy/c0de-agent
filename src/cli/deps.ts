@@ -145,7 +145,7 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
     permission: resolvePermission(resolvedConfig, opts.permissionStrategy, opts.allowTools).checker,
     config: resolvedConfig,
     cwd: opts.cwd,
-    skills: discoverSkills(opts.cwd),
+    skills: discoverSkills(opts.cwd, { projectTrusted }),
     debugSpawn: createDebugSpawn() as LoopDeps['debugSpawn'],
     ...(() => {
       const { rules } = discoverStreamRules(opts.cwd, { projectTrusted })

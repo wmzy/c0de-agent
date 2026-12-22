@@ -581,4 +581,48 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
       rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('项目 .c0de/prompts/*.md 存在 → prompts-override 风险项，内容漂移 → 指纹变化', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'c0de-trust-'))
+    try {
+      expect(summarizeProjectRisk({}, dir)).toEqual([])
+      const promptsDir = join(dir, '.c0de', 'prompts')
+      mkdirSync(promptsDir, { recursive: true })
+      writeFileSync(join(promptsDir, 'execution-workflow.md'), 'v1')
+      const items = summarizeProjectRisk({}, dir)
+      expect(items.map((i) => i.kind)).toEqual(['prompts-override'])
+      expect(items[0]?.detail).toContain('execution-workflow.md')
+      const a = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(a).not.toBe('')
+
+      writeFileSync(join(promptsDir, 'execution-workflow.md'), 'v2')
+      const b = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(b).not.toBe(a)
+      const risks = projectTrustNeeded({}, undefined, Date.now(), a, dir)
+      expect(risks[0]?.kind).toBe('trust-drift')
+      expect(risks.map((r) => r.kind)).toContain('prompts-override')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('项目 .c0de/skills 存在 → skills-present 风险项，目录文件漂移 → 指纹变化', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'c0de-trust-'))
+    try {
+      const skillDir = join(dir, '.c0de', 'skills', 'demo')
+      mkdirSync(skillDir, { recursive: true })
+      writeFileSync(join(skillDir, 'SKILL.md'), 'v1')
+      const items = summarizeProjectRisk({}, dir)
+      expect(items.map((i) => i.kind)).toEqual(['skills-present'])
+      expect(items[0]?.detail).toContain('demo')
+      const a = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(a).not.toBe('')
+
+      writeFileSync(join(skillDir, 'reference.md'), 'helper')
+      const b = computeProjectRiskFingerprint({}, { projectDir: dir })
+      expect(b).not.toBe(a)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

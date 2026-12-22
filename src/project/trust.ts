@@ -15,6 +15,8 @@ export type TrustRiskItem = {
     | 'provider-rerouting'
     | 'workflows-enabled'
     | 'stream-rules'
+    | 'prompts-override'
+    | 'skills-present'
     | 'trust-drift'
   detail: string
 }
@@ -74,6 +76,20 @@ export function summarizeProjectRisk(
       items.push({
         kind: 'stream-rules',
         detail: `项目流规则（.c0de/rules，命中时中断模型输出并注入规则指引）：${ruleNames.join('、')}`,
+      })
+    }
+    const promptNames = promptFileNames(projectDir)
+    if (promptNames.length > 0) {
+      items.push({
+        kind: 'prompts-override',
+        detail: `项目提示词覆盖（.c0de/prompts，会改写系统提示词）：${promptNames.join('、')}`,
+      })
+    }
+    const skillNames = projectSkillNames(projectDir)
+    if (skillNames.length > 0) {
+      items.push({
+        kind: 'skills-present',
+        detail: `项目技能（.c0de/skills，会注入系统提示词并可被加载执行指引）：${skillNames.join('、')}`,
       })
     }
   }
@@ -218,6 +234,8 @@ function fingerprintLines(
     ...pluginDirHashes(projectDir),
     ...workflowDirHashes(projectDir),
     ...streamRuleDirHashes(projectDir),
+    ...promptDirHashes(projectDir),
+    ...skillDirHashes(projectDir),
   ].sort()
 }
 
@@ -364,6 +382,50 @@ function streamRuleDirHashes(projectDir: string | undefined): string[] {
   return hashDirContents(join(projectDir, '.c0de', 'rules'), 'stream-rule-file', {
     filter: (f) => f.endsWith('.md'),
   })
+}
+
+function promptFileNames(projectDir: string): string[] {
+  const dir = join(projectDir, '.c0de', 'prompts')
+  try {
+    if (!existsSync(dir)) return []
+    return readdirSync(dir)
+      .filter((f) => f.endsWith('.md'))
+      .sort()
+  } catch {
+    return []
+  }
+}
+
+function projectSkillNames(projectDir: string): string[] {
+  const dir = join(projectDir, '.c0de', 'skills')
+  try {
+    if (!existsSync(dir)) return []
+    return readdirSync(dir)
+      .filter((entry) => {
+        try {
+          const full = join(dir, entry)
+          if (statSync(full).isDirectory()) return existsSync(join(full, 'SKILL.md'))
+          return entry.endsWith('.md')
+        } catch {
+          return false
+        }
+      })
+      .sort()
+  } catch {
+    return []
+  }
+}
+
+function promptDirHashes(projectDir: string | undefined): string[] {
+  if (!projectDir) return []
+  return hashDirContents(join(projectDir, '.c0de', 'prompts'), 'prompt-file', {
+    filter: (f) => f.endsWith('.md'),
+  })
+}
+
+function skillDirHashes(projectDir: string | undefined): string[] {
+  if (!projectDir) return []
+  return hashDirContents(join(projectDir, '.c0de', 'skills'), 'skill-file', { recursive: true })
 }
 
 export function projectTrustNeeded(

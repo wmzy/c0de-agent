@@ -46,7 +46,7 @@ export async function buildLoopDeps(
     agentRegistry: ctx.agentRegistry,
     registerChildRun: childRunBridge(ctx.agentManager),
     cwd: opts.cwd,
-    skills: discoverSkills(opts.cwd),
+    skills: discoverSkills(opts.cwd, { projectTrusted }),
     debugSpawn: createDebugSpawn() as LoopDeps['debugSpawn'],
     steerAgent: (sessionId, message) => {
       const delivered = ctx.agentManager.steer(sessionId, message)

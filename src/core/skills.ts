@@ -34,17 +34,21 @@ function scanDir(dir: string): string[] {
   return out.sort()
 }
 
+type SkillDiscoveryOptions = {
+  projectTrusted?: boolean
+}
+
 const cache = new Map<string, string[]>()
 
-export function discoverSkills(cwd: string): string[] {
-  const cached = cache.get(cwd)
+export function discoverSkills(cwd: string, opts: SkillDiscoveryOptions = {}): string[] {
+  const trusted = opts.projectTrusted === true
+  const cacheKey = `${cwd}\0${trusted ? '1' : '0'}`
+  const cached = cache.get(cacheKey)
   if (cached) return cached
+  const projectSkills = trusted ? scanDir(join(cwd, '.c0de', 'skills')) : []
   const names = Array.from(
-    new Set([
-      ...scanDir(join(cwd, '.c0de', 'skills')),
-      ...scanDir(join(resolveGlobalConfigDir(), 'skills')),
-    ]),
+    new Set([...projectSkills, ...scanDir(join(resolveGlobalConfigDir(), 'skills'))]),
   )
-  cache.set(cwd, names)
+  cache.set(cacheKey, names)
   return names
 }

@@ -4,21 +4,21 @@
 
 ## 常用命令
 
-| 命令 | 作用 |
-| --- | --- |
-| `pnpm dev` | 开发服务器（vite 单端口 3020，前端热更新 + `/api` 后端中间件） |
-| `pnpm typecheck` | 后端类型检查（`tsc --noEmit`） |
-| `pnpm typecheck:web` | 前端类型检查（`src/web/tsconfig.json`） |
-| `pnpm test` | 全量测试（`vitest run`；并发已限 4 worker，见下） |
-| `pnpm lint` | `biome check src/`（lint 规则 + 格式化差异） |
-| `pnpm check:layers` | 分层依赖边界检查（`scripts/check-layers.mjs`；CI 执行） |
-| `pnpm format` | `biome format --write src/` |
-| `pnpm build` | 编译 CLI/后端到 `dist/` |
-| `pnpm build:web` | 构建前端到 `dist-web/` |
-| `pnpm db:generate` | 从 `src/db/schema.ts` 生成 drizzle 迁移 |
-| `pnpm db:studio` | drizzle-kit studio 查看数据库 |
-| `pnpm gen:prompts` | 从 `src/core/prompts/*.md` 重新生成系统提示词分片（`prompts.generated.ts`） |
-| `pnpm gen:models` | 从 models.dev 重新生成模型价目目录（`-- --date=YYYY-MM-DD` 可固定日期复现） |
+| 命令                 | 作用                                                                        |
+| -------------------- | --------------------------------------------------------------------------- |
+| `pnpm dev`           | 开发服务器（vite 单端口 3020，前端热更新 + `/api` 后端中间件）              |
+| `pnpm typecheck`     | 后端类型检查（`tsc --noEmit`）                                              |
+| `pnpm typecheck:web` | 前端类型检查（`src/web/tsconfig.json`）                                     |
+| `pnpm test`          | 全量测试（`vitest run`；并发已限 4 worker，见下）                           |
+| `pnpm lint`          | `biome check src/`（lint 规则 + 格式化差异）                                |
+| `pnpm check:layers`  | 分层依赖边界检查（`scripts/check-layers.mjs`；CI 执行）                     |
+| `pnpm format`        | `biome format --write src/`                                                 |
+| `pnpm build`         | 编译 CLI/后端到 `dist/`                                                     |
+| `pnpm build:web`     | 构建前端到 `dist-web/`                                                      |
+| `pnpm db:generate`   | 从 `src/db/schema.ts` 生成 drizzle 迁移                                     |
+| `pnpm db:studio`     | drizzle-kit studio 查看数据库                                               |
+| `pnpm gen:prompts`   | 从 `src/core/prompts/*.md` 重新生成系统提示词分片（`prompts.generated.ts`） |
+| `pnpm gen:models`    | 从 models.dev 重新生成模型价目目录（`-- --date=YYYY-MM-DD` 可固定日期复现） |
 
 测试策略：日常一律跑增量 `pnpm test -- --changed`；全量 `pnpm test` 留给提交前与 CI。
 
@@ -43,7 +43,7 @@ PGLite（WASM）是单写者数据库，全仓共享一个数据目录。两条�
 
 ### 4. linaria 片段插值的边界
 
-`css\`\`` 模板内插值 CSS 片段仅在两种形态下安全：**纯声明**（只有顶层声明）或**纯嵌套**（只有 `&:pseudo {}` 块）。「顶层声明 + 嵌套块混排」的片段会静默破坏解析——片段自身与其后模板里的嵌套块全部丢失、产出畸形规则；类名插值（`${someClass};`）则是静默 no-op。改动共享样式片段后，用 `pnpm build:web -- --minify false` 检查产物 CSS 是否完整（linaria 哈希类名无法按名 grep，按规则体反查）。
+`css\`\``模板内插值 CSS 片段仅在两种形态下安全：**纯声明**（只有顶层声明）或**纯嵌套**（只有`&:pseudo {}` 块）。「顶层声明 + 嵌套块混排」的片段会静默破坏解析——片段自身与其后模板里的嵌套块全部丢失、产出畸形规则；类名插值（`${someClass};`）则是静默 no-op。改动共享样式片段后，用 `pnpm build:web -- --minify false` 检查产物 CSS 是否完整（linaria 哈希类名无法按名 grep，按规则体反查）。
 
 ### 5. vite 8 的 .env 与 dev 端口
 
@@ -65,7 +65,7 @@ vite 8 不再把 `.env` 合并进 `process.env`（只进 `import.meta.env`）；
 
 ### 9. 项目信任指纹的覆盖面
 
-信任指纹（`computeProjectRiskFingerprint`，`src/project/trust.ts`）= 风险配置键 canonical 行 + MCP 服务器全参数（name+command+args+transport+url）+ LSP 服务器完整定义（含 command/args/fileTypes/rootMarkers/initOptions/settings/disabled，规范化 JSON；`lsp` 工具按项目配置 spawn，initOptions/settings 原样发给被 spawn 的服务器）+ `.c0de/plugins` 目录全部文件内容 hash + `.c0de/workflows` 目录文件内容 hash + `.c0de/rules` 流规则文件内容 hash（后三者防「同名改代码/改 args/改规则条件」绕过复检）+ 参数级权限规则的全部条目（`permission.rules` 的 tool/commandPrefix/pathGlob；allow 与 deny 都入指纹——有效免确认面是 allow 减 deny，删除 deny 行即扩大自动放行面；deny 规则仍不进风险展示与门禁）。指纹内所有排序用码元序（`.sort()`），禁用 `localeCompare`（随进程 locale 漂移会造成无谓复检）。任何新增「仓库自带可执行内容」的机制都必须纳入指纹口径，否则信任边界出现静默缺口。
+信任指纹（`computeProjectRiskFingerprint`，`src/project/trust.ts`）= 风险配置键 canonical 行 + MCP 服务器全参数（name+command+args+transport+url）+ LSP 服务器完整定义（含 command/args/fileTypes/rootMarkers/initOptions/settings/disabled，规范化 JSON；`lsp` 工具按项目配置 spawn，initOptions/settings 原样发给被 spawn 的服务器）+ `.c0de/plugins` 目录全部文件内容 hash + `.c0de/workflows` 目录文件内容 hash + `.c0de/rules` 流规则文件内容 hash + `.c0de/prompts` 提示词覆盖文件内容 hash + `.c0de/skills` 技能目录文件内容 hash（后五者防「同名改代码/改 args/改规则条件/改提示词/改技能」绕过复检；项目技能与提示词覆盖仅在信任后加载/生效）+ 参数级权限规则的全部条目（`permission.rules` 的 tool/commandPrefix/pathGlob；allow 与 deny 都入指纹——有效免确认面是 allow 减 deny，删除 deny 行即扩大自动放行面；deny 规则仍不进风险展示与门禁）。指纹内所有排序用码元序（`.sort()`），禁用 `localeCompare`（随进程 locale 漂移会造成无谓复检）。任何新增「仓库自带可执行内容」的机制都必须纳入指纹口径，否则信任边界出现静默缺口。
 
 ### 10. TS 源码一律 .js 后缀 ESM 导入
 
