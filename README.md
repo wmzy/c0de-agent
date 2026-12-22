@@ -50,6 +50,18 @@ pnpm add -g c0de-agent
 
 要求 Node.js >= 22.0.0。
 
+### Docker
+
+```bash
+docker run -d --name c0de-agent \
+  -p 7310:7310 \
+  -v c0de-data:/data \
+  -e C0DE_AUTH_TOKEN=change-me \
+  ghcr.io/wmzy/c0de-agent:latest
+```
+
+镜像默认执行 `c0de serve --host 0.0.0.0`（容器内 `127.0.0.1` 不可从宿主机访问），数据库、配置、设备与日志统一持久化在 `/data` 卷。绑定 `0.0.0.0` 时必须保持认证开启（默认开启；上面的 `C0DE_AUTH_TOKEN` 即启动 bootstrap token），首次访问 `http://localhost:7310/?token=change-me` 注册设备，或挂载/编辑配置后走设备配对。生产/公网部署请改用强随机 token，并通过 `security.allowedOrigins` 或反向代理收紧访问来源。
+
 > **首次使用前先配置 AI 服务**：项目默认不携带 `providers`（`providers: []`）。启动
 > `c0de serve` 后，先在 Web 界面「设置 → Provider」添加 API 服务并「测试连接」，或在
 > `~/.c0de/config.json` 中手动写入 `providers`（`c0de config set providers …`）。未配置

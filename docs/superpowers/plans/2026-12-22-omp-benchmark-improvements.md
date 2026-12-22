@@ -687,6 +687,8 @@
 
 **验收：** 本地 `docker build` + `docker run -p 7310:7310` 后可打开 Web、`/api/health` 正常。
 
+- [x] 已完成（multi-stage Dockerfile：builder 装 native 构建依赖 + pnpm install + build/build:web；runtime 复制 dist/dist-web/drizzle/node_modules/package.json，非 root c0de 用户，C0DE_DB_DIR=/data/pglite、C0DE_CONFIG_DIR=/data/config，EXPOSE 7310、VOLUME /data；.dockerignore；docker.yml 构建并推 ghcr.io/<owner>/c0de-agent（main/latest + v* semver + sha）；README Docker 运行示例；本地 docker build/run 验证 Web 与 /api/health）。
+
 **量：** S–M。
 
 ### Task C6 — `GET /api/debug/bundle`（S）
