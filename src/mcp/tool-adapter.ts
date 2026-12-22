@@ -21,30 +21,52 @@ function toolName(sessionName: string, name: string): string {
   return `${TOOL_NAME_PREFIX}${TOOL_NAME_SEP}${keepServer}${TOOL_NAME_SEP}${keepTool}`
 }
 
+function describeNonTextPart(part: { type: string; [key: string]: unknown }): string {
+  if (part.type === 'image') {
+    const mime = typeof part.mimeType === 'string' ? part.mimeType : 'image'
+    const data = typeof part.data === 'string' ? part.data : ''
+    return `[image: ${mime}, ${data.length} base64 chars]`
+  }
+  if (part.type === 'resource') {
+    const resource = part.resource as { uri?: unknown; mimeType?: unknown } | undefined
+    const uri = typeof resource?.uri === 'string' ? resource.uri : ''
+    const mime = typeof resource?.mimeType === 'string' ? ` (${resource.mimeType})` : ''
+    return `[resource: ${uri}${mime}]`
+  }
+  if (part.type === 'resource_link') {
+    const uri = typeof part.uri === 'string' ? part.uri : ''
+    return `[resource_link: ${uri}]`
+  }
+  return `[${part.type || 'non-text'} content]`
+}
+
 function mcpResultToToolResult(result: unknown): ToolResult {
   const r = result as MCPCallResult | undefined
   const parts = Array.isArray(r?.content) ? r.content : []
-  const text = parts
-    .filter((c) => c !== null && typeof c === 'object' && c.type === 'text')
-    .map((c) => (typeof c.text === 'string' ? c.text : JSON.stringify(c.text)))
-    .join('\n')
+  const lines: string[] = []
+  for (const c of parts) {
+    if (c === null || typeof c !== 'object') continue
+    if (c.type === 'text') {
+      lines.push(typeof c.text === 'string' ? c.text : JSON.stringify(c.text))
+    } else {
+      lines.push(describeNonTextPart(c))
+    }
+  }
+  const text = lines.join('\n')
   if (r?.isError) {
     return { _tag: 'error', error: text || 'MCP tool reported an error' }
   }
   if (text.length === 0) {
-    const nonText = parts.length > 0 ? `（${parts.length} 个非文本 content 项，不支持渲染）` : ''
-    return { _tag: 'success', output: `(empty result)${nonText}` }
+    return { _tag: 'success', output: '(empty result)' }
   }
   return { _tag: 'success', output: text }
 }
 
 async function callTool(session: MCPSession, name: string, args: unknown): Promise<ToolResult> {
+  const configured = session.config.timeoutMs
+  const timeoutMs = configured !== undefined && configured > 0 ? configured : TOOL_CALL_TIMEOUT_MS
   try {
-    const result = await session.request(
-      'tools/call',
-      { name, arguments: args ?? {} },
-      TOOL_CALL_TIMEOUT_MS,
-    )
+    const result = await session.request('tools/call', { name, arguments: args ?? {} }, timeoutMs)
     return mcpResultToToolResult(result)
   } catch (error) {
     return { _tag: 'error', error: errorMessage(error) }
@@ -52,15 +74,23 @@ async function callTool(session: MCPSession, name: string, args: unknown): Promi
 }
 
 function adaptMCPTool(session: MCPSession, tool: MCPTool): ToolDef {
+  const readOnly = tool.annotations?.readOnlyHint === true
   return {
     name: toolName(session.name, tool.name),
     description:
       tool.description?.trim() || `MCP tool \`${tool.name}\` from server \`${session.name}\`.`,
     parameters: tool.inputSchema,
-    permission: 'ask',
+    permission: readOnly ? 'auto' : 'ask',
     execute: async (input: unknown): Promise<ToolResult> => callTool(session, tool.name, input),
   }
 }
 
 export type { MCPSession, MCPTool }
-export { adaptMCPTool, callTool, mcpResultToToolResult, TOOL_CALL_TIMEOUT_MS, toolName }
+export {
+  adaptMCPTool,
+  callTool,
+  describeNonTextPart,
+  mcpResultToToolResult,
+  TOOL_CALL_TIMEOUT_MS,
+  toolName,
+}

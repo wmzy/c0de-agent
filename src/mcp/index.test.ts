@@ -7,6 +7,7 @@ import {
   connectMCPServer,
   disconnectMCPServer,
   discoverTools,
+  refreshDirtyMCPSessions,
   registerMCPServers,
 } from './index.js'
 import type { MCPTransport } from './transport.js'
@@ -179,6 +180,90 @@ describe('discoverTools / disconnectMCPServer', () => {
     expect(result).toEqual({ _tag: 'error', error: 'failed' })
   })
 
+  it('maps annotations.readOnlyHint=true to auto permission while others stay ask', async () => {
+    const fake = scriptedTransport({
+      initialize: {},
+      'tools/list': {
+        tools: [
+          { ...ECHO_TOOL, name: 'inspect', annotations: { readOnlyHint: true } },
+          { ...ECHO_TOOL, name: 'mutate', annotations: { readOnlyHint: false } },
+        ],
+      },
+    })
+    const session = await connectMCPServer(
+      { name: 'srv', transport: 'stdio', command: 'x' },
+      { transport: fake.transport },
+    )
+    const defs = discoverTools(session)
+    expect(defs.find((d) => d.name.endsWith('__inspect'))?.permission).toBe('auto')
+    expect(defs.find((d) => d.name.endsWith('__mutate'))?.permission).toBe('ask')
+  })
+
+  it('renders non-text MCP content as descriptive placeholders', async () => {
+    const fake = scriptedTransport({
+      initialize: {},
+      'tools/list': { tools: [ECHO_TOOL] },
+      'tools/call': {
+        content: [
+          { type: 'text', text: 'caption' },
+          { type: 'image', mimeType: 'image/png', data: 'AAAA' },
+          { type: 'resource', resource: { uri: 'file:///x', mimeType: 'text/plain' } },
+        ],
+        isError: false,
+      },
+    })
+    const session = await connectMCPServer(
+      { name: 'srv', transport: 'stdio', command: 'x' },
+      { transport: fake.transport },
+    )
+    const [def] = discoverTools(session)
+    const result = await def?.execute?.({}, {} as ToolContext)
+    expect(result?._tag).toBe('success')
+    if (result?._tag === 'success') {
+      expect(result.output).toContain('caption')
+      expect(result.output).toContain('[image: image/png, 4 base64 chars]')
+      expect(result.output).toContain('[resource: file:///x (text/plain)]')
+    }
+  })
+
+  it('uses configured timeoutMs for tool calls', async () => {
+    vi.useFakeTimers()
+    try {
+      const handlers: Array<(m: MCPIncoming) => void> = []
+      let id = 0
+      const transport = {
+        send: (msg: { method: string; id?: number }) => {
+          id = msg.id ?? id
+          if (msg.method === 'initialize') {
+            for (const h of handlers)
+              h({ jsonrpc: '2.0', id, result: { protocolVersion: '2025-03-26' } })
+          } else if (msg.method === 'tools/list') {
+            for (const h of handlers) h({ jsonrpc: '2.0', id, result: { tools: [ECHO_TOOL] } })
+          }
+        },
+        onMessage: (h: (m: MCPIncoming) => void) => {
+          handlers.push(h)
+        },
+        onClose: () => {},
+        close: vi.fn(),
+      } as MCPTransport
+      const session = await connectMCPServer(
+        { name: 'srv', transport: 'stdio', command: 'x', timeoutMs: 50 },
+        { transport },
+      )
+      const [def] = discoverTools(session)
+      const pending = def?.execute?.({}, {} as ToolContext)
+      const assertion = expect(pending).resolves.toEqual({
+        _tag: 'error',
+        error: 'MCP request "tools/call" timed out after 50ms',
+      })
+      await vi.advanceTimersByTimeAsync(50)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('disconnect closes the session', async () => {
     const fake = makeSessionTransport()
     const session = await connectMCPServer(
@@ -215,6 +300,78 @@ describe('registerMCPServers', () => {
     expect(registry.tools.has('mcp__echo-srv__echo')).toBe(true)
   })
 
+  it('connects servers in parallel and skips enabled:false servers', async () => {
+    const registry: ToolRegistry = createDefaultRegistry()
+    const started: string[] = []
+    const gates: Array<() => void> = []
+    const resultPromise = registerMCPServers(
+      registry,
+      [
+        { name: 'one', transport: 'stdio', command: 'x' },
+        { name: 'two', transport: 'stdio', command: 'x' },
+        { name: 'off', transport: 'stdio', command: 'x', enabled: false },
+      ],
+      {
+        createTransport: (config) => {
+          started.push(config.name)
+          const fake = makeSessionTransport()
+          const original = fake.transport.send.bind(fake.transport)
+          fake.transport.send = (msg) => {
+            if (msg.method === 'initialize') {
+              gates.push(() => original(msg))
+              return
+            }
+            original(msg)
+          }
+          return fake.transport
+        },
+      },
+    )
+    expect(started).toEqual(['one', 'two'])
+    expect(gates).toHaveLength(2)
+    for (const open of gates) open()
+    const result = await resultPromise
+    expect(result.failures).toEqual([])
+    expect(result.sessions.map((s) => s.name)).toEqual(['one', 'two'])
+  })
+
+  it('refreshDirtyMCPSessions replaces tools after notifications/tools/list_changed', async () => {
+    const registry: ToolRegistry = createDefaultRegistry()
+    const handlers: Array<(m: MCPIncoming) => void> = []
+    const sent: Array<{ method: string; id?: number }> = []
+    const replies: Record<string, unknown> = {
+      initialize: { protocolVersion: '2025-03-26' },
+      'tools/list': { tools: [ECHO_TOOL] },
+    }
+    const transport = {
+      send: (msg: { method: string; id?: number }) => {
+        sent.push(msg)
+        for (const h of handlers)
+          h({ jsonrpc: '2.0', id: msg.id ?? 0, result: replies[msg.method] ?? {} })
+      },
+      onMessage: (h: (m: MCPIncoming) => void) => {
+        handlers.push(h)
+      },
+      onClose: () => {},
+      close: vi.fn(),
+    } as MCPTransport
+    const { sessions } = await registerMCPServers(
+      registry,
+      [{ name: 'srv', transport: 'stdio', command: 'x' }],
+      { createTransport: () => transport },
+    )
+    expect(registry.tools.has('mcp__srv__echo')).toBe(true)
+    for (const h of handlers) h({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+    expect(sessions[0]?.isDirty?.()).toBe(true)
+    replies['tools/list'] = {
+      tools: [{ ...ECHO_TOOL, name: 'fresh', description: 'Fresh tool' }],
+    }
+    await refreshDirtyMCPSessions(registry, sessions)
+    expect(sessions[0]?.isDirty?.()).toBe(false)
+    expect(registry.tools.has('mcp__srv__echo')).toBe(false)
+    expect(registry.tools.has('mcp__srv__fresh')).toBe(true)
+  })
+
   it('registers no tools when tools/list returns empty', async () => {
     const registry: ToolRegistry = createDefaultRegistry()
     const fake = scriptedTransport({ initialize: {}, 'tools/list': { tools: [] } })
@@ -238,6 +395,21 @@ describe('collectScopedMCPServers', () => {
       'g',
       'p',
     ])
+  })
+
+  it('skips enabled:false servers in scoped collection', () => {
+    const servers = collectScopedMCPServers(
+      {
+        global: {
+          mcpServers: [
+            { name: 'on', transport: 'stdio', command: 'x' },
+            { name: 'off', transport: 'stdio', command: 'y', enabled: false },
+          ],
+        },
+      },
+      true,
+    )
+    expect(servers.map((s) => s.name)).toEqual(['on'])
   })
 
   it('filters invalid entries and non-array values', () => {

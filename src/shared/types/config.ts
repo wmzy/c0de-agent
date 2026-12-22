@@ -6,6 +6,10 @@ type MCPServerConfig = {
   command?: string
   args?: string[]
   url?: string
+  env?: Record<string, string>
+  headers?: Record<string, string>
+  timeoutMs?: number
+  enabled?: boolean
 }
 
 type CompactionConfig = {

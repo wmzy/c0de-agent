@@ -146,7 +146,7 @@ export function summarizeProjectRisk(
       .sort()
     items.push({
       kind: 'mcp-enabled',
-      detail: `启用 MCP 服务器：${names.join('、')}（stdio 类会在本地执行命令）`,
+      detail: `启用 MCP 服务器：${names.join('、')}（stdio 类会在本地执行命令；env/headers/timeoutMs 等全部参数进入信任指纹）`,
     })
   }
 
@@ -256,13 +256,23 @@ function mcpCanonicalLines(raw: Partial<Config> | undefined): string[] {
       args?: unknown
       transport?: unknown
       url?: unknown
+      env?: unknown
+      headers?: unknown
+      timeoutMs?: unknown
+      enabled?: unknown
     }
-    const canonical = JSON.stringify({
+    const isRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+    const canonical = canonicalJson({
       name: typeof e.name === 'string' ? e.name : null,
       command: typeof e.command === 'string' ? e.command : null,
       args: Array.isArray(e.args) ? e.args : null,
       transport: typeof e.transport === 'string' ? e.transport : null,
       url: typeof e.url === 'string' ? e.url : null,
+      env: isRecord(e.env) ? e.env : null,
+      headers: isRecord(e.headers) ? e.headers : null,
+      timeoutMs: typeof e.timeoutMs === 'number' ? e.timeoutMs : null,
+      enabled: typeof e.enabled === 'boolean' ? e.enabled : null,
     })
     lines.push(`mcp:${canonical}`)
   }

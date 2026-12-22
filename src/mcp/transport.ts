@@ -11,7 +11,11 @@ type MCPTransport = {
   close: () => void
 }
 
-type SpawnFn = (command: string, args: string[]) => ChildProcessWithoutNullStreams
+type SpawnFn = (
+  command: string,
+  args: string[],
+  options?: { env?: NodeJS.ProcessEnv },
+) => ChildProcessWithoutNullStreams
 
 type FetchFn = (input: string, init: RequestInit) => Promise<Response>
 
@@ -32,8 +36,11 @@ function createStdioTransport(
   command: string,
   args: string[] = [],
   spawnFn: SpawnFn = spawn,
+  opts: { env?: Record<string, string> } = {},
 ): MCPTransport {
-  const child = spawnFn(command, args)
+  const child = spawnFn(command, args, {
+    env: { ...process.env, ...(opts.env ?? {}) },
+  })
   const io = wrapChildProcess(child, {
     childErrorLabel: '[mcp] stdio 子进程错误：',
     stdinErrorLabel: '[mcp] stdio 写入失败（服务器可能已退出）：',
@@ -105,12 +112,18 @@ async function parseSSEStream(
 
 function createHttpTransport(
   url: string,
-  opts: { sse?: boolean; fetchFn?: FetchFn } = {},
+  opts: {
+    sse?: boolean
+    fetchFn?: FetchFn
+    headers?: Record<string, string>
+    timeoutMs?: number
+  } = {},
 ): MCPTransport {
   const fetchFn = opts.fetchFn ?? (fetch as FetchFn)
   const handlers: Array<(msg: MCPIncoming) => void> = []
   const closeHandlers: Array<() => void> = []
   const controller = new AbortController()
+  const timeoutMs = opts.timeoutMs !== undefined && opts.timeoutMs > 0 ? opts.timeoutMs : undefined
   let closed = false
 
   const emit = (msg: MCPIncoming): void => {
@@ -119,15 +132,29 @@ function createHttpTransport(
 
   const send = (msg: JSONRPCRequest | JSONRPCNotification): void => {
     void (async () => {
+      const requestController = new AbortController()
+      let timedOut = false
+      const onCloseAbort = (): void => requestController.abort()
+      if (controller.signal.aborted) requestController.abort()
+      else controller.signal.addEventListener('abort', onCloseAbort, { once: true })
+      const timer =
+        timeoutMs !== undefined
+          ? setTimeout(() => {
+              if (closed) return
+              timedOut = true
+              requestController.abort()
+            }, timeoutMs)
+          : undefined
       try {
         const res = await fetchFn(url, {
           method: 'POST',
           headers: {
+            ...(opts.headers ?? {}),
             'content-type': 'application/json',
             accept: opts.sse ? 'text/event-stream' : 'application/json, text/event-stream',
           },
           body: JSON.stringify(msg),
-          signal: controller.signal,
+          signal: requestController.signal,
         })
         if (!res.ok) {
           emit(errorResponse(msg, `MCP HTTP ${res.status}: ${res.statusText}`))
@@ -151,7 +178,14 @@ function createHttpTransport(
             () => receivedResponse,
           )
           if (!receivedResponse && !closed) {
-            emit(errorResponse(msg, 'MCP stream ended before response'))
+            emit(
+              errorResponse(
+                msg,
+                timedOut
+                  ? `MCP HTTP request timed out after ${timeoutMs}ms`
+                  : 'MCP stream ended before response',
+              ),
+            )
           }
         } else {
           const parsed = (await res.json()) as MCPIncoming
@@ -159,7 +193,15 @@ function createHttpTransport(
         }
       } catch (err) {
         if (closed) return
-        emit(errorResponse(msg, errorMessage(err)))
+        emit(
+          errorResponse(
+            msg,
+            timedOut ? `MCP HTTP request timed out after ${timeoutMs}ms` : errorMessage(err),
+          ),
+        )
+      } finally {
+        if (timer !== undefined) clearTimeout(timer)
+        controller.signal.removeEventListener('abort', onCloseAbort)
       }
     })()
   }
@@ -186,13 +228,22 @@ function buildTransport(config: {
   command?: string
   args?: string[]
   url?: string
+  env?: Record<string, string>
+  headers?: Record<string, string>
+  timeoutMs?: number
 }): MCPTransport {
   if (config.transport === 'stdio') {
     if (!config.command) throw new Error('stdio transport requires "command"')
-    return createStdioTransport(config.command, config.args ?? [])
+    return createStdioTransport(config.command, config.args ?? [], spawn, {
+      ...(config.env ? { env: config.env } : {}),
+    })
   }
   if (!config.url) throw new Error(`${config.transport} transport requires "url"`)
-  return createHttpTransport(config.url, { sse: config.transport === 'sse' })
+  return createHttpTransport(config.url, {
+    sse: config.transport === 'sse',
+    ...(config.headers ? { headers: config.headers } : {}),
+    ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
+  })
 }
 
 export type { FetchFn, MCPTransport, SpawnFn }

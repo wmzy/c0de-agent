@@ -91,6 +91,15 @@ describe('createMCPClient', () => {
     expect(fake.sent[0]).toEqual({ jsonrpc: '2.0', method: 'notifications/initialized' })
   })
 
+  it('invokes onToolsChanged for notifications/tools/list_changed only', () => {
+    const fake = makeFakeTransport()
+    const onToolsChanged = vi.fn()
+    createMCPClient(fake.transport, { onToolsChanged })
+    fake.emit({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })
+    fake.emit({ jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } })
+    expect(onToolsChanged).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects all pending requests when the transport closes', async () => {
     const fake = makeFakeTransport()
     const client = createMCPClient(fake.transport)

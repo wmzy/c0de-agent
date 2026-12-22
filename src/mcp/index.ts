@@ -21,9 +21,19 @@ async function connectMCPServer(
   opts: ConnectOptions = {},
 ): Promise<MCPSession> {
   const transport = opts.transport ?? (opts.createTransport ?? buildTransport)(config)
-  const client = createMCPClient(transport)
+  let dirty = false
+  const client = createMCPClient(transport, {
+    onToolsChanged: () => {
+      dirty = true
+    },
+  })
   try {
-    const timeoutMs = opts.timeoutMs ?? CONNECT_TIMEOUT_MS
+    const configuredTimeout = config.timeoutMs
+    const timeoutMs =
+      opts.timeoutMs ??
+      (configuredTimeout !== undefined && configuredTimeout > 0
+        ? configuredTimeout
+        : CONNECT_TIMEOUT_MS)
     await client.request(
       'initialize',
       {
@@ -38,13 +48,25 @@ async function connectMCPServer(
       | { tools?: MCPTool[] }
       | undefined
     const tools = Array.isArray(list?.tools) ? list.tools : []
-    return {
+    const session: MCPSession = {
       name: config.name,
       config,
       tools,
       request: (method, params, t) => client.request(method, params, t),
       close: () => client.close(),
+      isDirty: () => dirty,
+      refreshTools: async () => {
+        const refreshed = (await client.request('tools/list', undefined, timeoutMs)) as
+          | { tools?: MCPTool[] }
+          | undefined
+        const next = Array.isArray(refreshed?.tools) ? refreshed.tools : []
+        session.tools = next
+        dirty = false
+        return next
+      },
+      registeredTools: [],
     }
+    return session
   } catch (error) {
     client.close()
     throw error
@@ -80,25 +102,50 @@ async function registerMCPServers(
 ): Promise<RegisterResult> {
   const sessions: MCPSession[] = []
   const failures: string[] = []
-  for (const server of servers) {
-    try {
-      const session = await connectMCPServer(server, opts)
-      sessions.push(session)
-      for (const def of discoverTools(session)) {
-        registerTool(registry, def)
-      }
-      if (session.tools.length > 0) {
-        console.info(
-          `[mcp] 已连接 ${server.name}（${server.transport}），注册 ${session.tools.length} 个工具`,
-        )
-      }
-    } catch (error) {
-      const reason = errorMessage(error)
+  const active = servers.filter((server) => server.enabled !== false)
+  const outcomes = await Promise.allSettled(active.map((server) => connectMCPServer(server, opts)))
+  for (let i = 0; i < active.length; i++) {
+    const server = active[i]
+    const outcome = outcomes[i]
+    if (!server || !outcome) continue
+    if (outcome.status === 'rejected') {
+      const reason = errorMessage(outcome.reason)
       failures.push(`${server.name}: ${reason}`)
       console.warn(`[mcp] 连接 ${server.name} 失败，跳过该服务器：${reason}`)
+      continue
+    }
+    const session = outcome.value
+    sessions.push(session)
+    const defs = discoverTools(session)
+    for (const def of defs) {
+      registerTool(registry, def)
+    }
+    session.registeredTools = defs.map((d) => d.name)
+    if (session.tools.length > 0) {
+      console.info(
+        `[mcp] 已连接 ${server.name}（${server.transport}），注册 ${session.tools.length} 个工具`,
+      )
     }
   }
   return { sessions, failures }
+}
+
+async function refreshDirtyMCPSessions(
+  registry: ToolRegistry,
+  sessions: MCPSession[],
+): Promise<void> {
+  for (const session of sessions) {
+    if (!session.isDirty?.() || !session.refreshTools) continue
+    try {
+      await session.refreshTools()
+      for (const oldName of session.registeredTools ?? []) registry.tools.delete(oldName)
+      const defs = discoverTools(session)
+      for (const def of defs) registerTool(registry, def)
+      session.registeredTools = defs.map((d) => d.name)
+    } catch (error) {
+      console.warn(`[mcp] 刷新 ${session.name} 工具列表失败：${errorMessage(error)}`)
+    }
+  }
 }
 
 function collectScopedMCPServers(
@@ -112,6 +159,7 @@ function collectScopedMCPServers(
       if (entry === null || typeof entry !== 'object') continue
       const e = entry as MCPServerConfig
       if (typeof e.name !== 'string' || typeof e.transport !== 'string') continue
+      if (e.enabled === false) continue
       out.push(e)
     }
   }
@@ -128,5 +176,6 @@ export {
   connectMCPServer,
   disconnectMCPServer,
   discoverTools,
+  refreshDirtyMCPSessions,
   registerMCPServers,
 }

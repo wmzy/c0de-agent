@@ -10,13 +10,22 @@ type MCPClient = {
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 
-function createMCPClient(transport: MCPTransport): MCPClient {
+type MCPClientOptions = {
+  onToolsChanged?: () => void
+}
+
+function createMCPClient(transport: MCPTransport, opts: MCPClientOptions = {}): MCPClient {
   let nextId = 1
   const requests = createPendingRequests('MCP')
   let disposed = false
 
   transport.onMessage((msg: MCPIncoming) => {
-    if (!('id' in msg)) return
+    if (!('id' in msg)) {
+      if ('method' in msg && msg.method === 'notifications/tools/list_changed') {
+        opts.onToolsChanged?.()
+      }
+      return
+    }
     requests.settle(msg.id, (p) => {
       if (msg.error) {
         p.reject(
@@ -68,5 +77,5 @@ function createMCPClient(transport: MCPTransport): MCPClient {
   }
 }
 
-export type { MCPClient }
+export type { MCPClient, MCPClientOptions }
 export { createMCPClient, DEFAULT_REQUEST_TIMEOUT_MS }

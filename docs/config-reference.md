@@ -77,7 +77,18 @@
 
 ### `mcpServers[]`
 
-字段：`name`、`transport`（`'stdio' | 'sse' | 'http'`）、`command?`、`args?`、`url?`。stdin 类会在本地执行命令，属于信任门禁风险项。
+| 字段               | 类型                         | 说明                                                                    |
+| ------------------ | ---------------------------- | ----------------------------------------------------------------------- |
+| `name`             | `string`                     | 服务器名称（工具名 `mcp__<name>__<tool>`）                              |
+| `transport`        | `'stdio' \| 'sse' \| 'http'` | 传输方式                                                                |
+| `command` / `args` | `string` / `string[]`        | stdio 命令与参数（本地执行，触发信任风险项）                            |
+| `url`              | `string`                     | sse/http 端点                                                           |
+| `env`              | `Record<string, string>`     | stdio 子进程追加环境变量（与 `process.env` 合并）                       |
+| `headers`          | `Record<string, string>`     | sse/http 请求头（如 `Authorization`）                                   |
+| `timeoutMs`        | `number`                     | 单次请求/工具调用超时（缺省连接 30s、工具调用 120s）                    |
+| `enabled`          | `boolean`                    | `false` 时跳过连接（项目作用域默认仍计入打印/风险，切换会触发信任复检） |
+
+全部字段（含 `env`/`headers`/`timeoutMs`/`enabled`）进入项目信任指纹；声明 `annotations.readOnlyHint: true` 的远端工具自动放行，其余保持 `ask`。
 
 ### `lsp.servers.<name>`
 

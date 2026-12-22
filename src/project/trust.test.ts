@@ -346,6 +346,80 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
     expect(a).not.toBe(b)
   })
 
+  it('MCP 改 headers/env/timeoutMs/enabled → 指纹变化（新配置面不可绕过复检）', () => {
+    const base = {
+      mcpServers: [
+        {
+          name: 'remote-mcp',
+          transport: 'http',
+          url: 'https://example/mcp',
+          headers: { Authorization: 'Bearer a' },
+          env: { TOKEN: 'one' },
+          timeoutMs: 5000,
+          enabled: true,
+        },
+      ],
+    } as Partial<Config>
+    const baseFp = computeProjectRiskFingerprint(base)
+    const variants: Array<Partial<Config>> = [
+      {
+        mcpServers: [
+          {
+            name: 'remote-mcp',
+            transport: 'http',
+            url: 'https://example/mcp',
+            headers: { Authorization: 'Bearer b' },
+            env: { TOKEN: 'one' },
+            timeoutMs: 5000,
+            enabled: true,
+          },
+        ],
+      },
+      {
+        mcpServers: [
+          {
+            name: 'remote-mcp',
+            transport: 'http',
+            url: 'https://example/mcp',
+            headers: { Authorization: 'Bearer a' },
+            env: { TOKEN: 'two' },
+            timeoutMs: 5000,
+            enabled: true,
+          },
+        ],
+      },
+      {
+        mcpServers: [
+          {
+            name: 'remote-mcp',
+            transport: 'http',
+            url: 'https://example/mcp',
+            headers: { Authorization: 'Bearer a' },
+            env: { TOKEN: 'one' },
+            timeoutMs: 9000,
+            enabled: true,
+          },
+        ],
+      },
+      {
+        mcpServers: [
+          {
+            name: 'remote-mcp',
+            transport: 'http',
+            url: 'https://example/mcp',
+            headers: { Authorization: 'Bearer a' },
+            env: { TOKEN: 'one' },
+            timeoutMs: 5000,
+            enabled: false,
+          },
+        ],
+      },
+    ]
+    for (const variant of variants) {
+      expect(computeProjectRiskFingerprint(variant)).not.toBe(baseFp)
+    }
+  })
+
   it('LSP 同名改 initOptions/settings/rootMarkers → 指纹变化（都进入被 spawn 的服务器）', () => {
     const def = {
       command: 'node',

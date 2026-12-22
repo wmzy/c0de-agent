@@ -563,6 +563,8 @@
 
 **验收：** 带 `env`/`headers` 的服务器可配置；改 `headers` 后信任复检触发；只读工具不再逐次确认。
 
+- [x] 已完成（MCPServerConfig 新字段 + transport env/headers/timeout + 并行连接/disabled/refreshDirtyMCPSessions + readOnlyHint 自动放行 + 非文本占位 + MCPPanel 编辑 + trust 指纹覆盖）。
+
 **量：** S–M。
 
 ### Task A9 — 子 agent 实时面板 + 完成通知（M）

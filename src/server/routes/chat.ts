@@ -18,6 +18,7 @@ import { createSlashRegistry, isSlashCommandEnabled, parseSlashInput } from '../
 import { injectSteering } from '../../core/steering.js'
 import { createWorkflowRegistry, discoverWorkflows } from '../../core/workflows/index.js'
 import type { Registry } from '../../llm/registry.js'
+import { refreshDirtyMCPSessions } from '../../mcp/index.js'
 import { getProject } from '../../project/project.js'
 import { appendMessage, getEntries, getMessages, insertEntry } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
@@ -540,6 +541,9 @@ async function streamAgentRun(
   }
   let handedOff = false
   try {
+    if (ctx.mcpSessions && ctx.mcpSessions.length > 0) {
+      await refreshDirtyMCPSessions(ctx.toolRegistry, ctx.mcpSessions)
+    }
     if (isContinue) {
       const fresh = await getSession(ctx.db, sessionId)
       const lastStatus = fresh?.metadata.lastRun?.status

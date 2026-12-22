@@ -27,6 +27,7 @@ type MCPTool = {
   name: string
   description?: string
   inputSchema: JSONSchema
+  annotations?: { readOnlyHint?: boolean; [key: string]: unknown }
 }
 
 type MCPCallResult = {
@@ -40,6 +41,9 @@ type MCPSession = {
   tools: MCPTool[]
   request: (method: string, params?: unknown, timeoutMs?: number) => Promise<unknown>
   close: () => void
+  isDirty?: () => boolean
+  refreshTools?: () => Promise<MCPTool[]>
+  registeredTools?: string[]
 }
 
 export type {

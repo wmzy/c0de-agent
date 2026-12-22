@@ -1816,6 +1816,32 @@ describe('Settings — 完整配置表单覆盖', () => {
     expect(patch.mcpServers[0]?.args).toEqual(['npx', '-y'])
   })
 
+  it('MCP 新字段：env 与 timeoutMs 编辑后随保存提交，enabled 可关闭', async () => {
+    mockConfigApi({ update: { ok: true } })
+
+    renderSettings()
+    await waitFor(() => expect(screen.getByTestId('provider-add')).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId('mcp-add'))
+    fireEvent.change(screen.getByPlaceholderText('env（KEY=VALUE，逗号分隔）'), {
+      target: { value: 'FOO=1, BAR=2' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('timeout ms'), { target: { value: '15000' } })
+    fireEvent.click(screen.getByTestId('mcp-enabled'))
+    fireEvent.click(screen.getByTestId('settings-save'))
+    await waitFor(() => expect(configAPI.update).toHaveBeenCalled())
+    const patch = (configAPI.update as Mock).mock.calls[0]?.[0] as {
+      mcpServers: Array<{
+        env?: Record<string, string>
+        timeoutMs?: number
+        enabled?: boolean
+      }>
+    }
+    expect(patch.mcpServers[0]?.env).toEqual({ FOO: '1', BAR: '2' })
+    expect(patch.mcpServers[0]?.timeoutMs).toBe(15000)
+    expect(patch.mcpServers[0]?.enabled).toBe(false)
+  })
+
   it('MCP 面板提示与实现一致（不谎称未接入）', async () => {
     mockConfigApi()
 
@@ -2063,6 +2089,29 @@ describe('Settings — 完整配置表单覆盖', () => {
       tools: { enabled: string[] }
     }
     expect(args.tools.enabled).toEqual(['read', 'write', 'edit'])
+  })
+})
+
+describe('MCPPanel headers 编辑（HTTP 传输）', () => {
+  it('显示并解析逗号分隔的 Key=Value headers', () => {
+    const onMcpServersChange = vi.fn()
+    const server: MCPServerConfig = {
+      name: 'remote',
+      transport: 'http',
+      url: 'https://example/mcp',
+      headers: { Authorization: 'Bearer tok' },
+    }
+    render(<MCPPanel mcpServers={[server]} onMcpServersChange={onMcpServersChange} />)
+    const input = screen.getByPlaceholderText('headers（Key=Value，逗号分隔）') as HTMLInputElement
+    expect(input.value).toBe('Authorization=Bearer tok')
+    fireEvent.change(input, { target: { value: 'Authorization=Bearer tok, X-Trace=1' } })
+    const updater = onMcpServersChange.mock.calls.at(-1)?.[0] as (
+      prev: MCPServerConfig[],
+    ) => MCPServerConfig[]
+    expect(updater([server])[0]?.headers).toEqual({
+      Authorization: 'Bearer tok',
+      'X-Trace': '1',
+    })
   })
 })
 

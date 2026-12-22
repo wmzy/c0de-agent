@@ -60,6 +60,16 @@ describe('createStdioTransport', () => {
     expect(child.unref).toHaveBeenCalled()
   })
 
+  it('merges configured env over the parent environment when spawning stdio', () => {
+    const { child } = makeFakeChild()
+    const spawnFn = vi.fn(() => child)
+    createStdioTransport('node', ['x'], spawnFn, { env: { MCP_TOKEN: 'secret' } })
+    expect(spawnFn).toHaveBeenCalledTimes(1)
+    const options = (spawnFn.mock.calls[0] as unknown[])[2] as { env?: NodeJS.ProcessEnv }
+    expect(options?.env?.MCP_TOKEN).toBe('secret')
+    expect(options?.env?.PATH).toBe(process.env.PATH)
+  })
+
   it('survives EPIPE when writing to a child whose stdin was closed', async () => {
     const script =
       'const fs=require("fs");fs.closeSync(0);process.stdout.write("READY\\n");setInterval(()=>{},1000)'
@@ -144,6 +154,47 @@ describe('createHttpTransport', () => {
     expect(fetchFn.mock.calls[0]?.[1]?.headers).toMatchObject({
       accept: 'text/event-stream',
     })
+  })
+
+  it('sends configured headers alongside JSON-RPC headers', async () => {
+    const fetchFn = vi.fn(
+      async (_input: string, _init: RequestInit) =>
+        new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    )
+    const transport = createHttpTransport('http://x/mcp', {
+      fetchFn,
+      headers: { Authorization: 'Bearer secret', 'X-Trace': 'abc' },
+    })
+    transport.send({ jsonrpc: '2.0', id: 1, method: 'ping' })
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalled())
+    const headers = (fetchFn.mock.calls[0]?.[1]?.headers ?? {}) as Record<string, string>
+    expect(headers.Authorization).toBe('Bearer secret')
+    expect(headers['X-Trace']).toBe('abc')
+    expect(headers['content-type']).toBe('application/json')
+  })
+
+  it('times out a hung HTTP request and reports the timeout', async () => {
+    vi.useFakeTimers()
+    const fetchFn = vi.fn(
+      (_input: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        }),
+    )
+    const transport = createHttpTransport('http://x/mcp', { fetchFn, timeoutMs: 100 })
+    const got: MCPIncoming[] = []
+    transport.onMessage((m) => got.push(m))
+    transport.send({ jsonrpc: '2.0', id: 7, method: 'ping' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({
+      id: 7,
+      error: { message: expect.stringContaining('timed out after 100ms') },
+    })
+    vi.useRealTimers()
   })
 
   it('emits an error response when the request itself fails', async () => {
