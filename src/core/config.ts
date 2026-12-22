@@ -20,6 +20,15 @@ import { encryptSecret, isEncryptedSecret } from './secret.js'
 
 const GLOBAL_CONFIG_DIR = '.c0de'
 const CONFIG_FILENAME = 'config.json'
+const ENV_REF_RE = /^\$([A-Z_][A-Z0-9_]*)$/
+
+function isEnvRef(value: unknown): value is string {
+  return typeof value === 'string' && ENV_REF_RE.test(value)
+}
+
+function envRefName(value: string): string {
+  return value.slice(1)
+}
 
 function resolveGlobalConfigDir(): string {
   const envDir = process.env.C0DE_CONFIG_DIR?.trim()
@@ -331,7 +340,12 @@ function redactSensitiveOnSave(data: Record<string, unknown>): Record<string, un
       out[key] = (val as unknown[]).map((p) => {
         if (p === null || typeof p !== 'object') return p
         const apiKey = (p as Record<string, unknown>).apiKey
-        if (typeof apiKey === 'string' && apiKey.length > 0 && !isEncryptedSecret(apiKey)) {
+        if (
+          typeof apiKey === 'string' &&
+          apiKey.length > 0 &&
+          !isEncryptedSecret(apiKey) &&
+          !isEnvRef(apiKey)
+        ) {
           return { ...(p as Record<string, unknown>), apiKey: encryptSecret(apiKey) }
         }
         return p
@@ -494,8 +508,10 @@ export {
   applyScopedPatch,
   collectUnknownConfigKeys,
   DEFAULT_CONFIG,
+  envRefName,
   GLOBAL_ONLY_USAGE_KEYS,
   isConfigSetFailure,
+  isEnvRef,
   KNOWN_CONFIG_KEYS,
   loadConfig,
   loadConfigScopes,

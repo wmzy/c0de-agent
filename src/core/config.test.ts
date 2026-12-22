@@ -181,6 +181,7 @@ describe('saveConfigScoped / loadConfig', () => {
         { name: 'demo', protocol: 'openai-compat', apiKey: 'sk-plain-key-123', baseURL: '' },
         { name: 'pre', protocol: 'openai-compat', apiKey: preEncrypted, baseURL: '' },
         { name: 'empty', protocol: 'openai-compat', apiKey: '', baseURL: '' },
+        { name: 'env', protocol: 'openai-compat', apiKey: '$OPENAI_API_KEY', baseURL: '' },
       ],
     })
     const onDisk = JSON.parse(readFileSync(join(tmp, '.c0de', 'config.json'), 'utf-8')) as {
@@ -191,6 +192,7 @@ describe('saveConfigScoped / loadConfig', () => {
     expect(decryptSecret(onDisk.providers[0]?.apiKey ?? '')).toBe('sk-plain-key-123')
     expect(onDisk.providers[1]?.apiKey).toBe(preEncrypted)
     expect(onDisk.providers[2]?.apiKey).toBe('')
+    expect(onDisk.providers[3]?.apiKey).toBe('$OPENAI_API_KEY')
   })
 
   it('saveConfigScoped 写入后配置文件权限为 600', async () => {

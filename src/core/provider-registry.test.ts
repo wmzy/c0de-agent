@@ -37,6 +37,28 @@ describe('buildRegistryFromConfig — 跨机密文兜底', () => {
   })
 })
 
+describe('buildRegistryFromConfig — apiKey 环境变量引用', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    delete process.env.C0DE_TEST_PROVIDER_KEY
+    delete process.env.C0DE_TEST_MISSING_KEY
+  })
+
+  it('$ENV_NAME 引用解析为环境变量值', () => {
+    process.env.C0DE_TEST_PROVIDER_KEY = 'sk-x'
+    const registry = buildRegistryFromConfig(configWithProvider('$C0DE_TEST_PROVIDER_KEY'))
+    expect(resolveRoute(registry, 'demo', 'demo-model').route.auth.apiKey).toBe('sk-x')
+  })
+
+  it('环境变量缺失时跳过该 provider 并告警', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const registry = buildRegistryFromConfig(configWithProvider('$C0DE_TEST_MISSING_KEY'))
+    expect(() => resolveRoute(registry, 'demo', 'demo-model')).toThrow()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('C0DE_TEST_MISSING_KEY')
+  })
+})
+
 describe('buildRegistryFromConfig — 畸形条目读取侧自愈', () => {
   it('null 条目与 baseURL 非字符串条目被跳过，不抛错且不波及正常 provider', () => {
     const config = {

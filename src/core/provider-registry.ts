@@ -8,6 +8,7 @@ import {
 } from '../llm/registry.js'
 import type { Config } from '../shared/types/config.js'
 import type { ProviderConfig } from '../shared/types/llm.js'
+import { envRefName, isEnvRef } from './config.js'
 import { getLogger } from './logger.js'
 import { decryptSecretSafe } from './secret.js'
 
@@ -25,12 +26,25 @@ function registerProviderFromConfig(registry: Registry, p: ProviderConfig): void
   if (!isValidProviderEntry(p)) return
   const name = p.name || (p as { _tag?: string })._tag
   if (!name) return
-  const apiKey = typeof p.apiKey === 'string' && p.apiKey ? decryptSecretSafe(p.apiKey) : p.apiKey
-  if (p.apiKey && apiKey === undefined) {
-    logger.warn(
-      `provider "${name}" 的 apiKey 无法在本机解密（配置来自其他机器或密文损坏），已跳过注册，请重新设置`,
-    )
-    return
+  let apiKey: string | undefined
+  if (isEnvRef(p.apiKey)) {
+    const envName = envRefName(p.apiKey)
+    const envValue = process.env[envName]
+    if (envValue === undefined || envValue.length === 0) {
+      logger.warn(
+        `provider "${name}" 的 apiKey 引用环境变量 ${envName}，但该变量未设置，已跳过注册`,
+      )
+      return
+    }
+    apiKey = envValue
+  } else {
+    apiKey = typeof p.apiKey === 'string' && p.apiKey ? decryptSecretSafe(p.apiKey) : p.apiKey
+    if (p.apiKey && apiKey === undefined) {
+      logger.warn(
+        `provider "${name}" 的 apiKey 无法在本机解密（配置来自其他机器或密文损坏），已跳过注册，请重新设置`,
+      )
+      return
+    }
   }
   const path = p.baseURL.replace(/\/+$/, '').endsWith('/v1') ? '/chat/completions' : undefined
   registerProvider(registry, {

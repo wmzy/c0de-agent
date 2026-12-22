@@ -416,9 +416,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`config.test.ts`：`apiKey: '$OPENAI_API_KEY'` 保存配置后不被加密、文件保持 `$OPENAI_API_KEY`；`provider-registry.test.ts`：`process.env.OPENAI_API_KEY='sk-x'` 时注册后 route apiKey 为 `sk-x`，未设置时跳过该 provider 并 `logger.warn`。
-- [ ] 2. 约定 `^\$[A-Z_][A-Z0-9_]*$` 为 env 引用（`config.ts` 新增 `isEnvRef` helper）；保存时跳过加密（`config.ts:302-304`）；校验接受字符串引用。
-- [ ] 3. `provider-registry.ts` 注册时解析（在 `decryptSecretSafe` 之前）：`const raw = p.apiKey`; 若 `isEnvRef(raw)` → `process.env[name]`；缺失则 warn + skip（不注册半残 provider）。
+- [x] 1. 失败测试：`config.test.ts`：`apiKey: '$OPENAI_API_KEY'` 保存配置后不被加密、文件保持 `$OPENAI_API_KEY`；`provider-registry.test.ts`：`process.env.OPENAI_API_KEY='sk-x'` 时注册后 route apiKey 为 `sk-x`，未设置时跳过该 provider 并 `logger.warn`。
+- [x] 2. 约定 `^\$[A-Z_][A-Z0-9_]*$` 为 env 引用（`config.ts` 新增 `isEnvRef` helper）；保存时跳过加密（`config.ts:302-304`）；校验接受字符串引用。
+- [x] 3. `provider-registry.ts` 注册时解析（在 `decryptSecretSafe` 之前）：`const raw = p.apiKey`; 若 `isEnvRef(raw)` → `process.env[name]`；缺失则 warn + skip（不注册半残 provider）。
 
 **验收：** `pnpm test -- src/core/config.test.ts src/core/provider-registry.test.ts`
 
