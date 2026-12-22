@@ -257,4 +257,65 @@ describe('costUsdForCall precedence', () => {
       ),
     ).toBeNull()
   })
+
+  it('bills cached input tokens at the catalog cache-read price and the rest at input price', () => {
+    const cacheCatalog: ModelCatalog = {
+      openai: {
+        models: {
+          'cached-model': {
+            inputPricePerMTok: 2,
+            cacheReadPricePerMTok: 0.5,
+            outputPricePerMTok: 10,
+          },
+        },
+      },
+    }
+    const cost = costUsdForCall(
+      { providerId: 'openai' },
+      'cached-model',
+      { costPer1kInput: 0, costPer1kOutput: 0 },
+      { inputTokens: 1000, cacheReadTokens: 800, outputTokens: 100 },
+      cacheCatalog,
+    )
+    expect(cost).toBeCloseTo((200 * 2 + 800 * 0.5 + 100 * 10) / 1_000_000, 12)
+  })
+
+  it('falls back to the input price for cached tokens when no cache-read price exists', () => {
+    const noCachePrice: ModelCatalog = {
+      openai: { models: { 'plain-model': { inputPricePerMTok: 2, outputPricePerMTok: 10 } } },
+    }
+    const cost = costUsdForCall(
+      { providerId: 'openai' },
+      'plain-model',
+      { costPer1kInput: 0, costPer1kOutput: 0 },
+      { inputTokens: 1000, cacheReadTokens: 800, outputTokens: 100 },
+      noCachePrice,
+    )
+    expect(cost).toBeCloseTo((1000 * 2 + 100 * 10) / 1_000_000, 12)
+  })
+
+  it('prefers configured cacheReadCostPer1kInput over catalog cache-read price', () => {
+    const cacheCatalog: ModelCatalog = {
+      openai: {
+        models: {
+          'cached-model': {
+            inputPricePerMTok: 2,
+            cacheReadPricePerMTok: 0.5,
+            outputPricePerMTok: 10,
+          },
+        },
+      },
+    }
+    const cost = costUsdForCall(
+      { providerId: 'openai' },
+      'cached-model',
+      { costPer1kInput: 0.002, costPer1kOutput: 0.008, cacheReadCostPer1kInput: 0.0005 },
+      { inputTokens: 1000, cacheReadTokens: 800, outputTokens: 100 },
+      cacheCatalog,
+    )
+    expect(cost).toBeCloseTo(
+      (200 / 1000) * 0.002 + (800 / 1000) * 0.0005 + (100 / 1000) * 0.008,
+      12,
+    )
+  })
 })

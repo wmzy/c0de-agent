@@ -31,8 +31,15 @@ export function createLlmUsageListener(opts: SideUsageOptions): LlmUsageListener
         {
           costPer1kInput: capabilities.costPer1kInput,
           costPer1kOutput: capabilities.costPer1kOutput,
+          ...(capabilities.cacheReadCostPer1kInput !== undefined
+            ? { cacheReadCostPer1kInput: capabilities.cacheReadCostPer1kInput }
+            : {}),
         },
-        { inputTokens: usage.inputTokens, outputTokens: usage.outputTokens },
+        {
+          inputTokens: usage.inputTokens,
+          outputTokens: usage.outputTokens,
+          cacheReadTokens: usage.cacheRead ?? 0,
+        },
       )
     } catch {}
     void recordDirectUsage(db, {

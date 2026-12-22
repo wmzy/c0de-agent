@@ -194,9 +194,9 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`model-catalog.test.ts`）：`inputTokens=1000, cacheReadTokens=800, outputTokens=100`，目录 `inputPricePerMTok=2, cacheReadPricePerMTok=0.5, outputPricePerMTok=10` → 成本 = `(200×2 + 800×0.5 + 100×10)/1e6`；无 cacheRead 单价时按 input 单价计（保持旧行为不低报）。
-- [ ] 2. `costUsdForCall` 的 `tokens` 增 `cacheReadTokens?: number`；优先级：配置 `cacheReadCostPer1kInput` > 目录 `cacheReadPricePerMTok` > input 单价。
-- [ ] 3. 两个调用点传 `cacheReadTokens: usage.cacheRead ?? 0`。
+- [x] 1. 失败测试（`model-catalog.test.ts`）：`inputTokens=1000, cacheReadTokens=800, outputTokens=100`，目录 `inputPricePerMTok=2, cacheReadPricePerMTok=0.5, outputPricePerMTok=10` → 成本 = `(200×2 + 800×0.5 + 100×10)/1e6`；无 cacheRead 单价时按 input 单价计（保持旧行为不低报）。
+- [x] 2. `costUsdForCall` 的 `tokens` 增 `cacheReadTokens?: number`；优先级：配置 `cacheReadCostPer1kInput` > 目录 `cacheReadPricePerMTok` > input 单价。
+- [x] 3. 两个调用点传 `cacheReadTokens: usage.cacheRead ?? 0`。
 
 **验收：** `pnpm test -- src/llm/model-catalog.test.ts src/core/side-usage.test.ts`
 

@@ -342,8 +342,11 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
         {
           costPer1kInput: capabilities.costPer1kInput,
           costPer1kOutput: capabilities.costPer1kOutput,
+          ...(capabilities.cacheReadCostPer1kInput !== undefined
+            ? { cacheReadCostPer1kInput: capabilities.cacheReadCostPer1kInput }
+            : {}),
         },
-        { inputTokens, outputTokens },
+        { inputTokens, outputTokens, cacheReadTokens: collected.usage?.cacheRead ?? 0 },
       )
     } catch {}
 

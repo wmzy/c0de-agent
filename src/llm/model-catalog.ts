@@ -129,21 +129,40 @@ export function resolveModelCatalogEntry(
 export function costUsdForCall(
   providerRef: ProviderRef,
   modelId: string,
-  configured: { readonly costPer1kInput: number; readonly costPer1kOutput: number },
-  tokens: { readonly inputTokens: number; readonly outputTokens: number },
+  configured: {
+    readonly costPer1kInput: number
+    readonly costPer1kOutput: number
+    readonly cacheReadCostPer1kInput?: number
+  },
+  tokens: {
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly cacheReadTokens?: number
+  },
   catalog: ModelCatalog = MODEL_CATALOG,
 ): number | null {
-  if (configured.costPer1kInput > 0 || configured.costPer1kOutput > 0) {
+  const cacheReadTokens = Math.max(tokens.cacheReadTokens ?? 0, 0)
+  const uncachedInputTokens = Math.max(tokens.inputTokens - cacheReadTokens, 0)
+  if (
+    configured.costPer1kInput > 0 ||
+    configured.costPer1kOutput > 0 ||
+    configured.cacheReadCostPer1kInput !== undefined
+  ) {
+    const cacheReadPrice = configured.cacheReadCostPer1kInput ?? configured.costPer1kInput
     return (
-      (tokens.inputTokens / 1000) * configured.costPer1kInput +
+      (uncachedInputTokens / 1000) * configured.costPer1kInput +
+      (cacheReadTokens / 1000) * cacheReadPrice +
       (tokens.outputTokens / 1000) * configured.costPer1kOutput
     )
   }
   const entry = resolveModelCatalogEntry(providerRef, modelId, catalog)
   if (entry === null) return null
   if (entry.inputPricePerMTok === undefined && entry.outputPricePerMTok === undefined) return null
+  const inputPrice = entry.inputPricePerMTok ?? 0
+  const cacheReadPrice = entry.cacheReadPricePerMTok ?? inputPrice
   return (
-    (tokens.inputTokens / 1_000_000) * (entry.inputPricePerMTok ?? 0) +
+    (uncachedInputTokens / 1_000_000) * inputPrice +
+    (cacheReadTokens / 1_000_000) * cacheReadPrice +
     (tokens.outputTokens / 1_000_000) * (entry.outputPricePerMTok ?? 0)
   )
 }
