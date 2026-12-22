@@ -109,6 +109,10 @@ c0de chat --allow write,bash "修复这个函数"
 # 更新检查
 c0de update --check
 
+# ACP 编辑器集成（Zed 等）：stdio JSON-RPC，支持 initialize / session/new /
+# session/prompt / session/update / session/request_permission / session/cancel
+c0de acp
+
 # 信任项目目录：启用其项目级配置与 .c0de/plugins（克隆仓库审查后显式执行；
 # 含风险配置时需 --yes——不带 --yes 会先打印风险清单供审查）
 c0de trust /path/to/cloned-repo --yes

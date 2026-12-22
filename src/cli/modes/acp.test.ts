@@ -4,6 +4,7 @@ import {
   formatACPEvent,
   formatACPResponse,
   parseACPRequest,
+  parseACPResponse,
   runAcpLoop,
 } from './acp.js'
 
@@ -109,5 +110,83 @@ describe('runAcpLoop', () => {
     )
     expect(byId.get(2)?.result).toEqual({ ok: true })
     expect(byId.get(1)?.result).toEqual({ text: 'done' })
+  })
+})
+
+describe('ACP responses and outgoing requests', () => {
+  it('parses JSON-RPC responses and ignores requests', () => {
+    expect(
+      parseACPResponse(JSON.stringify({ jsonrpc: '2.0', id: 'acp-1', result: { ok: true } })),
+    ).toEqual({ id: 'acp-1', result: { ok: true } })
+    expect(
+      parseACPResponse(
+        JSON.stringify({ jsonrpc: '2.0', id: 2, error: { code: -1, message: 'nope' } }),
+      ),
+    ).toEqual({ id: 2, error: { code: -1, message: 'nope' } })
+    expect(parseACPResponse(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'x' }))).toBeNull()
+    expect(parseACPResponse('bad')).toBeNull()
+  })
+
+  it('routes agent-to-client requests and resolves their responses', async () => {
+    const written: string[] = []
+    async function* reader() {
+      yield JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'session/prompt',
+        params: { sessionId: 's1', prompt: [{ type: 'text', text: 'hi' }] },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      yield JSON.stringify({
+        jsonrpc: '2.0',
+        id: 'acp-1',
+        result: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+      })
+    }
+    await runAcpLoop({
+      reader: reader(),
+      writer: (s) => written.push(s),
+      handlers: {
+        'session/prompt': async (_params, ctx) => {
+          const answer = await ctx?.request('session/request_permission', { sessionId: 's1' })
+          return { stopReason: 'end_turn', answer: answer as Record<string, unknown> }
+        },
+      },
+    })
+    const messages = written.map((line) => JSON.parse(line) as Record<string, unknown>)
+    const outgoing = messages.find((m) => m.id === 'acp-1')
+    expect(outgoing?.method).toBe('session/request_permission')
+    const response = messages.find((m) => m.id === 1)
+    expect(response?.result).toEqual({
+      stopReason: 'end_turn',
+      answer: { outcome: { outcome: 'selected', optionId: 'allow_once' } },
+    })
+  })
+
+  it('rejects pending outgoing request on timeout', async () => {
+    const written: string[] = []
+    async function* reader() {
+      yield JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'session/prompt',
+        params: {},
+      })
+      await new Promise((resolve) => setTimeout(resolve, 30))
+    }
+    await runAcpLoop({
+      reader: reader(),
+      writer: (s) => written.push(s),
+      handlers: {
+        'session/prompt': async (_params, ctx) => {
+          await ctx?.request('session/request_permission', {}, { timeoutMs: 5 })
+          return {}
+        },
+      },
+    })
+    const response = written
+      .map((line) => JSON.parse(line) as { id?: unknown; error?: { message: string } })
+      .find((m) => m.id === 1)
+    expect(response?.error?.message).toContain('timed out')
   })
 })

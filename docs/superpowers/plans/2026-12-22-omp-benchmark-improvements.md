@@ -727,6 +727,8 @@
 
 **验收：** 与规范样例会话互通；现有 CLI 测试通过。
 
+- [x] 已完成（`initialize` 协议版本/能力/agentInfo；`session/new`、`session/prompt`（prompt text blocks、`session/update` 的 agent_message_chunk/agent_thought_chunk/tool_call/tool_call_update 映射、stopReason）、`session/cancel`；双向 JSON-RPC 支持 agent→client `session/request_permission` 请求并在 ask 权限时桥接；保留 `session/create|list|chat|abort` 兼容别名；`SIGTERM/SIGHUP` 关闭 reader、中止在途 prompt 并写 `lastRun.status='interrupted'`；客户端 fs/terminal 能力按计划可选未接线；测试覆盖 initialize/new/prompt/cancel/permission/信号中断/请求响应路由）。
+
 **量：** M。
 
 ### Task C9 — `release.yml` 触发路径与 concurrency（S，与 C1 同批）
