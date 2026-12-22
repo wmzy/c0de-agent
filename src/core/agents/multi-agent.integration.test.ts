@@ -257,7 +257,10 @@ describe('multi-agent integration', () => {
         )
         .filter((p) => p.tool === 'yield')
       const invalid = yieldResults.find(
-        (p) => p.output._tag === 'error' && p.output.error.includes('outputSchema'),
+        (p) =>
+          p.output._tag === 'error' &&
+          (p.output.error.includes('outputSchema') ||
+            p.output.error.includes('Invalid input for "yield"')),
       )
       expect(invalid).toBeTruthy()
       expect(

@@ -583,6 +583,8 @@
 
 **验收：** 带 `outputSchema` 的子 agent 的 yield 工具 schema 即该对象；错误输出能触发重试。
 
+- [x] 已完成（`createYieldTool(outputSchema)` + 子 agent 工具表替换 yield + 内部校验/重试上限 3；多 agent 集成测试与 yield/task 单测覆盖）。
+
 **量：** S。
 
 ### Task B5 — 追加指令/排队（S–M）

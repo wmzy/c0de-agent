@@ -96,6 +96,28 @@ describe('taskTool', () => {
     expect(result._tag).toBe('error')
     if (result._tag === 'error') expect(result.error).toMatch(/sub.?agent|runner|not/i)
   })
+
+  it('forwards schema-validated structured data returned by a sub-agent', async () => {
+    const runSubAgent = vi.fn(
+      async (): Promise<SubAgentResult> => ({
+        _tag: 'success',
+        output: 'reviewed',
+        sessionId: 'child-reviewer',
+        data: { findings: [], summary: 'ok' },
+      }),
+    )
+    const result = await taskTool.execute(
+      { subagent_type: 'reviewer', prompt: 'review diff' },
+      ctxWith(runSubAgent),
+    )
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.metadata).toMatchObject({
+        sessionId: 'child-reviewer',
+        data: { findings: [], summary: 'ok' },
+      })
+    }
+  })
 })
 
 describe('taskTool subagent_type + batch', () => {

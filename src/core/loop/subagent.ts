@@ -6,7 +6,7 @@ import type { JSONSchema } from '../../shared/types/base.js'
 import type { Session } from '../../shared/types/message.js'
 import type { SubAgentRequest, SubAgentResult } from '../../shared/types/tool.js'
 import { errorMessage, headChars } from '../../shared/utils/string.js'
-import { validateInput } from '../../tools/validate.js'
+import { createYieldTool } from '../../tools/builtin/yield.js'
 import { abortAgent, createAgent, runAgent } from '../agent.js'
 import { mapWithConcurrencyLimit } from '../agents/parallel.js'
 import { getLogger } from '../logger.js'
@@ -97,19 +97,16 @@ export async function runSubAgent(
     ...(request.model ? { model: request.model } : {}),
   }
 
+  const childToolRegistry = {
+    tools: new Map(deps.toolRegistry.tools),
+    factories: deps.toolRegistry.factories,
+  }
+  childToolRegistry.tools.set('yield', createYieldTool(def.outputSchema as JSONSchema | undefined))
   const childDeps: LoopDeps = {
     ...deps,
     cwd: childCwd,
+    toolRegistry: childToolRegistry,
     _subagentYieldCollector: (data: unknown) => {
-      if (def.outputSchema) {
-        const result = validateInput(def.outputSchema as JSONSchema, data)
-        if (!result.valid) {
-          throw new Error(
-            `yield data does not match the agent's outputSchema: ${result.error}. ` +
-              'Call yield again with data that satisfies the schema.',
-          )
-        }
-      }
       yielded.push(data)
     },
     _subagentDepth: childDepth,
