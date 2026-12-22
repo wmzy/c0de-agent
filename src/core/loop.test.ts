@@ -1,4 +1,7 @@
 import { getEventListeners } from 'node:events'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DB } from '../db/client.js'
@@ -394,6 +397,7 @@ describe('agentLoop', () => {
     const messages = await getMessages(db, session.id)
     const state = makeState(session, messages)
     state.config.tools = ['read', 'write', 'propose_plan']
+    const blockedPath = join(tmpdir(), `c0de-plan-blocked-${Date.now()}.txt`)
     let mode: 'normal' | 'plan' = 'plan'
     const approved: Array<{ sessionId: string; plan: string }> = []
     const requests: ChatRequest[] = []
@@ -407,7 +411,7 @@ describe('agentLoop', () => {
           yield {
             _tag: 'tool_call_end',
             id: 'tc1',
-            argumentsFinal: JSON.stringify({ path: 'blocked.txt', content: 'x' }),
+            argumentsFinal: JSON.stringify({ path: blockedPath, content: 'x' }),
           } as const
           yield { _tag: 'tool_call_start', id: 'tc2', name: 'propose_plan' } as const
           yield {
@@ -452,6 +456,7 @@ describe('agentLoop', () => {
     if (writeEnd?.result._tag === 'error') {
       expect(writeEnd.result.error).toContain('Plan 模式')
     }
+    expect(existsSync(blockedPath)).toBe(false)
     const planEnd = ends.find((e) => e.id === 'tc2')
     expect(planEnd?.result._tag).toBe('success')
     expect(approved).toEqual([{ sessionId: session.id, plan: '1. 修改 src/a.ts\n2. 运行测试' }])
