@@ -575,6 +575,8 @@
 
 **验收：** 并行 task 时面板实时显示状态；空闲会话的子 agent 完成后下一条消息能看到结果摘要。
 
+- [x] 已完成（SubagentPanel + 事件模型/当前工具/耗时 + `/api/agents/active` 轮询合并 + 空闲父会话待发通知 metadata 并在下轮 chat steering 注入）。
+
 **量：** M。
 
 ### Task A10 — `yield` 按 `outputSchema` 暴露参数（S）

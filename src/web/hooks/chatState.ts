@@ -12,6 +12,10 @@ export type SubagentInfo = {
   agentType: string
   description: string
   status: 'running' | 'completed' | 'failed'
+  model?: string
+  startedAt?: number
+  currentTool?: string
+  endedAt?: number
 }
 
 export type PendingPermission = { toolCallId: string; tool: string; input: unknown }
@@ -222,18 +226,38 @@ export function reduceChatEvent(state: ChatState, event: AgentEvent): ChatState 
           agentType: event.agentType,
           description: event.description,
           status: 'running' as const,
+          ...(event.model ? { model: event.model } : {}),
+          ...(event.startedAt !== undefined
+            ? { startedAt: event.startedAt }
+            : { startedAt: Date.now() }),
         },
       ]
       return { ...state, subagents }
     }
-    case 'subagent_progress':
-      return state
+    case 'subagent_progress': {
+      let changed = false
+      const subagents = state.subagents.map((s) => {
+        if (s.childId !== event.childId) return s
+        changed = true
+        return {
+          ...s,
+          status: event.status,
+          ...(event.toolName ? { currentTool: event.toolName } : {}),
+        }
+      })
+      return changed ? { ...state, subagents } : state
+    }
     case 'progress':
       return { ...state, workflowProgress: { message: event.message, detail: event.detail } }
     case 'subagent_end': {
       const subagents = state.subagents.map((s) =>
         s.childId === event.childId
-          ? { ...s, status: (event.success ? 'completed' : 'failed') as 'completed' | 'failed' }
+          ? {
+              ...s,
+              status: (event.success ? 'completed' : 'failed') as 'completed' | 'failed',
+              endedAt: Date.now(),
+              currentTool: undefined,
+            }
           : s,
       )
       return { ...state, subagents }

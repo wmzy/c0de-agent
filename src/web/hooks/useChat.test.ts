@@ -2148,6 +2148,42 @@ describe('useChat 在途响应的世代守卫', () => {
     expect(h.chatCalls()).toBe(1)
   })
 
+  it('reduceChatEvent: subagent_start/progress/end 记录模型、当前工具与耗时', () => {
+    const started = reduceChatEvent(base, {
+      _tag: 'subagent_start',
+      childId: 'c1',
+      agentType: 'coder',
+      description: 'build feature',
+      background: false,
+      model: 'gpt-4o',
+      startedAt: 100,
+    })
+    expect(started.subagents[0]).toEqual({
+      childId: 'c1',
+      agentType: 'coder',
+      description: 'build feature',
+      status: 'running',
+      model: 'gpt-4o',
+      startedAt: 100,
+    })
+    const progressed = reduceChatEvent(started, {
+      _tag: 'subagent_progress',
+      childId: 'c1',
+      toolName: 'bash',
+      status: 'running',
+    })
+    expect(progressed.subagents[0]?.currentTool).toBe('bash')
+    const ended = reduceChatEvent(progressed, {
+      _tag: 'subagent_end',
+      childId: 'c1',
+      agentType: 'coder',
+      success: false,
+    })
+    expect(ended.subagents[0]?.status).toBe('failed')
+    expect(ended.subagents[0]?.endedAt).toBeGreaterThanOrEqual(100)
+    expect(ended.subagents[0]?.currentTool).toBeUndefined()
+  })
+
   it('reduceChatEvent: ask_required 设置 pendingAsk，ask_resolved 仅清除匹配 askId', () => {
     const questions = [{ id: 'q', label: 'Q', type: 'text' as const }]
     const asked = reduceChatEvent(base, { _tag: 'ask_required', askId: 'a1', questions })

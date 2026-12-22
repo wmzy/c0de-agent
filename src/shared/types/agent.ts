@@ -122,6 +122,8 @@ type AgentEvent =
       agentType: string
       description: string
       background: boolean
+      model?: string
+      startedAt?: number
     }
   | {
       _tag: 'subagent_progress'

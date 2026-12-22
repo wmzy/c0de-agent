@@ -1,5 +1,9 @@
 import { appendMessage, buildTaskNotification } from '../../session/message.js'
-import { createSession, updateSessionLastRun } from '../../session/session.js'
+import {
+  appendPendingSubagentNotice,
+  createSession,
+  updateSessionLastRun,
+} from '../../session/session.js'
 import { generateId } from '../../shared/index.js'
 import type { AgentEvent, AgentState } from '../../shared/types/agent.js'
 import type { JSONSchema } from '../../shared/types/base.js'
@@ -49,6 +53,8 @@ export async function runSubAgent(
     agentType: request.agentType,
     description: request.description ?? '',
     background: request.background ?? false,
+    model: request.model ?? def.model ?? parent.config.model,
+    startedAt: Date.now(),
   })
 
   let childSession: Session
@@ -158,6 +164,14 @@ export async function runSubAgent(
         childDeps,
       )) {
         events.push(ev)
+        if (ev._tag === 'tool_call_start') {
+          deps._subagentEventSink?.({
+            _tag: 'subagent_progress',
+            childId,
+            toolName: ev.tool,
+            status: 'running',
+          })
+        }
       }
       for (const ev of events) {
         if (ev._tag === 'error') {
@@ -225,12 +239,19 @@ export async function runSubAgent(
             ? { ok: true, output: result.output }
             : { ok: false, error: (result as { error: string }).error },
         )
-        await appendMessage(deps.db, parent.session.id, {
-          role: 'user',
-          content: [{ _tag: 'text', text: synthetic }],
-        }).catch((e) => {
-          logger.warn(`[subagent] background 通知消息持久化失败: ${errorMessage(e)}`)
-        })
+        const parentActive = deps.isSessionActive?.(parent.session.id) ?? true
+        if (parentActive) {
+          await appendMessage(deps.db, parent.session.id, {
+            role: 'user',
+            content: [{ _tag: 'text', text: synthetic }],
+          }).catch((e) => {
+            logger.warn(`[subagent] background 通知消息持久化失败: ${errorMessage(e)}`)
+          })
+        } else {
+          await appendPendingSubagentNotice(deps.db, parent.session.id, synthetic).catch((e) => {
+            logger.warn(`[subagent] background 通知入队失败: ${errorMessage(e)}`)
+          })
+        }
       })
       .catch((e) => {
         logger.warn(`[subagent] background 子 agent 执行失败: ${errorMessage(e)}`)

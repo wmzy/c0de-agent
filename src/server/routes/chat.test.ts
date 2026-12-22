@@ -15,6 +15,7 @@ import { fromDirectory, trustProject } from '../../project/project.js'
 import { appendMessage, getEntries } from '../../session/message.js'
 import { getLLMSegments } from '../../session/segments.js'
 import {
+  appendPendingSubagentNotice,
   createSession,
   getSession,
   listAllSessions,
@@ -1121,6 +1122,49 @@ describe('commands route', () => {
     expect(names).toContain('help')
     expect(names).toContain('clear')
     expect(names).toContain('model')
+  })
+})
+
+describe('pendingSubagentNotices 注入', () => {
+  it('下一次聊天开始把排队的后台子 agent 通知作为 steering 注入并清空 metadata', async () => {
+    const db = dbHandle
+    const session = await createSession(db, 'Test')
+    const captured: Array<{ role: string; content: unknown }> = []
+    const ctx = createServerContext({
+      db,
+      llmRegistry: createRegistry(),
+      chatStream: (
+        _ctx: unknown,
+        request: { messages: Array<{ role: string; content: unknown }> },
+      ): AsyncGenerator<StreamChunk> => {
+        for (const m of request.messages) captured.push(m)
+        return mockChatStream()
+      },
+    })
+    const app = createChatRoute(ctx)
+    await appendPendingSubagentNotice(
+      db,
+      session.id,
+      '<task id="c1" state="completed">\n<task_result>\nbg done\n</task_result>\n</task>',
+    )
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId: session.id, message: 'next message' }),
+    })
+    expect(res.status).toBe(200)
+    await res.text()
+    expect(
+      captured.some(
+        (m) =>
+          m.role === 'system' &&
+          typeof m.content === 'string' &&
+          m.content.includes('<task id="c1"') &&
+          m.content.includes('bg done'),
+      ),
+    ).toBe(true)
+    const row = await getSession(db, session.id)
+    expect(row?.metadata.pendingSubagentNotices).toBeUndefined()
   })
 })
 

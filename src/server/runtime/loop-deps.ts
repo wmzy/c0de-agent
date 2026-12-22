@@ -63,6 +63,7 @@ export async function buildLoopDeps(
           : 'Target session has no active run (finished, aborted, or never started). Only running agents can receive messages.',
       }
     },
+    isSessionActive: (sessionId) => ctx.agentManager.get(sessionId) !== undefined,
     approvePlan: async (sessionId, plan) => {
       await updateSessionMetadata(ctx.db, sessionId, (meta) => ({
         ...meta,

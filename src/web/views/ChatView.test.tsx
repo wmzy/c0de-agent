@@ -43,7 +43,10 @@ vi.mock('@/services/permission.js', () => ({
   subscribeModeChange: vi.fn(() => () => {}),
 }))
 vi.mock('@/services/agent.js', () => {
-  const agentAPI = { listAgents: vi.fn().mockResolvedValue({ agents: [] }) }
+  const agentAPI = {
+    listAgents: vi.fn().mockResolvedValue({ agents: [] }),
+    activeSubagents: vi.fn().mockResolvedValue({ active: [] }),
+  }
   return {
     agentAPI,
     agentsQueryOptions: () => ({

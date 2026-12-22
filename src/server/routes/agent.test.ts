@@ -49,6 +49,40 @@ describe('agent route', () => {
     expect(modes).toContain('subagent')
   })
 
+  it('GET /active 返回指定父会话的子 agent（含模型/当前工具/耗时起点）', async () => {
+    const { app, ctx } = await setup()
+    ctx.agentManager.register({
+      sessionId: 'child-1',
+      parentSessionId: 'parent-1',
+      agentType: 'coder',
+      jobId: 'job-1',
+      state: {
+        config: { model: 'gpt-4o' },
+        status: { _tag: 'running', currentTool: 'edit', turnCount: 1 },
+        lastRunStartedAt: 1234,
+        session: { id: 'child-1' },
+      } as never,
+      deps: {} as never,
+    })
+    const res = await app.request('/active?parentSessionId=parent-1')
+    expect(res.status).toBe(200)
+    const data = (await res.json()) as { active: unknown[] }
+    expect(data.active).toEqual([
+      {
+        sessionId: 'child-1',
+        agentType: 'coder',
+        parentSessionId: 'parent-1',
+        jobId: 'job-1',
+        model: 'gpt-4o',
+        startedAt: 1234,
+        status: 'running',
+        currentTool: 'edit',
+      },
+    ])
+    const other = await app.request('/active?parentSessionId=other')
+    expect(((await other.json()) as { active: unknown[] }).active).toEqual([])
+  })
+
   it('GET / 每个 agent 有 name/description/mode/source', async () => {
     const { app } = await setup()
     const res = await app.request('/', { method: 'GET' })

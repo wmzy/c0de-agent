@@ -335,7 +335,32 @@ async function markUnfinishedTurn(handle: DB, sessionId: string): Promise<void> 
     .where(eq(sessions.id, sessionId))
 }
 
+async function appendPendingSubagentNotice(
+  handle: DB,
+  sessionId: string,
+  text: string,
+): Promise<boolean> {
+  return updateSessionMetadata(handle, sessionId, (meta) => ({
+    ...meta,
+    pendingSubagentNotices: [...(meta.pendingSubagentNotices ?? []), text],
+  }))
+}
+
+async function takePendingSubagentNotices(handle: DB, sessionId: string): Promise<string[]> {
+  let taken: string[] = []
+  await updateSessionMetadata(handle, sessionId, (meta) => {
+    const list = Array.isArray(meta.pendingSubagentNotices) ? meta.pendingSubagentNotices : []
+    if (list.length === 0) return null
+    taken = list
+    const next = { ...meta }
+    delete next.pendingSubagentNotices
+    return next
+  })
+  return taken
+}
+
 export {
+  appendPendingSubagentNotice,
   consumeBudgetPauseMarker,
   createSession,
   escapeLikePattern,
@@ -352,6 +377,7 @@ export {
   requireContinuableSession,
   sanitizePermissionMetadata,
   searchSessions,
+  takePendingSubagentNotices,
   touchLastOpened,
   touchSession,
   updateSessionLastRun,

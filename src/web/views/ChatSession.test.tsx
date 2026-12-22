@@ -35,7 +35,9 @@ const mockUseChatState = {
   error: null,
   usage: null,
   pendingPermission: null,
+  pendingAsk: null,
   permissionTimeout: null,
+  subagents: [],
   workflowProgress: null,
   attachedRun: false,
   attachError: null as string | null,
@@ -156,7 +158,10 @@ vi.mock('@/services/session.js', () => {
 })
 
 vi.mock('@/services/agent.js', () => {
-  const agentAPI = { listAgents: vi.fn().mockResolvedValue({ agents: [] }) }
+  const agentAPI = {
+    listAgents: vi.fn().mockResolvedValue({ agents: [] }),
+    activeSubagents: vi.fn().mockResolvedValue({ active: [] }),
+  }
   return {
     agentAPI,
     agentsQueryOptions: () => ({

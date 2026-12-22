@@ -22,7 +22,7 @@ import {
 import { invalidateGitState } from '@/hooks/gitState.js'
 import { generateId } from '@/hooks/id.js'
 import { useScopeGuard } from '@/hooks/useScopeGuard.js'
-import { agentAPI } from '@/services/agent.js'
+import { type ActiveAgentRun, agentAPI } from '@/services/agent.js'
 import { askAPI } from '@/services/ask.js'
 import { sendChatMessage } from '@/services/chat.js'
 import { filePathPrefix } from '@/services/file.js'
@@ -693,6 +693,77 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       return s.pendingPermission ? { ...s, pendingPermission: null } : s
     })
   }, [])
+
+  const syncActiveSubagents = useCallback((active: ActiveAgentRun[]) => {
+    setState((s) => {
+      if (active.length === 0 && !s.subagents.some((sub) => sub.status === 'running')) return s
+      const byId = new Map(active.map((a) => [a.sessionId, a]))
+      let changed = false
+      const next = s.subagents.map((sub) => {
+        const hit = byId.get(sub.childId)
+        if (hit) {
+          const updated: typeof sub = {
+            ...sub,
+            status: 'running',
+            ...(hit.model ? { model: hit.model } : {}),
+            ...(hit.startedAt !== undefined ? { startedAt: hit.startedAt } : {}),
+            ...(hit.currentTool ? { currentTool: hit.currentTool } : {}),
+            endedAt: undefined,
+          }
+          if (
+            updated.status !== sub.status ||
+            updated.model !== sub.model ||
+            updated.startedAt !== sub.startedAt ||
+            updated.currentTool !== sub.currentTool ||
+            sub.endedAt !== undefined
+          ) {
+            changed = true
+            return updated
+          }
+        } else if (sub.status === 'running') {
+          const stale = sub.startedAt !== undefined && Date.now() - sub.startedAt > 3000
+          if (stale) {
+            changed = true
+            return {
+              ...sub,
+              status: 'completed' as const,
+              endedAt: Date.now(),
+              currentTool: undefined,
+            }
+          }
+        }
+        return sub
+      })
+      const additions: typeof s.subagents = active
+        .filter((a) => !s.subagents.some((sub) => sub.childId === a.sessionId))
+        .map((a) => ({
+          childId: a.sessionId,
+          agentType: a.agentType ?? 'subagent',
+          description: a.agentType ?? 'subagent',
+          status: 'running' as const,
+          ...(a.model ? { model: a.model } : {}),
+          ...(a.startedAt !== undefined ? { startedAt: a.startedAt } : {}),
+          ...(a.currentTool ? { currentTool: a.currentTool } : {}),
+        }))
+      if (additions.length > 0) changed = true
+      return changed ? { ...s, subagents: [...next, ...additions] } : s
+    })
+  }, [])
+
+  const hasRunningSubagent = state.subagents.some((sub) => sub.status === 'running')
+  useEffect(() => {
+    if (!sessionId) return
+    if (!state.isStreaming && !hasRunningSubagent) return
+    const poll = () => {
+      agentAPI
+        .activeSubagents(sessionId)
+        .then((res) => syncActiveSubagents(res.active))
+        .catch(() => {})
+    }
+    poll()
+    const timer = setInterval(poll, 1500)
+    return () => clearInterval(timer)
+  }, [sessionId, state.isStreaming, hasRunningSubagent, syncActiveSubagents])
 
   const syncPendingAsk = useCallback((pending: PendingAsk | null) => {
     setState((s) => {

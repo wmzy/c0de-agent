@@ -36,6 +36,9 @@ type AgentManager = {
     sessionId: string
     agentType?: string
     parentSessionId?: string
+    jobId?: string
+    model?: string
+    startedAt?: number
     status: 'running' | 'paused' | 'idle' | 'stopped' | 'interrupted'
     currentTool?: string
   }>
@@ -172,6 +175,11 @@ function createAgentManager(): AgentManager {
           sessionId: r.sessionId,
           agentType: r.agentType,
           parentSessionId: r.parentSessionId,
+          ...(r.jobId ? { jobId: r.jobId } : {}),
+          model: r.state.config.model,
+          ...(r.state.lastRunStartedAt !== undefined
+            ? { startedAt: r.state.lastRunStartedAt }
+            : {}),
           status: r.state.status._tag,
           currentTool: r.state.status._tag === 'running' ? r.state.status.currentTool : undefined,
         }))

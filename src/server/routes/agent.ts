@@ -17,6 +17,14 @@ function createAgentRoute(ctx: ServerContext): Hono {
     })
   })
 
+  app.get('/active', (c) => {
+    const parentSessionId = c.req.query('parentSessionId')
+    const active = ctx.agentManager
+      .listActive()
+      .filter((r) => (parentSessionId ? r.parentSessionId === parentSessionId : true))
+    return c.json({ active })
+  })
+
   return app
 }
 

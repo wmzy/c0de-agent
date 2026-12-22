@@ -27,6 +27,7 @@ import {
   getSession,
   isPermissionMode,
   markUnfinishedTurn,
+  takePendingSubagentNotices,
   updateSessionLastRun,
   updateSessionMetadata,
 } from '../../session/session.js'
@@ -768,6 +769,10 @@ async function streamAgentRun(
         state.lastRunStartedAt = runStartedAt
 
         ctx.agentManager.register({ sessionId, state, deps })
+
+        for (const notice of await takePendingSubagentNotices(ctx.db, sessionId)) {
+          injectSteering(state, notice)
+        }
 
         if (env.message) {
           const wfList = ctx.workflowRegistry

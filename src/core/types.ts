@@ -55,6 +55,7 @@ type AgentDependencies = {
   bashJobs?: BashJobs
   sessionMode?: () => SessionMode
   approvePlan?: (sessionId: string, plan: string) => Promise<void> | void
+  isSessionActive?: (sessionId: string) => boolean
   advisorRuntime?: AdvisorRuntime
 }
 

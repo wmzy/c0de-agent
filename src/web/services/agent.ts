@@ -8,6 +8,17 @@ type AgentListItem = {
   hasTools: boolean
 }
 
+type ActiveAgentRun = {
+  sessionId: string
+  agentType?: string
+  parentSessionId?: string
+  jobId?: string
+  model?: string
+  startedAt?: number
+  status: 'running' | 'paused' | 'idle' | 'stopped' | 'interrupted'
+  currentTool?: string
+}
+
 const agentAPI = {
   abort: (sessionId: string) => post<{ aborted: boolean }>('/api/chat/abort', { sessionId }),
   pause: (sessionId: string) => post<{ paused: boolean }>('/api/chat/pause', { sessionId }),
@@ -17,9 +28,13 @@ const agentAPI = {
   confirmTool: (toolCallId: string, approved: boolean) =>
     post<{ confirmed: boolean }>('/api/tools/confirm', { toolCallId, approved }),
   listAgents: () => get<{ agents: AgentListItem[] }>('/api/agents'),
+  activeSubagents: (parentSessionId: string) =>
+    get<{ active: ActiveAgentRun[] }>(
+      `/api/agents/active?parentSessionId=${encodeURIComponent(parentSessionId)}`,
+    ),
 }
 
-export type { AgentListItem }
+export type { ActiveAgentRun, AgentListItem }
 export { agentAPI }
 
 export function agentsKey() {

@@ -11,6 +11,7 @@ import { SessionSummary } from '@/components/SessionSummary.js'
 import { AskFormModal } from '@/components/session/AskFormModal.js'
 import { PlanPanel } from '@/components/session/PlanPanel.js'
 import { ShakeProvider } from '@/components/session/ShakeContext.js'
+import { SubagentPanel } from '@/components/session/SubagentPanel.js'
 import { mergeSessionMessages } from '@/components/session/utils/normalizeParts.js'
 import { buildTimeline } from '@/components/session/utils/timeline.js'
 import { TodoPanel } from '@/components/TodoPanel.js'
@@ -538,6 +539,7 @@ export function ChatSession({
           <>
             <SetupBanner projectId={projectId} />
             {sessionMeta?.metadata?.plan ? <PlanPanel plan={sessionMeta.metadata.plan} /> : null}
+            {chat.subagents.length > 0 ? <SubagentPanel subagents={chat.subagents} /> : null}
             {sessionMetaFailed ? (
               <div className={interruptBanner} role="alert" data-testid="session-meta-error">
                 <span>

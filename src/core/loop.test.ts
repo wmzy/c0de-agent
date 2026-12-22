@@ -11,7 +11,7 @@ import * as provider from '../llm/provider.js'
 import { createRegistry, registerProvider } from '../llm/registry.js'
 import { createHookRunner } from '../plugins/hooks.js'
 import type { HookRunner } from '../plugins/types.js'
-import { appendMessage, createSession, getMessages } from '../session/index.js'
+import { appendMessage, createSession, getMessages, getSession } from '../session/index.js'
 import { getLLMSegments } from '../session/segments.js'
 import { consumeBudgetPauseMarker } from '../session/session.js'
 import { generateId } from '../shared/index.js'
@@ -1988,6 +1988,37 @@ describe('runSubAgent background', () => {
       expect(result.sessionId).toBeTruthy()
       expect(result.jobId).toBe(result.sessionId)
     }
+  })
+
+  it('父会话无活跃 run 时后台完成写 pendingSubagentNotices 而非追加用户消息', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('background result')),
+      isSessionActive: () => false,
+    }
+    const result = await runSubAgent(deps, state, {
+      agentType: 'general',
+      prompt: 'p',
+      background: true,
+    })
+    expect(result._tag).toBe('running')
+    await vi.waitFor(
+      async () => {
+        const row = await getSession(db, session.id)
+        expect(row?.metadata.pendingSubagentNotices?.length).toBe(1)
+      },
+      { timeout: 10_000 },
+    )
+    const row = await getSession(db, session.id)
+    expect(row?.metadata.pendingSubagentNotices?.[0]).toContain('background result')
+    const stored = await getMessages(db, session.id)
+    const synthetic = stored.filter(
+      (m) =>
+        m.role === 'user' &&
+        m.content.some((p) => p._tag === 'text' && p.text.includes('<task id=')),
+    )
+    expect(synthetic).toHaveLength(0)
   })
 
   it('P1：子 run 注册进宿主跟踪器（含 parentSessionId/jobId），完成后注销', async () => {
