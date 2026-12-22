@@ -816,6 +816,24 @@ describe('chat route (SSE)', () => {
     expect(text).toContain('未启用')
   })
 
+  it('POST / 插件注册的斜杠命令通过共享 registry 执行', async () => {
+    const { app, ctx, sessionId } = await setup()
+    ctx.pluginRegistry.slashRegistry.register({
+      name: 'mycommand',
+      description: 'plugin command',
+      plugin: true,
+      execute: async (args) => ({ _tag: 'text', text: `plugin:${args}` }),
+    })
+    const res = await app.request('/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, message: '/mycommand hello' }),
+    })
+    expect(res.status).toBe(200)
+    const text = await res.text()
+    expect(text).toContain('plugin:hello')
+  })
+
   it('未知斜杠命令回退为正常消息发给 agent', async () => {
     const { app, sessionId } = await setup()
     const res = await app.request('/', {

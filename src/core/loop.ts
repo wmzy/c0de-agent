@@ -314,7 +314,9 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       }
     }
     const modeHint = state.toolModeHint
-    const baseReg = deps.promptRegistry ?? createPromptRegistry()
+    const baseReg = deps.promptRegistry
+      ? { sections: new Map(deps.promptRegistry.sections) }
+      : createPromptRegistry()
     if (state.config.agentRolePrompt) {
       registerPromptSection(baseReg, {
         id: 'role',

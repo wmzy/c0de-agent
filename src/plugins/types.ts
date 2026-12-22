@@ -1,3 +1,4 @@
+import type { PromptRegistry, PromptSection, SlashCommand, SlashRegistry } from '../core/types.js'
 import type { AgentConfig } from '../shared/types/agent.js'
 import type { Config } from '../shared/types/config.js'
 import type { ChatMessage, ChatRequest, ProviderConfig, StreamChunk } from '../shared/types/llm.js'
@@ -59,6 +60,8 @@ type Plugin = {
 type PluginContext = {
   registerTool: (tool: ToolDef) => void
   registerProvider: (provider: ProviderConfig) => void
+  registerCommand: (cmd: SlashCommand) => void
+  registerPromptSection: (section: PromptSection) => void
   on: HookRunner['on']
   off: HookRunner['off']
   getConfig: () => Config
@@ -68,16 +71,26 @@ type PluginContext = {
 
 type PluginStatus = 'loaded' | 'active' | 'error' | 'inactive'
 
+type PluginRegistrations = {
+  tools: string[]
+  providers: string[]
+  commands: string[]
+  promptSections: string[]
+}
+
 type PluginRecord = {
   plugin: Plugin
   status: PluginStatus
   error?: string
   disposeHandlers: (() => void | Promise<void>)[]
+  registrations: PluginRegistrations
 }
 
 type PluginRegistry = {
   plugins: Map<string, PluginRecord>
   hookRunner: HookRunner
+  slashRegistry: SlashRegistry
+  promptRegistry: PromptRegistry
 }
 
 type PluginServices = {
@@ -101,6 +114,7 @@ export type {
   Plugin,
   PluginContext,
   PluginRecord,
+  PluginRegistrations,
   PluginRegistry,
   PluginServices,
   PluginStatus,

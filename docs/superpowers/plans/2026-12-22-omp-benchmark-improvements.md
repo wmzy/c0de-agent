@@ -659,6 +659,8 @@
 
 **验收：** 用户级插件注册的 `/mycommand` 可用；reload 后新命令生效而不重启。
 
+- [x] 已完成（PluginContext.registerCommand/registerPromptSection + 共享 SlashRegistry/PromptRegistry 挂在 PluginRegistry；插件命令经生命周期标记 plugin 并在 slashCommands.enabled 非空时可用（空数组仍全禁用）；GET /api/plugins 与 POST /api/plugins/reload（deactivateAll + hookRunner.dispose + cache-busting 动态 import + 重载 builtins）；/api/commands、/help、server chat、CLI 本地 slash 均走共享 registry；loop 克隆共享 promptRegistry 每轮渲染插件分片；测试覆盖注册/卸载/热重载/路由/chat 执行/loop 提示）。
+
 **量：** S–M。
 
 ### Task B15 — 外部配置发现（M）

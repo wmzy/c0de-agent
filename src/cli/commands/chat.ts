@@ -39,18 +39,18 @@ async function runSlashCommand(
   continueId: string | undefined,
   ctx: LocalChatCommandContext,
 ): Promise<boolean> {
-  const { createSlashRegistry, isSlashCommandEnabled, parseSlashInput } = await import(
+  const { createSlashRegistry, isSlashCommandRunEnabled, parseSlashInput } = await import(
     '../../core/slash.js'
   )
   const parsed = parseSlashInput(message)
   if (!parsed) return false
-  const registry = createSlashRegistry()
+  const registry = ctx.deps.slashRegistry ?? createSlashRegistry()
   const cmd = registry.get(parsed.name)
   if (!cmd) return false
 
   const out = resolveStdout(ctx)
   const err = resolveStderr(ctx)
-  if (!isSlashCommandEnabled(ctx.config.slashCommands?.enabled, parsed.name)) {
+  if (!isSlashCommandRunEnabled(cmd, ctx.config.slashCommands?.enabled)) {
     err(`斜杠命令 /${parsed.name} 未启用（config.slashCommands.enabled）\n`)
     return true
   }
@@ -68,6 +68,7 @@ async function runSlashCommand(
     cwd: ctx.deps.cwd,
     config: ctx.config,
     deps: ctx.deps,
+    slashRegistry: registry,
     sessionId: continueId,
     channel: 'cli',
     ...(workflowRegistry ? { workflowRegistry } : {}),

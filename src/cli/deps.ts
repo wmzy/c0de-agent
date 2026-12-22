@@ -123,7 +123,7 @@ function resolvePermission(
 }
 
 async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<LoopDeps> {
-  const { toolRegistry, llmRegistry, hookRunner, resolvedConfig, projectTrusted } =
+  const { toolRegistry, llmRegistry, hookRunner, pluginRegistry, resolvedConfig, projectTrusted } =
     await bootstrapRuntime(opts.cwd, opts.db, { config })
   const memoryBackend =
     resolveMemorySettings(resolvedConfig).backend === 'sharpshooter'
@@ -146,6 +146,8 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
     urlRegistry: createDefaultURLRegistry({ db: opts.db, bashJobs }),
     bashJobs,
     hookRunner,
+    promptRegistry: pluginRegistry.promptRegistry,
+    slashRegistry: pluginRegistry.slashRegistry,
     permission: resolvePermission(resolvedConfig, opts.permissionStrategy, opts.allowTools).checker,
     config: resolvedConfig,
     cwd: opts.cwd,

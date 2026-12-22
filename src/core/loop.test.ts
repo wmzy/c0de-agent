@@ -30,6 +30,7 @@ import { DEFAULT_CONFIG } from './config.js'
 import type { LoopDeps } from './loop.js'
 import { agentLoop, compactContext, runSubAgent, runSubAgents } from './loop.js'
 import { getToolMetrics, recordToolMetrics } from './metrics.js'
+import { createPromptRegistry, registerPromptSection } from './prompt-registry.js'
 import { buildRegistryFromConfig } from './provider-registry.js'
 import { testConfig } from './test-utils.js'
 
@@ -392,6 +393,30 @@ describe('agentLoop', () => {
     const resultPart = toolMsg?.content.find((p) => p._tag === 'tool_result')
     expect(resultPart).toBeDefined()
     expect((resultPart as { id: string }).id).toBe('tc1')
+  })
+
+  it('系统提示包含共享 promptRegistry 中插件注册的分片', async () => {
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    const promptRegistry = createPromptRegistry()
+    registerPromptSection(promptRegistry, {
+      id: 'plugin-section',
+      content: 'PLUGIN_SECTION_MARKER',
+      priority: 15,
+    })
+    let capturedSystem = ''
+    const streamFn = (_ctx: unknown, request: ChatRequest) => {
+      capturedSystem = request.system ?? ''
+      return mockTextStream('ok')
+    }
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('unused')),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+      promptRegistry,
+    }
+    for await (const _ev of agentLoop(state, deps)) {
+    }
+    expect(capturedSystem).toContain('PLUGIN_SECTION_MARKER')
   })
 
   it('recall 工具可检索本会话 compaction 归档中的历史结论', async () => {

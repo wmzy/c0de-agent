@@ -4,7 +4,7 @@ import { createSession, getSession, updateSessionLastRun } from '../session/sess
 import { errorMessage, isUuid } from '../shared/utils/string.js'
 
 import { createAgent } from './agent.js'
-import type { CommandResult, SlashCommand } from './types.js'
+import type { CommandResult, SlashCommand, SlashRegistry } from './types.js'
 import {
   BUILTIN_WORKFLOWS,
   buildWorkflowAgentConfig,
@@ -50,13 +50,6 @@ async function assertSameProjectSession(
   }
 }
 
-type SlashRegistry = {
-  has: (name: string) => boolean
-  get: (name: string) => SlashCommand | undefined
-  list: () => SlashCommand[]
-  register: (cmd: SlashCommand) => void
-}
-
 function createSlashRegistry(): SlashRegistry {
   const commands = new Map<string, SlashCommand>()
   for (const cmd of builtinCommands) {
@@ -67,6 +60,7 @@ function createSlashRegistry(): SlashRegistry {
     get: (name) => commands.get(name),
     list: () => Array.from(commands.values()),
     register: (cmd) => commands.set(cmd.name, cmd),
+    unregister: (name) => commands.delete(name),
   }
 }
 
@@ -78,14 +72,23 @@ export function isSlashCommandEnabled(enabled: string[] | undefined, name: strin
   return list.some((n) => (n.startsWith('/') ? n.slice(1) : n) === norm)
 }
 
+export function isSlashCommandRunEnabled(
+  cmd: Pick<SlashCommand, 'name' | 'plugin'>,
+  enabled: string[] | undefined,
+): boolean {
+  if (isSlashCommandEnabled(enabled, cmd.name)) return true
+  if (!cmd.plugin) return false
+  return !(Array.isArray(enabled) && enabled.length === 0)
+}
+
 const helpCommand: SlashCommand = {
   name: 'help',
   description: '列出可用斜杠命令',
   execute: async (_args, ctx) => {
     const enabledList = ctx.config.slashCommands?.enabled
-    const commands = createSlashRegistry()
+    const commands = (ctx.slashRegistry ?? createSlashRegistry())
       .list()
-      .filter((c) => isSlashCommandEnabled(enabledList, c.name))
+      .filter((c) => isSlashCommandRunEnabled(c, enabledList))
     const width = Math.max(...commands.map((c) => `/${c.name}`.length))
     const lines = ['可用命令：']
     for (const cmd of commands) {

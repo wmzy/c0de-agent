@@ -23,7 +23,12 @@ export {
 } from './magic-keywords.js'
 export { buildSystemPrompt } from './prompt.js'
 export type { SlashRegistry } from './slash.js'
-export { builtinCommands, createSlashRegistry, parseSlashInput } from './slash.js'
+export {
+  builtinCommands,
+  createSlashRegistry,
+  isSlashCommandRunEnabled,
+  parseSlashInput,
+} from './slash.js'
 export { clearSteering, drainSteering, injectSteering } from './steering.js'
 export type { CollectedToolCall, ToolCallResult } from './tool-exec.js'
 export { executeToolCall, executeToolCalls, partitionByConflict } from './tool-exec.js'

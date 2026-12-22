@@ -44,6 +44,7 @@ type AgentDependencies = {
   hookRunner?: HookRunner
   urlRegistry?: URLRegistry
   promptRegistry?: PromptRegistry
+  slashRegistry?: SlashRegistry
   titleChatFn?: typeof ChatFn
   debugSpawn?: (config: unknown) => DebugTransport
   agentRegistry?: AgentRegistry
@@ -126,12 +127,21 @@ type CommandResult =
   | { _tag: 'text'; text: string }
   | { _tag: 'compact' }
 
+type SlashRegistry = {
+  has: (name: string) => boolean
+  get: (name: string) => SlashCommand | undefined
+  list: () => SlashCommand[]
+  register: (cmd: SlashCommand) => void
+  unregister: (name: string) => void
+}
+
 type CommandContext = {
   cwd: string
   config: Config
   deps: AgentDependencies
   sessionId?: string
   workflowRegistry?: import('./workflows/registry.js').WorkflowRegistry
+  slashRegistry?: SlashRegistry
   channel?: 'web' | 'cli'
 }
 
@@ -146,6 +156,7 @@ type SlashCommand = {
   description: string
   argsHint?: string
   subcommands?: SubcommandDef[]
+  plugin?: boolean
   execute: (args: string, ctx: CommandContext) => Promise<CommandResult>
 }
 
@@ -172,6 +183,7 @@ export type {
   PromptSection,
   RegisterChildRun,
   SlashCommand,
+  SlashRegistry,
   StreamRuleChecker,
   StreamRuleMatch,
   SubcommandDef,

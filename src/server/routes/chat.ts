@@ -15,7 +15,7 @@ import { runManualCompact } from '../../core/loop.js'
 import { buildMagicKeywordNotices } from '../../core/magic-keywords.js'
 import { preflightRoute } from '../../core/provider-registry.js'
 import { createLlmUsageListener } from '../../core/side-usage.js'
-import { createSlashRegistry, isSlashCommandEnabled, parseSlashInput } from '../../core/slash.js'
+import { isSlashCommandRunEnabled, parseSlashInput } from '../../core/slash.js'
 import { injectSteering } from '../../core/steering.js'
 import { createWorkflowRegistry, discoverWorkflows } from '../../core/workflows/index.js'
 import type { Registry } from '../../llm/registry.js'
@@ -331,7 +331,7 @@ async function dispatchSlashCommand(
   parsed: { name: string; args: string },
 ): Promise<Response | undefined> {
   const { ctx, c, sessionId, body, sessionConfig, sessionDefaultMode, sessionRegistry, cwd } = env
-  const registry = createSlashRegistry()
+  const registry = ctx.pluginRegistry.slashRegistry
   const cmd = registry.get(parsed.name)
   if (!cmd) return undefined
   const MUTATING_SLASH = new Set(['compact', 'clear', 'fork'])
@@ -350,7 +350,7 @@ async function dispatchSlashCommand(
       return busy
     }
   }
-  if (!isSlashCommandEnabled(sessionConfig.slashCommands?.enabled, parsed.name)) {
+  if (!isSlashCommandRunEnabled(cmd, sessionConfig.slashCommands?.enabled)) {
     return streamSSE(c, async (stream) => {
       await emitSseText(stream, `斜杠命令 /${parsed.name} 未启用（config.slashCommands.enabled）`)
     })
@@ -377,6 +377,7 @@ async function dispatchSlashCommand(
     config: sessionConfig,
     sessionId,
     channel: 'web' as const,
+    slashRegistry: registry,
     workflowRegistry: ctx.workflowRegistry,
     deps: {
       db: ctx.db,

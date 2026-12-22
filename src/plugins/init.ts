@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { Config } from '../shared/types/config.js'
 import { registerBuiltinHooks } from './builtin.js'
 import { createHookRunner } from './hooks.js'
-import { activatePlugin } from './lifecycle.js'
+import { activatePlugin, deactivateAll } from './lifecycle.js'
 import { discoverPlugins, scanPluginDir } from './loader.js'
 import { createPluginRegistry, registerPlugin } from './registry.js'
 import type { HookRunner, PluginRegistry, PluginServices } from './types.js'
@@ -19,6 +19,29 @@ type InitPluginsResult = {
   pluginRegistry: PluginRegistry
   hookRunner: HookRunner
   config: Config
+}
+
+type ReloadPluginsOptions = {
+  cwd: string
+  config: Config
+  toolRegistry: unknown
+  llmRegistry: unknown
+  projectTrusted?: boolean
+}
+
+async function activateDiscoveredPlugins(
+  pluginRegistry: PluginRegistry,
+  services: PluginServices,
+  opts: { cwd: string; projectTrusted?: boolean; bust?: boolean },
+): Promise<void> {
+  const discovered = await discoverPlugins(opts.cwd, {
+    includeProject: opts.projectTrusted === true,
+    ...(opts.bust ? { bust: true } : {}),
+  })
+  for (const { plugin } of discovered) {
+    registerPlugin(pluginRegistry, plugin)
+    await activatePlugin(pluginRegistry, plugin, services)
+  }
 }
 
 async function initPlugins(opts: InitPluginsOptions): Promise<InitPluginsResult> {
@@ -43,13 +66,10 @@ async function initPlugins(opts: InitPluginsOptions): Promise<InitPluginsResult>
       }
     } catch {}
   }
-  const discovered = await discoverPlugins(opts.cwd, {
-    includeProject: opts.projectTrusted === true,
+  await activateDiscoveredPlugins(pluginRegistry, services, {
+    cwd: opts.cwd,
+    ...(opts.projectTrusted !== undefined ? { projectTrusted: opts.projectTrusted } : {}),
   })
-  for (const { plugin } of discovered) {
-    registerPlugin(pluginRegistry, plugin)
-    await activatePlugin(pluginRegistry, plugin, services)
-  }
 
   let resolvedConfig = opts.config
   const hookResult = await hookRunner.runHooks('config:resolve', { config: opts.config })
@@ -58,5 +78,26 @@ async function initPlugins(opts: InitPluginsOptions): Promise<InitPluginsResult>
   return { pluginRegistry, hookRunner, config: resolvedConfig }
 }
 
-export type { InitPluginsOptions, InitPluginsResult }
-export { initPlugins }
+async function reloadPlugins(
+  pluginRegistry: PluginRegistry,
+  opts: ReloadPluginsOptions,
+): Promise<void> {
+  await deactivateAll(pluginRegistry)
+  pluginRegistry.hookRunner.dispose()
+  pluginRegistry.plugins.clear()
+
+  const services: PluginServices = {
+    config: opts.config,
+    toolRegistry: opts.toolRegistry,
+    llmRegistry: opts.llmRegistry,
+  }
+  await registerBuiltinHooks(pluginRegistry, services)
+  await activateDiscoveredPlugins(pluginRegistry, services, {
+    cwd: opts.cwd,
+    ...(opts.projectTrusted !== undefined ? { projectTrusted: opts.projectTrusted } : {}),
+    bust: true,
+  })
+}
+
+export type { InitPluginsOptions, InitPluginsResult, ReloadPluginsOptions }
+export { initPlugins, reloadPlugins }

@@ -47,6 +47,8 @@ export async function buildLoopDeps(
     urlRegistry: ctx.urlRegistry,
     bashJobs: ctx.bashJobs,
     hookRunner: ctx.hookRunner,
+    promptRegistry: ctx.pluginRegistry.promptRegistry,
+    slashRegistry: ctx.pluginRegistry.slashRegistry,
     permission: opts.permission,
     config: opts.config,
     agentRegistry: ctx.agentRegistry,

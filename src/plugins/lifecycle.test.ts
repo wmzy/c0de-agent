@@ -150,6 +150,43 @@ describe('activatePlugin', () => {
   })
 })
 
+describe('registerCommand and registerPromptSection', () => {
+  it('registers into shared registries, tracks them, and removes them on deactivate', async () => {
+    const { services } = makeServices()
+    const registry = createPluginRegistry(createHookRunner())
+    const plugin: Plugin = {
+      name: 'extender',
+      version: '1.0.0',
+      setup: (ctx) => {
+        ctx.registerCommand({
+          name: 'mycommand',
+          description: 'custom command',
+          execute: async () => ({ _tag: 'text', text: 'ok' }),
+        })
+        ctx.registerPromptSection({
+          id: 'custom-section',
+          content: 'CUSTOM PROMPT',
+          priority: 15,
+        })
+      },
+    }
+    registerPlugin(registry, plugin)
+    await activatePlugin(registry, plugin, services)
+
+    expect(registry.slashRegistry.has('mycommand')).toBe(true)
+    expect(registry.promptRegistry.sections.get('custom-section')?.content).toBe('CUSTOM PROMPT')
+    expect(registry.plugins.get('extender')?.registrations.commands).toEqual(['mycommand'])
+    expect(registry.plugins.get('extender')?.registrations.promptSections).toEqual([
+      'custom-section',
+    ])
+
+    await deactivatePlugin(registry, 'extender')
+    expect(registry.slashRegistry.has('mycommand')).toBe(false)
+    expect(registry.promptRegistry.sections.has('custom-section')).toBe(false)
+    expect(registry.plugins.get('extender')?.registrations.commands).toEqual([])
+  })
+})
+
 describe('deactivatePlugin', () => {
   it('calls dispose handlers and sets status to inactive', async () => {
     const { services } = makeServices()

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
 import { createDefaultRegistry } from '../tools/index.js'
-import { initPlugins } from './init.js'
+import { initPlugins, reloadPlugins } from './init.js'
 
 const tmpDirs: string[] = []
 afterEach(() => {
@@ -80,5 +80,49 @@ describe('initPlugins config:resolve', () => {
       projectTrusted: true,
     })
     expect(result.config).toBe(config)
+  })
+})
+
+describe('reloadPlugins', () => {
+  it('re-imports plugins with cache busting and replaces their slash commands', async () => {
+    const pluginSource = (version: string) => `export default {
+  name: 'fresh-plugin',
+  version: '1.0.0',
+  setup(ctx) {
+    ctx.registerCommand({
+      name: 'freshcmd',
+      description: '${version} command',
+      execute: async () => ({ _tag: 'text', text: '${version}' }),
+    })
+  },
+}
+`
+    const cwd = makePluginCwd({
+      '.c0de/plugins/fresh-plugin/index.js': pluginSource('v1'),
+    })
+    const config = { ...DEFAULT_CONFIG }
+    const toolRegistry = createDefaultRegistry()
+    const llmRegistry = {}
+    const result = await initPlugins({
+      cwd,
+      config,
+      toolRegistry,
+      llmRegistry,
+      projectTrusted: true,
+    })
+    expect(result.pluginRegistry.slashRegistry.get('freshcmd')?.description).toBe('v1 command')
+
+    writeFileSync(join(cwd, '.c0de/plugins/fresh-plugin/index.js'), pluginSource('v2'), 'utf-8')
+    await reloadPlugins(result.pluginRegistry, {
+      cwd,
+      config,
+      toolRegistry,
+      llmRegistry,
+      projectTrusted: true,
+    })
+    expect(result.pluginRegistry.slashRegistry.get('freshcmd')?.description).toBe('v2 command')
+    expect(result.pluginRegistry.plugins.get('fresh-plugin')?.registrations.commands).toEqual([
+      'freshcmd',
+    ])
   })
 })

@@ -1,4 +1,6 @@
 import { getLogger } from '../core/logger.js'
+import { createPromptRegistry, registerPromptSection } from '../core/prompt-registry.js'
+import { createSlashRegistry } from '../core/slash.js'
 import type { Registry as LLMRegistry } from '../llm/registry.js'
 import { registerProvider as registerLLMProvider } from '../llm/registry.js'
 import type { ProviderConfig } from '../shared/types/llm.js'
@@ -11,6 +13,7 @@ import type {
   Logger,
   Plugin,
   PluginContext,
+  PluginRecord,
   PluginRegistry,
   PluginServices,
   ToolDef,
@@ -18,17 +21,28 @@ import type {
 
 const logger = getLogger('plugins')
 
+type PluginContextRegistries = {
+  slashRegistry: PluginRegistry['slashRegistry']
+  promptRegistry: PluginRegistry['promptRegistry']
+  registrations: PluginRecord['registrations']
+}
+
 function createPluginContext(
   services: PluginServices,
   hookRunner: HookRunner,
   disposeHandlers: (() => void | Promise<void>)[],
+  registries?: PluginContextRegistries,
 ): PluginContext {
   const toolRegistry = services.toolRegistry as ToolRegistry
   const llmRegistry = services.llmRegistry as LLMRegistry
+  const slashRegistry = registries?.slashRegistry ?? createSlashRegistry()
+  const promptRegistry = registries?.promptRegistry ?? createPromptRegistry()
+  const tracked = registries?.registrations
 
   return {
     registerTool: (tool: ToolDef) => {
       registerTool(toolRegistry, tool)
+      tracked?.tools.push(tool.name)
     },
     registerProvider: (provider: ProviderConfig) => {
       if (provider.baseURL) {
@@ -37,9 +51,18 @@ function createPluginContext(
           baseURL: provider.baseURL,
           apiKey: provider.apiKey,
         })
+        tracked?.providers.push(provider.name)
       } else {
         logger.warn(`[plugin] registerProvider 跳过无 baseURL 的 provider "${provider.name}"`)
       }
+    },
+    registerCommand: (cmd) => {
+      slashRegistry.register({ ...cmd, plugin: true })
+      tracked?.commands.push(cmd.name)
+    },
+    registerPromptSection: (section) => {
+      registerPromptSection(promptRegistry, section)
+      tracked?.promptSections.push(section.id)
     },
     on: hookRunner.on,
     off: hookRunner.off,
@@ -60,7 +83,12 @@ async function activatePlugin(
   if (!record) return
   if (record.status === 'active') return
 
-  const ctx = createPluginContext(services, registry.hookRunner, record.disposeHandlers)
+  record.registrations = { tools: [], providers: [], commands: [], promptSections: [] }
+  const ctx = createPluginContext(services, registry.hookRunner, record.disposeHandlers, {
+    slashRegistry: registry.slashRegistry,
+    promptRegistry: registry.promptRegistry,
+    registrations: record.registrations,
+  })
   try {
     await plugin.setup(ctx)
     record.status = 'active'
@@ -82,6 +110,13 @@ async function deactivatePlugin(registry: PluginRegistry, name: string): Promise
     } catch {}
   }
   record.disposeHandlers = []
+  for (const name of record.registrations.commands) {
+    registry.slashRegistry.unregister(name)
+  }
+  for (const id of record.registrations.promptSections) {
+    registry.promptRegistry.sections.delete(id)
+  }
+  record.registrations = { tools: [], providers: [], commands: [], promptSections: [] }
 
   if (record.plugin.dispose) {
     try {
@@ -97,4 +132,32 @@ async function deactivateAll(registry: PluginRegistry): Promise<void> {
   await Promise.all(names.map((name) => deactivatePlugin(registry, name)))
 }
 
-export { activatePlugin, createPluginContext, deactivateAll, deactivatePlugin }
+type PluginInfo = {
+  name: string
+  version: string
+  description?: string
+  status: PluginRecord['status']
+  error?: string
+  registrations: PluginRecord['registrations']
+}
+
+function listPluginInfo(registry: PluginRegistry): PluginInfo[] {
+  return Array.from(registry.plugins.values())
+    .map((record) => ({
+      name: record.plugin.name,
+      version: record.plugin.version,
+      ...(record.plugin.description ? { description: record.plugin.description } : {}),
+      status: record.status,
+      ...(record.error ? { error: record.error } : {}),
+      registrations: {
+        tools: [...record.registrations.tools],
+        providers: [...record.registrations.providers],
+        commands: [...record.registrations.commands],
+        promptSections: [...record.registrations.promptSections],
+      },
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export type { PluginInfo }
+export { activatePlugin, createPluginContext, deactivateAll, deactivatePlugin, listPluginInfo }
