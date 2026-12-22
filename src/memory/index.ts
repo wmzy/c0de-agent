@@ -53,6 +53,7 @@ export {
   acquireBankLock,
   appendDelta,
   bankDir,
+  clearBank,
   consumeDeltas,
   listDeltas,
   memoryFilePath,

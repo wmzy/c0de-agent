@@ -19,6 +19,7 @@ import {
   loadToolsTool,
   proposePlanTool,
   readTool,
+  recallTool,
   registerTool,
   resolveEnabledToolNames,
   truncateOutput,
@@ -45,6 +46,7 @@ describe('tools index', () => {
     expect(loadToolsTool.name).toBe('load_tools')
     expect(proposePlanTool.name).toBe('propose_plan')
     expect(readTool.name).toBe('read')
+    expect(recallTool.name).toBe('recall')
     expect(writeTool.name).toBe('write')
     expect(editTool.name).toBe('edit')
     expect(globTool.name).toBe('glob')
@@ -69,6 +71,7 @@ describe('tools index', () => {
       'lsp_rename',
       'propose_plan',
       'read',
+      'recall',
       'send',
       'task',
       'todo',

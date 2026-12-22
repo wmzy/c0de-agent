@@ -14,6 +14,7 @@ const PLAN_MODE_READONLY_TOOLS = new Set([
   'ask',
   'load_tools',
   'propose_plan',
+  'recall',
 ])
 
 function isSessionMode(value: unknown): value is SessionMode {

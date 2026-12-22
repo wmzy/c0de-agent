@@ -3,6 +3,7 @@ import { appendMessage } from '../../session/message.js'
 import type { AgentEvent, AgentState } from '../../shared/types/agent.js'
 import type { MessageContent } from '../../shared/types/message.js'
 import type { ToolResult } from '../../shared/types/tool.js'
+import { searchRecall } from '../../tools/builtin/recall.js'
 import type { LoopDeps } from '../loop.js'
 import { inferToolMode, recordToolMetrics } from '../metrics.js'
 import { injectSteering } from '../steering.js'
@@ -70,6 +71,15 @@ export async function* persistAssistantAndTools(
         ...(deps.bashJobs ? { bashJobs: deps.bashJobs } : {}),
         ...(deps.sessionMode ? { sessionMode: deps.sessionMode } : {}),
         ...(deps.approvePlan ? { approvePlan: deps.approvePlan } : {}),
+        recall: (query: string, scope?: 'session' | 'project' | 'memory') =>
+          searchRecall({
+            db: deps.db,
+            sessionId: state.session.id,
+            projectId: state.session.projectId ?? null,
+            cwd: deps.cwd,
+            query,
+            ...(scope ? { scope } : {}),
+          }),
         loadToolSchemas: async (names: string[]) => {
           const resident = new Set(state.tools.filter((t) => !t.discoverable).map((t) => t.name))
           const hidden = new Set(state.tools.filter((t) => t.discoverable).map((t) => t.name))

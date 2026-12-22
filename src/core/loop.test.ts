@@ -11,6 +11,7 @@ import * as provider from '../llm/provider.js'
 import { createRegistry, registerProvider } from '../llm/registry.js'
 import { createHookRunner } from '../plugins/hooks.js'
 import type { HookRunner } from '../plugins/types.js'
+import { archiveOriginalEntries } from '../session/archive.js'
 import { appendMessage, createSession, getMessages, getSession } from '../session/index.js'
 import { getLLMSegments } from '../session/segments.js'
 import { consumeBudgetPauseMarker } from '../session/session.js'
@@ -391,6 +392,61 @@ describe('agentLoop', () => {
     const resultPart = toolMsg?.content.find((p) => p._tag === 'tool_result')
     expect(resultPart).toBeDefined()
     expect((resultPart as { id: string }).id).toBe('tc1')
+  })
+
+  it('recall 工具可检索本会话 compaction 归档中的历史结论', async () => {
+    const oldMessage = await appendMessage(db, session.id, {
+      role: 'user',
+      content: [{ _tag: 'text', text: '我们上周决定用 PGLite 单写者模式' }],
+    })
+    await archiveOriginalEntries(
+      db,
+      session.id,
+      [oldMessage],
+      'compaction',
+      '上周 PGLite 决策',
+      generateId(),
+    )
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    state.config.tools = ['recall']
+    let turn = 0
+    const streamFn = () => {
+      const current = turn++
+      return (async function* (): AsyncGenerator<StreamChunk> {
+        if (current === 0) {
+          yield { _tag: 'tool_call_start', id: 'r1', name: 'recall' } as const
+          yield {
+            _tag: 'tool_call_end',
+            id: 'r1',
+            argumentsFinal: JSON.stringify({ query: 'PGLite', scope: 'session' }),
+          } as const
+          yield { _tag: 'done' } as const
+          return
+        }
+        yield { _tag: 'text', text: '答：用 PGLite 单写者模式' } as const
+        yield { _tag: 'done' } as const
+      })()
+    }
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('unused')),
+      chatStream: streamFn as unknown as LoopDeps['chatStream'],
+    }
+    state.tools = listTools(deps.toolRegistry, { config: {}, cwd: deps.cwd }).filter((t) =>
+      state.config.tools.includes(t.name),
+    )
+    const events: AgentEvent[] = []
+    for await (const ev of agentLoop(state, deps)) events.push(ev)
+
+    const toolEnd = events.find((e) => e._tag === 'tool_call_end')
+    expect(toolEnd?._tag).toBe('tool_call_end')
+    if (toolEnd?._tag === 'tool_call_end') {
+      expect(toolEnd.result._tag).toBe('success')
+      if (toolEnd.result._tag === 'success') {
+        expect(toolEnd.result.output).toContain('PGLite')
+        expect(toolEnd.result.output).toContain('上周 PGLite 决策')
+      }
+    }
   })
 
   it('discoverable 工具默认隐藏 schema，load_tools 加载后下一轮可见并持久化', async () => {

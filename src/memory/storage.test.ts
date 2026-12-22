@@ -6,6 +6,7 @@ import {
   acquireBankLock,
   appendDelta,
   bankDir,
+  clearBank,
   consumeDeltas,
   listDeltas,
   projectBankSegment,
@@ -109,6 +110,15 @@ describe('state', () => {
     expect(readState(root, '/proj').lastConsolidatedAt).toBe(42)
     writeFileSync(join(bankDir(root, '/proj'), 'state.json'), 'nope')
     expect(readState(root, '/proj')).toEqual({ v: 1, lastConsolidatedAt: 0 })
+  })
+})
+
+describe('clearBank', () => {
+  it('删除整个项目记忆目录且对缺失目录幂等', async () => {
+    await writeState(root, '/proj', { v: 1, lastConsolidatedAt: 42 })
+    expect(await clearBank(root, '/proj')).toBeUndefined()
+    expect(await readState(root, '/proj')).toEqual({ v: 1, lastConsolidatedAt: 0 })
+    await expect(clearBank(root, '/proj')).resolves.toBeUndefined()
   })
 })
 

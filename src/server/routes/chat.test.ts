@@ -557,6 +557,7 @@ describe('chat route (SSE)', () => {
       'lsp',
       'propose_plan',
       'read',
+      'recall',
       'send',
       'task',
       'write',

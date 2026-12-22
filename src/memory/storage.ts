@@ -33,6 +33,10 @@ export function bankDir(memoriesRoot: string, cwd: string): string {
   return join(sharpshooterRoot(memoriesRoot), projectBankSegment(cwd))
 }
 
+export async function clearBank(memoriesRoot: string, cwd: string): Promise<void> {
+  await fs.rm(bankDir(memoriesRoot, cwd), { recursive: true, force: true })
+}
+
 export function memoryFilePath(memoriesRoot: string, cwd: string, file: string): string {
   return join(bankDir(memoriesRoot, cwd), file)
 }

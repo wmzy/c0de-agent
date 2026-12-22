@@ -9,6 +9,23 @@ export type TodoPhaseLike = TodoPhase
 
 type ToolPermission = 'auto' | 'ask' | 'deny'
 
+type RecallScope = 'session' | 'project' | 'memory'
+
+type RecallHit = {
+  source: RecallScope
+  archiveId?: string
+  sessionId?: string
+  file?: string
+  summary?: string
+  snippet: string
+  createdAt?: number
+}
+
+type RecallResult = {
+  scope: RecallScope
+  hits: RecallHit[]
+}
+
 type ToolImage = {
   mediaType: string
   data: string
@@ -73,6 +90,7 @@ type ToolContext = {
     alreadyResident: string[]
     unknown: string[]
   }>
+  recall?: (query: string, scope?: RecallScope) => Promise<RecallResult>
   runSubAgent?: (input: SubAgentRequest) => Promise<SubAgentResult>
   runSubAgents?: (input: SubAgentRequest[]) => Promise<SubAgentResult[]>
   debugSpawn?: (config: unknown) => DebugTransport
@@ -138,6 +156,9 @@ type ModelToolMetrics = {
 export type {
   DebugTransport,
   ModelToolMetrics,
+  RecallHit,
+  RecallResult,
+  RecallScope,
   ResolveResult,
   SubAgentRequest,
   SubAgentResult,

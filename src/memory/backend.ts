@@ -21,7 +21,7 @@ import {
 import { appendLearned, readLearned } from './learn.js'
 import type { MemoryLlmCall } from './llm-call.js'
 import { resolveMemorySettings } from './settings.js'
-import { memoryFilePath, projectBankSegment, queueDepth, readState } from './storage.js'
+import { clearBank, memoryFilePath, projectBankSegment, queueDepth, readState } from './storage.js'
 import type { SharpshooterMemoryFile } from './types.js'
 import { createLazyRegistry, createSerialRunner } from './wiring.js'
 
@@ -39,6 +39,7 @@ export interface SharpshooterBackend {
   }) => void
   flushExtraction: (timeoutMs?: number) => Promise<void>
   runConsolidationNow: (cwd: string) => Promise<ConsolidationResult>
+  clearMemory: (cwd: string) => Promise<void>
   consolidateIfDue: (cwd: string) => Promise<ConsolidationResult>
   schedulerTick: () => Promise<void>
   learn: (
@@ -191,6 +192,10 @@ export function createSharpshooterBackend(
     },
     flushExtraction: (timeoutMs) => extractionRunner.flush(timeoutMs),
     runConsolidationNow: (cwd) => consolidate(cwd, true),
+    async clearMemory(cwd) {
+      sharedContextCache.delete(cacheKey(cwd))
+      await clearBank(memoriesRoot, cwd)
+    },
     consolidateIfDue,
     async schedulerTick() {
       for (const cwd of activeCwds) {

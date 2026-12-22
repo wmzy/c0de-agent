@@ -102,6 +102,11 @@ type LoadToolsInput = {
   names: string[]
 }
 
+type RecallInput = {
+  query: string
+  scope?: 'session' | 'project' | 'memory'
+}
+
 type GrepMatch = {
   file: string
   line: number
@@ -124,6 +129,7 @@ export type {
   PermissionResult,
   PlanInput,
   ReadInput,
+  RecallInput,
   TodoInput,
   ToolContext,
   ToolDef,

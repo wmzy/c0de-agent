@@ -20,6 +20,7 @@ import { createFilesRoute } from './routes/files.js'
 import { createFilesystemRoute } from './routes/filesystem.js'
 import { createHealthRoute } from './routes/health.js'
 import { createKanbanRoute } from './routes/kanban.js'
+import { createMemoryRoute } from './routes/memory.js'
 import { createPermissionsRoute } from './routes/permissions.js'
 import { createProjectRoute } from './routes/project.js'
 import { createProviderRoute } from './routes/provider.js'
@@ -87,6 +88,7 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   app.route('/api/permissions', createPermissionsRoute(ctx))
   app.route('/api/files', createFilesRoute(ctx))
   app.route('/api/terminal', createTerminalRoute(ctx))
+  app.route('/api/memory', createMemoryRoute(ctx))
   app.route('/api/workflows', createWorkflowsRoute(ctx))
   app.route('/api/usage', createUsageRoute(ctx))
 

@@ -14,6 +14,7 @@ import { FallbackPanel } from '@/components/settings/FallbackPanel.js'
 import { GitPanel } from '@/components/settings/GitPanel.js'
 import { JsonConfigEditor } from '@/components/settings/JsonConfigEditor.js'
 import { MCPPanel } from '@/components/settings/MCPPanel.js'
+import { MemoryPanel } from '@/components/settings/MemoryPanel.js'
 import { ModelPanel } from '@/components/settings/ModelPanel.js'
 import { ProviderPanel } from '@/components/settings/ProviderPanel.js'
 import { SecurityPanel } from '@/components/settings/SecurityPanel.js'
@@ -674,6 +675,7 @@ export function Settings() {
             onAssistChange={(patch) => updateSection('assist', patch)}
           />
           <WorkflowsPanel projectId={projectId} />
+          <MemoryPanel projectId={projectId} />
           <div className={section}>
             <h2 className={sectionTitle}>多 Agent</h2>
             <label className={field}>

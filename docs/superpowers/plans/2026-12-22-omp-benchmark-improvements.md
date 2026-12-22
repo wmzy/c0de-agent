@@ -611,6 +611,8 @@
 
 **验收：** agent 调 `recall` 能拿到上周会话里的结论；设置页可查看并清空项目记忆。
 
+- [x] 已完成（`recall` 工具支持 session/project/memory 三范围 + loop 接线；`GET/DELETE /api/memory/:projectId` 与 `POST /api/memory/:projectId/consolidate`；设置页 MemoryPanel 展示文件/token/上次整合并可立即整合/清空；recall/route/loop/storage/面板测试）。
+
 **量：** M。
 
 ### Task B7 — `read` 工具改进（S–M）

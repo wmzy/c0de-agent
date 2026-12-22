@@ -20,6 +20,7 @@ export { loadToolsTool } from './builtin/load-tools.js'
 export { lspRenameTool, lspTool } from './builtin/lsp.js'
 export { proposePlanTool } from './builtin/plan.js'
 export { readTool } from './builtin/read.js'
+export { recallTool } from './builtin/recall.js'
 export {
   createDefaultURLRegistry,
   createFileResolver,
@@ -85,6 +86,7 @@ import { loadToolsTool } from './builtin/load-tools.js'
 import { lspTools } from './builtin/lsp.js'
 import { proposePlanTool } from './builtin/plan.js'
 import { readTool } from './builtin/read.js'
+import { recallTool } from './builtin/recall.js'
 import { sendTool } from './builtin/send.js'
 import { taskTool } from './builtin/task.js'
 import { todoTool } from './builtin/todo.js'
@@ -104,6 +106,7 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
   register(loadToolsTool)
   register(proposePlanTool)
   register(readTool)
+  register(recallTool)
   register(writeTool)
   register(editTool)
   register(globTool)
