@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
 import type { ToolContext } from '../shared/types/tool.js'
 import {
+  askTool,
   autoAllowChecker,
   bashTool,
   createDefaultRegistry,
@@ -36,6 +37,7 @@ describe('tools index', () => {
   })
 
   it('exports all builtin tools', () => {
+    expect(askTool.name).toBe('ask')
     expect(readTool.name).toBe('read')
     expect(writeTool.name).toBe('write')
     expect(editTool.name).toBe('edit')
@@ -49,6 +51,7 @@ describe('tools index', () => {
     const tools = listTools(reg)
     const names = tools.map((t) => t.name).sort()
     expect(names).toEqual([
+      'ask',
       'bash',
       'edit',
       'glob',

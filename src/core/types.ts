@@ -12,6 +12,7 @@ import type {
   PendingToolCall,
   TokenBudget,
 } from '../shared/types/agent.js'
+import type { AskQuestion, AskResult } from '../shared/types/ask.js'
 import type { ChatTool } from '../shared/types/llm.js'
 import type { Message } from '../shared/types/message.js'
 import type { DebugTransport, ToolDef, URLRegistry } from '../shared/types/tool.js'
@@ -48,6 +49,7 @@ type AgentDependencies = {
   loadMemoryContext?: (cwd: string) => Promise<string | null>
   streamRuleChecker?: StreamRuleChecker
   steerAgent?: (sessionId: string, message: string) => { delivered: boolean; detail: string }
+  askUser?: (questions: AskQuestion[], signal?: AbortSignal) => Promise<AskResult>
   advisorRuntime?: AdvisorRuntime
 }
 

@@ -59,6 +59,7 @@ import {
 import type { HandoffError } from '../update/ipc.js'
 import { createAgentManager } from './agent-manager.js'
 import { createApp, hasWebAssets, resolveWebRoot } from './app.js'
+import { createAskManager } from './ask-manager.js'
 import { createAuthManager, readDevicesFile } from './auth-manager.js'
 import { newCliToken, removeCliToken, writeCliToken } from './cli-token.js'
 import { isAllowedOrigin } from './middleware/cors.js'
@@ -260,6 +261,7 @@ async function buildServerContext(
     hookRunner,
     pluginRegistry,
     agentManager: createAgentManager(),
+    askManager: createAskManager(),
     permissionStore: createPermissionStore({
       ...(resolvedConfig.permission.timeoutMs !== undefined &&
       resolvedConfig.permission.timeoutMs > 0
@@ -301,6 +303,7 @@ async function buildServerContext(
         await deactivateAll(ctx.pluginRegistry)
       } catch {}
       ctx.agentManager.dispose()
+      ctx.askManager.dispose()
       ctx.permissionStore.dispose()
       ctx.updateScheduler.stop()
       ctx.ptyManager.dispose()

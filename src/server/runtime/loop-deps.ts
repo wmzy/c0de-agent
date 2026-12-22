@@ -1,3 +1,4 @@
+import type { SSEStreamingApi } from 'hono/streaming'
 import type { Config } from '../../core/config.js'
 import type { LoopDeps } from '../../core/loop.js'
 import { discoverSkills } from '../../core/skills.js'
@@ -9,6 +10,7 @@ import { budgetGateEnabled } from '../../session/usage.js'
 import { createStreamRuleChecker, discoverStreamRules } from '../../stream-rules/index.js'
 import type { AgentManager } from '../agent-manager.js'
 import type { ServerContext } from '../types.js'
+import { emitSseEvent } from '../util/sse.js'
 
 export function childRunBridge(manager: AgentManager): RegisterChildRun {
   return (run) => {
@@ -31,6 +33,8 @@ export async function buildLoopDeps(
     config: Config
     permission: LoopDeps['permission']
     chatStream?: LoopDeps['chatStream']
+    sessionId?: string
+    stream?: SSEStreamingApi
   },
 ): Promise<LoopDeps> {
   const projectTrusted = await resolveCwdProjectTrusted(ctx.db, opts.cwd)
@@ -57,6 +61,36 @@ export async function buildLoopDeps(
           : 'Target session has no active run (finished, aborted, or never started). Only running agents can receive messages.',
       }
     },
+    ...(opts.sessionId
+      ? {
+          askUser: (
+            questions: Parameters<NonNullable<LoopDeps['askUser']>>[0],
+            signal?: AbortSignal,
+          ) =>
+            ctx.askManager.request({
+              sessionId: opts.sessionId as string,
+              questions,
+              ...(signal ? { abort: signal } : {}),
+              onRequired: (pending) => {
+                if (opts.stream) {
+                  void emitSseEvent(opts.stream, 'ask_required', {
+                    _tag: 'ask_required',
+                    askId: pending.askId,
+                    questions: pending.questions,
+                  })
+                }
+              },
+              onSettled: (pending) => {
+                if (opts.stream) {
+                  void emitSseEvent(opts.stream, 'ask_resolved', {
+                    _tag: 'ask_resolved',
+                    askId: pending.askId,
+                  })
+                }
+              },
+            }),
+        }
+      : {}),
     ...(budgetGateEnabled(opts.config.usage) ? { budgetPause: true } : {}),
     ...(opts.chatStream ? { chatStream: opts.chatStream } : {}),
     ...(rules.length > 0 ? { streamRuleChecker: createStreamRuleChecker(rules) } : {}),

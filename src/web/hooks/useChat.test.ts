@@ -17,6 +17,7 @@ const base: ChatState = {
   usage: null,
   error: null,
   pendingPermission: null,
+  pendingAsk: null,
   permissionTimeout: null,
   subagents: [],
   pendingSegmentBreak: null,
@@ -2145,6 +2146,16 @@ describe('useChat 在途响应的世代守卫', () => {
     expect(h.result.current.error).toBeNull()
     expect(h.result.current.isStreaming).toBe(false)
     expect(h.chatCalls()).toBe(1)
+  })
+
+  it('reduceChatEvent: ask_required 设置 pendingAsk，ask_resolved 仅清除匹配 askId', () => {
+    const questions = [{ id: 'q', label: 'Q', type: 'text' as const }]
+    const asked = reduceChatEvent(base, { _tag: 'ask_required', askId: 'a1', questions })
+    expect(asked.pendingAsk).toEqual({ askId: 'a1', questions })
+    const other = reduceChatEvent(asked, { _tag: 'ask_resolved', askId: 'other' })
+    expect(other.pendingAsk?.askId).toBe('a1')
+    const resolved = reduceChatEvent(asked, { _tag: 'ask_resolved', askId: 'a1' })
+    expect(resolved.pendingAsk).toBeNull()
   })
 
   it('压缩请求在途时切会话：迟到的受理与重发不落新会话', async () => {

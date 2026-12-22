@@ -1,3 +1,4 @@
+import type { AskAnswers } from '@shared/types/ask.js'
 import type { Message, MessageContent } from '@shared/types/message.js'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -8,6 +9,7 @@ import {
   type ChatState,
   INITIAL,
   type LastFailure,
+  type PendingAsk,
   type PendingPermission,
   type PendingSegmentBreak,
   type PendingTrust,
@@ -21,6 +23,7 @@ import { invalidateGitState } from '@/hooks/gitState.js'
 import { generateId } from '@/hooks/id.js'
 import { useScopeGuard } from '@/hooks/useScopeGuard.js'
 import { agentAPI } from '@/services/agent.js'
+import { askAPI } from '@/services/ask.js'
 import { sendChatMessage } from '@/services/chat.js'
 import { filePathPrefix } from '@/services/file.js'
 import { permissionAPI } from '@/services/permission.js'
@@ -566,6 +569,32 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     [sessionId, scopeGuard.token, scopeGuard.stale],
   )
 
+  const answerAsk = useCallback(
+    async (askId: string, answers: AskAnswers): Promise<boolean> => {
+      const gen = scopeGuard.token()
+      try {
+        await askAPI.answer(askId, answers)
+        if (scopeGuard.stale(gen)) return true
+        setState((s) => (s.pendingAsk?.askId === askId ? { ...s, pendingAsk: null } : s))
+        return true
+      } catch (err) {
+        if (scopeGuard.stale(gen)) return false
+        const e = err as { status?: number }
+        if (e?.status === 404) {
+          setState((s) => ({
+            ...s,
+            pendingAsk: s.pendingAsk?.askId === askId ? null : s.pendingAsk,
+            error: '该提问已超时或已处理',
+          }))
+          return false
+        }
+        setState((s) => ({ ...s, error: `回答未送达：${messageOf(err)}，请重试。` }))
+        return false
+      }
+    },
+    [scopeGuard.token, scopeGuard.stale],
+  )
+
   const retry = useCallback(
     async (content: string, opts?: ChatOpts): Promise<boolean> => {
       setState((s) => ({ ...s, isStreaming: true, error: null, interrupted: false }))
@@ -646,6 +675,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       attachedRun: false,
       attachError: null,
       pendingPermission: null,
+      pendingAsk: null,
       permissionTimeout: null,
     }))
     qc.invalidateQueries({ queryKey: sessionMessagesKey(sessionId) })
@@ -661,6 +691,16 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         return { ...s, pendingPermission: pending }
       }
       return s.pendingPermission ? { ...s, pendingPermission: null } : s
+    })
+  }, [])
+
+  const syncPendingAsk = useCallback((pending: PendingAsk | null) => {
+    setState((s) => {
+      if (pending) {
+        if (s.pendingAsk?.askId === pending.askId) return s
+        return { ...s, pendingAsk: { askId: pending.askId, questions: pending.questions } }
+      }
+      return s.pendingAsk ? { ...s, pendingAsk: null } : s
     })
   }, [])
 
@@ -681,9 +721,13 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
             runPaused: paused,
             runPauseReason: paused ? (st.pauseReason ?? null) : null,
           }))
-          const pend = await sessionAPI.pendingPermission(sessionId).catch(() => null)
+          const [pend, askPend] = await Promise.all([
+            sessionAPI.pendingPermission(sessionId).catch(() => null),
+            askAPI.pending(sessionId).catch(() => null),
+          ])
           if (pollGuard.stale(token)) return
           if (pend) syncPendingPermission(pend.pending ?? null)
+          if (askPend) syncPendingAsk(askPend.pending ?? null)
           pollTimerRef.current = setTimeout(() => void tick(), paused ? 3000 : 2000)
         } else {
           finishAttach()
@@ -697,7 +741,15 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
       }
     }
     pollTimerRef.current = setTimeout(() => void tick(), 2000)
-  }, [finishAttach, sessionId, stopPoll, syncPendingPermission, pollGuard.stale, pollGuard.token])
+  }, [
+    finishAttach,
+    sessionId,
+    stopPoll,
+    syncPendingPermission,
+    syncPendingAsk,
+    pollGuard.stale,
+    pollGuard.token,
+  ])
 
   const attach = useCallback(async () => {
     if (!mountedRef.current || streamingRef.current || attachingRef.current) return
@@ -729,7 +781,10 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         return
       }
       const paused = st._tag === 'paused'
-      const pend = await sessionAPI.pendingPermission(sessionId).catch(() => null)
+      const [pend, askPend] = await Promise.all([
+        sessionAPI.pendingPermission(sessionId).catch(() => null),
+        askAPI.pending(sessionId).catch(() => null),
+      ])
       if (attachGuard.stale(gen)) return
       attachAttemptRef.current = 0
       attachedRef.current = true
@@ -744,6 +799,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
         error: null,
         attachError: null,
         ...(pend?.pending ? { pendingPermission: pend.pending, permissionTimeout: null } : {}),
+        ...(askPend?.pending ? { pendingAsk: askPend.pending } : {}),
       }))
       pollAttachedRun()
     } finally {
@@ -793,6 +849,7 @@ export function useChat(sessionId: string, projectId?: string): ChatState & Chat
     abort,
     steer,
     confirm,
+    answerAsk,
     confirmBreak,
     cancelBreak,
     confirmTrust,

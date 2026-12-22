@@ -8,6 +8,7 @@ export type {
   ToolPermission,
   ToolResult,
 } from '../shared/types/tool.js'
+export { askTool } from './builtin/ask.js'
 export { bashTool } from './builtin/bash.js'
 export { dapTools } from './builtin/dap.js'
 export { editTool } from './builtin/edit.js'
@@ -68,6 +69,7 @@ import { createSharpshooterBackend, resolveMemorySettings } from '../memory/inde
 import { createLearnTool } from '../memory/learn.js'
 import type { Config } from '../shared/types/config.js'
 import type { ToolDef } from '../shared/types/tool.js'
+import { askTool } from './builtin/ask.js'
 import { bashTool } from './builtin/bash.js'
 import { dapTools } from './builtin/dap.js'
 import { editTool } from './builtin/edit.js'
@@ -91,6 +93,7 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
   const register = (tool: ToolDef): void => {
     if (!disabled.has(tool.name)) registerTool(reg, tool)
   }
+  register(askTool)
   register(readTool)
   register(writeTool)
   register(editTool)

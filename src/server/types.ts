@@ -10,6 +10,7 @@ import type { URLRegistry } from '../shared/types/tool.js'
 import type { ToolRegistry } from '../tools/types.js'
 import type { HandoffServer, UpdateScheduler } from '../update/index.js'
 import type { AgentManager } from './agent-manager.js'
+import type { AskManager } from './ask-manager.js'
 import type { AuthManager } from './auth-manager.js'
 import type { PermissionStore } from './permission/store.js'
 import type { PTYManager } from './terminal/pty-manager.js'
@@ -25,6 +26,7 @@ type ServerContext = {
   pluginRegistry: PluginRegistry
   agentManager: AgentManager
   permissionStore: PermissionStore
+  askManager: AskManager
   permissionMode: 'default' | 'auto'
   sessionPermissionModes: Map<string, 'default' | 'auto'>
   sessionAlwaysAllow: Map<string, string[]>

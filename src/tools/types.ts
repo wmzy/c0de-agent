@@ -1,3 +1,4 @@
+import type { AskQuestion } from '../shared/types/ask.js'
 import type { JSONSchema } from '../shared/types/base.js'
 import type { ChatTool } from '../shared/types/llm.js'
 import type { TodoInput } from '../shared/types/todo.js'
@@ -48,6 +49,10 @@ type TruncateResult = {
   totalChars: number
 }
 
+type AskInput = {
+  questions: AskQuestion[]
+}
+
 type ReadInput = {
   path: string
   offset?: number
@@ -89,6 +94,7 @@ type GrepMatch = {
 }
 
 export type {
+  AskInput,
   BashInput,
   ChatTool,
   EditInput,

@@ -1,5 +1,6 @@
 import { permissionTimeoutPauseReason } from '@shared/permissions.js'
 import type { AgentError, AgentEvent } from '@shared/types/agent.js'
+import type { AskAnswers, AskQuestion } from '@shared/types/ask.js'
 import type { Message, MessageContent } from '@shared/types/message.js'
 import type { RefObject } from 'react'
 import { generateId } from '@/hooks/id.js'
@@ -15,12 +16,15 @@ export type SubagentInfo = {
 
 export type PendingPermission = { toolCallId: string; tool: string; input: unknown }
 
+export type PendingAsk = { askId: string; questions: AskQuestion[] }
+
 export type ChatState = {
   messages: Message[]
   isStreaming: boolean
   usage: { input: number; output: number } | null
   error: string | null
   pendingPermission: PendingPermission | null
+  pendingAsk: PendingAsk | null
   permissionTimeout: {
     toolCallId: string
     tool: string
@@ -75,6 +79,7 @@ export type ChatActions = {
     alwaysAllowTool?: string,
     pending?: PendingPermission,
   ) => void
+  answerAsk: (askId: string, answers: AskAnswers) => Promise<boolean>
   confirmBreak: (withCompaction: boolean) => Promise<void>
   cancelBreak: () => void
   confirmTrust: () => Promise<void>
@@ -97,6 +102,7 @@ export const INITIAL: ChatState = {
   usage: null,
   error: null,
   pendingPermission: null,
+  pendingAsk: null,
   permissionTimeout: null,
   subagents: [],
   pendingSegmentBreak: null,
@@ -237,6 +243,10 @@ export function reduceChatEvent(state: ChatState, event: AgentEvent): ChatState 
         ...state,
         pendingPermission: { toolCallId: event.toolCallId, tool: event.tool, input: event.input },
       }
+    case 'ask_required':
+      return { ...state, pendingAsk: { askId: event.askId, questions: event.questions } }
+    case 'ask_resolved':
+      return state.pendingAsk?.askId === event.askId ? { ...state, pendingAsk: null } : state
     case 'heartbeat':
       return state
     case 'permission_timeout':
@@ -277,6 +287,7 @@ export function reduceChatEvent(state: ChatState, event: AgentEvent): ChatState 
         ...state,
         isStreaming: false,
         pendingPermission: null,
+        pendingAsk: null,
         attachedRun: false,
         runPaused: false,
         runPauseReason: null,

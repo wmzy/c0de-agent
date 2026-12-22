@@ -512,6 +512,8 @@
 
 **验收：** 单测 `src/tools/builtin/ask.test.ts` + 路由测试 + web 组件测试；手动：agent 发问 → 弹窗 → 答案回到工具结果继续对话；刷新页面后挂起弹窗可恢复。
 
+- [x] 已完成（工具 `ask` + `AskManager` + `/api/ask` 路由 + Web `AskFormModal` + pending 重挂）。
+
 **量：** M。
 
 ### Task B8 — bash 后台作业 + `proc://` + 头尾环形缓冲（M）

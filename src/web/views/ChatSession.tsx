@@ -8,6 +8,7 @@ import { ArchivePanel } from '@/components/ArchivePanel.js'
 import { Dialog } from '@/components/Dialog.js'
 import { SegmentBreakDialog } from '@/components/SegmentBreakDialog.js'
 import { SessionSummary } from '@/components/SessionSummary.js'
+import { AskFormModal } from '@/components/session/AskFormModal.js'
 import { ShakeProvider } from '@/components/session/ShakeContext.js'
 import { mergeSessionMessages } from '@/components/session/utils/normalizeParts.js'
 import { buildTimeline } from '@/components/session/utils/timeline.js'
@@ -879,6 +880,14 @@ export function ChatSession({
             </div>
           ) : null}
         </Dialog>
+      )}
+      {chat.pendingAsk && (
+        <AskFormModal
+          key={chat.pendingAsk.askId}
+          askId={chat.pendingAsk.askId}
+          questions={chat.pendingAsk.questions}
+          onSubmit={chat.answerAsk}
+        />
       )}
       {chat.pendingSegmentBreak && (
         <SegmentBreakDialog

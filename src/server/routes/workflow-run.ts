@@ -170,6 +170,8 @@ async function runWorkflowChannel(
           llmRegistry: opts.sessionRegistry,
           config: opts.sessionConfig,
           permission: permissionChecker,
+          sessionId: permissionSessionId,
+          stream,
         })
 
         const parent = await createAgent(workflowSession, agentConfig, deps)

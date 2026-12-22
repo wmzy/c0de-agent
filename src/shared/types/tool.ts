@@ -1,3 +1,4 @@
+import type { AskQuestion, AskResult } from './ask.js'
 import type { JSONSchema, SessionRef } from './base.js'
 import type { KanbanStore } from './kanban.js'
 import type { TodoPhase } from './todo.js'
@@ -43,6 +44,7 @@ type ToolContext = {
   mode?: string
   urlRegistry?: URLRegistry
   steerAgent?: (sessionId: string, message: string) => { delivered: boolean; detail: string }
+  askUser?: (questions: AskQuestion[], signal?: AbortSignal) => Promise<AskResult>
   runSubAgent?: (input: SubAgentRequest) => Promise<SubAgentResult>
   runSubAgents?: (input: SubAgentRequest[]) => Promise<SubAgentResult[]>
   debugSpawn?: (config: unknown) => DebugTransport

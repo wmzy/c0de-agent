@@ -537,6 +537,7 @@ describe('chat route (SSE)', () => {
     expect(segments).toHaveLength(1)
     const toolNames = segments[0]?.tools.map((t) => t.name).sort()
     expect(toolNames).toEqual([
+      'ask',
       'bash',
       'edit',
       'glob',

@@ -622,6 +622,8 @@ async function streamAgentRun(
           config: sessionConfig,
           permission: permissionChecker,
           chatStream: ctx.chatStream,
+          sessionId,
+          stream,
         })
 
         let advisorContinuing = false

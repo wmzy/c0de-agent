@@ -1,3 +1,4 @@
+import type { AskQuestion } from './ask.js'
 import type { ChatTool } from './llm.js'
 import type { Message, Session } from './message.js'
 import type { TodoPhase } from './todo.js'
@@ -140,6 +141,8 @@ type AgentEvent =
       _tag: 'todo_update'
       phases: TodoPhase[]
     }
+  | { _tag: 'ask_required'; askId: string; questions: AskQuestion[] }
+  | { _tag: 'ask_resolved'; askId: string }
   | { _tag: 'heartbeat' }
   | { _tag: 'done' }
 

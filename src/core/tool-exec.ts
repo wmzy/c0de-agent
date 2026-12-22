@@ -53,7 +53,9 @@ function partitionByConflict(calls: CollectedToolCall[]): {
   const writePaths = new Set<string>()
 
   for (const tc of calls) {
-    if (WRITE_TOOLS.has(tc.tool)) {
+    if (tc.tool === 'ask') {
+      serial.push(tc)
+    } else if (WRITE_TOOLS.has(tc.tool)) {
       const input = tc.input as Record<string, unknown> | undefined
       const path = (input?.path ?? input?.file) as string | undefined
       if (path && writePaths.has(path)) {

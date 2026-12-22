@@ -10,6 +10,7 @@ import { createCORSMiddleware } from './middleware/cors.js'
 import { errorHandler } from './middleware/error.js'
 import { createRequestLogMiddleware } from './middleware/request-log.js'
 import { createAgentRoute } from './routes/agent.js'
+import { createAskRoute } from './routes/ask.js'
 import { createAuthRoute } from './routes/auth.js'
 import { createCatalogRoute } from './routes/catalog.js'
 import { createChatRoute } from './routes/chat.js'
@@ -70,6 +71,7 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   app.route('/api/health', createHealthRoute())
   app.route('/api/auth', createAuthRoute(ctx))
   app.route('/api/agents', createAgentRoute(ctx))
+  app.route('/api/ask', createAskRoute(ctx))
   app.route('/api/sessions', createSessionRoute(ctx))
   app.route('/api/projects', createProjectRoute(ctx))
   app.route('/api/providers', createProviderRoute(ctx))
