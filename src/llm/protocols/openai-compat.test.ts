@@ -72,6 +72,28 @@ describe('openai-compat bodyFrom', () => {
     expect(tool?.content).toBe('done')
   })
 
+  it('maps a tool-result with an image part to a tool content array', () => {
+    const toolMsg: Message = {
+      role: 'tool',
+      content: [
+        {
+          type: 'tool-result',
+          id: 't1',
+          name: 'read',
+          result: { type: 'text', value: 'image below' },
+        },
+        { type: 'image', mediaType: 'image/png', data: 'QUJD' },
+      ],
+    }
+    const body = bodyFrom(request({ messages: [messageUser('hi'), toolMsg] }))
+    const tool = body.messages.find((m) => m.role === 'tool')
+    expect(tool?.tool_call_id).toBe('t1')
+    expect(tool?.content).toEqual([
+      { type: 'text', text: 'image below' },
+      { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } },
+    ])
+  })
+
   it('maps user image parts to image_url data URLs (base64 data must reach the provider)', () => {
     const imageMsg: Message = {
       role: 'user',

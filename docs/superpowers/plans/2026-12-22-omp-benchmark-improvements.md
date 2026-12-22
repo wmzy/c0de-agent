@@ -621,6 +621,8 @@
 
 **验收：** 同 A2 的 read 格式（A2 先落地），新能力各有单测；`read` 默认对大文件输出受控。
 
+- [x] 已完成（默认 2000 行+续读提示、limit 0 全文、逗号多段 offset、JSON query、NUL 二进制提示、图片 ToolResult.images + 工具消息与 openai-compat image part 转换）。
+
 **量：** S–M。
 
 ### Task B12 — 上 provider 前密钥脱敏（S–M）

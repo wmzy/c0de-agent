@@ -84,11 +84,28 @@ function messageToChatMessages(msg: Message): ChatMessage[] {
     if (toolResults.length === 0) {
       return [{ role: 'tool', content: textParts || '' }]
     }
-    return toolResults.map((p) => ({
-      role: 'tool',
-      toolCallId: p.id,
-      content: serializeToolOutput(p.output),
-    }))
+    return toolResults.map((p) => {
+      const images =
+        p.output && (p.output._tag === 'success' || p.output._tag === 'truncated')
+          ? p.output.images
+          : undefined
+      if (images && images.length > 0) {
+        const content: ContentPart[] = [
+          { type: 'text', text: serializeToolOutput(p.output) },
+          ...images.map((img) => ({
+            type: 'image' as const,
+            mediaType: img.mediaType,
+            data: img.data,
+          })),
+        ]
+        return { role: 'tool' as const, toolCallId: p.id, content }
+      }
+      return {
+        role: 'tool' as const,
+        toolCallId: p.id,
+        content: serializeToolOutput(p.output),
+      }
+    })
   }
 
   const toolResultPart = msg.content.find((p) => p._tag === 'tool_result')

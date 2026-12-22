@@ -117,13 +117,92 @@ describe('readTool', () => {
     }
   })
 
-  it('emits a [path#hash] header and original line numbers for ranged reads', async () => {
+  it('emits a [path#hash] header, original line numbers and continuation hint for ranged reads', async () => {
     const content = 'line1\nline2\nline3\nline4\nline5'
     await writeFile(join(workDir, 'test.txt'), content)
     const result = await readTool.execute({ path: 'test.txt', offset: 2, limit: 2 }, ctx)
     expect(result._tag).toBe('success')
     if (result._tag === 'success') {
-      expect(result.output).toBe(`[test.txt#${computeHash(content)}]\n2:line2\n3:line3`)
+      expect(result.output).toBe(
+        `[test.txt#${computeHash(content)}]\n2:line2\n3:line3\n[line 2-3 of 5; use offset=4 to read more]`,
+      )
+    }
+  })
+
+  it('defaults to 2000 lines with a continuation hint; limit 0 reads the full file', async () => {
+    const lines = Array.from({ length: 2500 }, (_, i) => `line${i + 1}`)
+    const content = lines.join('\n')
+    await writeFile(join(workDir, 'big.txt'), content)
+    const capped = await readTool.execute({ path: 'big.txt' }, ctx)
+    expect(capped._tag).toBe('success')
+    if (capped._tag === 'success') {
+      expect(capped.output).toContain('1:line1')
+      expect(capped.output).toContain('2000:line2000')
+      expect(capped.output).not.toContain('2001:line2001')
+      expect(capped.output).toContain('[line 1-2000 of 2500; use offset=2001 to read more]')
+    }
+    const full = await readTool.execute({ path: 'big.txt', limit: 0 }, ctx)
+    expect(full._tag).toBe('success')
+    if (full._tag === 'success') {
+      expect(full.output).toContain('2500:line2500')
+      expect(full.output).not.toContain('use offset=')
+    }
+  })
+
+  it('supports comma-separated offset ranges with original line numbers', async () => {
+    const content = Array.from({ length: 10 }, (_, i) => `l${i + 1}`).join('\n')
+    await writeFile(join(workDir, 'multi.txt'), content)
+    const result = await readTool.execute({ path: 'multi.txt', offset: '1, 5-6, 10' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toContain('1:l1')
+      expect(result.output).toContain('5:l5')
+      expect(result.output).toContain('6:l6')
+      expect(result.output).toContain('10:l10')
+      expect(result.output).not.toContain('2:l2')
+    }
+    const bad = await readTool.execute({ path: 'multi.txt', offset: '5-2' }, ctx)
+    expect(bad._tag).toBe('error')
+    if (bad._tag === 'error') expect(bad.error).toContain('invalid range')
+    const bad2 = await readTool.execute({ path: 'multi.txt', offset: 'abc' }, ctx)
+    expect(bad2._tag).toBe('error')
+  })
+
+  it('queries .json files with a simple path and errors on misses', async () => {
+    const content = JSON.stringify({ a: { b: [{ c: 42 }, { c: 7 }] } })
+    await writeFile(join(workDir, 'data.json'), content)
+    const result = await readTool.execute({ path: 'data.json', query: 'a.b[1].c' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toBe(`[data.json#${computeHash(content)}]\n7`)
+    }
+    const missing = await readTool.execute({ path: 'data.json', query: 'a.nope' }, ctx)
+    expect(missing._tag).toBe('error')
+    if (missing._tag === 'error') expect(missing.error).toContain('did not match')
+    await writeFile(join(workDir, 'broken.json'), '{not json')
+    const broken = await readTool.execute({ path: 'broken.json', query: 'a' }, ctx)
+    expect(broken._tag).toBe('error')
+  })
+
+  it('returns a notice for binary files containing NUL bytes', async () => {
+    await writeFile(join(workDir, 'data.bin'), Buffer.from([0x00, 0x01, 0x02, 0x03]))
+    const result = await readTool.execute({ path: 'data.bin' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toContain('binary file')
+      expect(result.output).toContain('NUL')
+      expect(result.metadata?.binary).toBe(true)
+    }
+  })
+
+  it('returns image content for image files', async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01])
+    await writeFile(join(workDir, 'pixel.png'), png)
+    const result = await readTool.execute({ path: 'pixel.png' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toContain('image (image/png')
+      expect(result.images).toEqual([{ mediaType: 'image/png', data: png.toString('base64') }])
     }
   })
 

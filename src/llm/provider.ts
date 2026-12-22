@@ -48,21 +48,25 @@ const safeParseArgs = (raw: string): unknown => {
 
 const toInternalMessage = (msg: ChatMessage): Message => {
   if (msg.role === 'tool' && msg.toolCallId !== undefined) {
+    const parts = typeof msg.content === 'string' ? [] : (msg.content as ChatContentPart[])
     const text =
       typeof msg.content === 'string'
         ? msg.content
-        : (msg.content as ChatContentPart[]).map((p) => (p.type === 'text' ? p.text : '')).join('')
-    return {
-      role: 'tool',
-      content: [
-        {
-          type: 'tool-result',
-          id: msg.toolCallId,
-          name: 'tool',
-          result: { type: 'text', value: text },
-        },
-      ],
+        : parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+    const content: ContentPart[] = [
+      {
+        type: 'tool-result',
+        id: msg.toolCallId,
+        name: 'tool',
+        result: { type: 'text', value: text },
+      },
+    ]
+    for (const part of parts) {
+      if (part.type === 'image') {
+        content.push({ type: 'image', mediaType: part.mediaType, data: part.data })
+      }
     }
+    return { role: 'tool', content }
   }
   if (typeof msg.content === 'string') {
     return { role: msg.role, content: [{ type: 'text', text: msg.content }] }

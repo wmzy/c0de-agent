@@ -96,6 +96,39 @@ describe('messageToChatMessages', () => {
     expect(chat.toolCalls?.[0]?.name).toBe('read')
   })
 
+  it('keeps image parts from tool_result output as tool message content parts', () => {
+    const msg: Message = {
+      id: 'm1',
+      sessionId: 's1',
+      role: 'tool',
+      tokenCount: 0,
+      createdAt: 1,
+      content: [
+        {
+          _tag: 'tool_result',
+          id: 'c1',
+          tool: 'read',
+          output: {
+            _tag: 'success',
+            output: '[pixel.png] image (image/png, 2 bytes)',
+            images: [{ mediaType: 'image/png', data: 'QUJD' }],
+          },
+        },
+      ],
+    }
+    const chats = messageToChatMessages(msg)
+    expect(chats).toHaveLength(1)
+    expect(chats[0]).toMatchObject({ role: 'tool', toolCallId: 'c1' })
+    const parts = chats[0]?.content as Array<{
+      type: string
+      text?: string
+      mediaType?: string
+      data?: string
+    }>
+    expect(parts[0]?.type).toBe('text')
+    expect(parts[1]).toEqual({ type: 'image', mediaType: 'image/png', data: 'QUJD' })
+  })
+
   it('maps tool_result messages with toolCallId', () => {
     const msg: Message = {
       id: 'm1',

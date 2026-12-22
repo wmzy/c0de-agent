@@ -76,11 +76,21 @@ const messageToOpenAI = (msg: Message): OpenAIMessage => {
   }
   if (msg.role === 'tool') {
     const toolPart = msg.content.find((p) => p.type === 'tool-result')
+    const images = msg.content.filter(
+      (p): p is Extract<ContentPart, { type: 'image' }> => p.type === 'image',
+    )
     if (toolPart && toolPart.type === 'tool-result') {
       const text =
         toolPart.result.type === 'text'
           ? String(toolPart.result.value)
           : JSON.stringify(toolPart.result.value)
+      if (images.length > 0) {
+        return {
+          role: 'tool',
+          content: [{ type: 'text', text }, ...images.map((img) => toOpenAIContent(img))],
+          tool_call_id: toolPart.id,
+        }
+      }
       return { role: 'tool', content: text, tool_call_id: toolPart.id }
     }
     return { role: 'tool', content: '' }

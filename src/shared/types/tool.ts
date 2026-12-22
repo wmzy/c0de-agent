@@ -9,11 +9,29 @@ export type TodoPhaseLike = TodoPhase
 
 type ToolPermission = 'auto' | 'ask' | 'deny'
 
+type ToolImage = {
+  mediaType: string
+  data: string
+}
+
 type ToolResult =
-  | { _tag: 'success'; output: string; metadata?: Record<string, unknown>; shakenAt?: number }
+  | {
+      _tag: 'success'
+      output: string
+      metadata?: Record<string, unknown>
+      shakenAt?: number
+      images?: ToolImage[]
+    }
   | { _tag: 'error'; error: string; metadata?: Record<string, unknown>; shakenAt?: number }
   | { _tag: 'permission_required'; reason: string }
-  | { _tag: 'truncated'; output: string; truncated: boolean; totalLines: number; shakenAt?: number }
+  | {
+      _tag: 'truncated'
+      output: string
+      truncated: boolean
+      totalLines: number
+      shakenAt?: number
+      images?: ToolImage[]
+    }
 
 type URLResolveContext = {
   cwd: string
@@ -121,6 +139,7 @@ export type {
   ToolContext,
   ToolDef,
   ToolExecutor,
+  ToolImage,
   ToolMode,
   ToolPermission,
   ToolResult,

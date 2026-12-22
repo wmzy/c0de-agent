@@ -55,8 +55,9 @@ type AskInput = {
 
 type ReadInput = {
   path: string
-  offset?: number
+  offset?: number | string
   limit?: number
+  query?: string
 }
 
 type WriteInput = {
