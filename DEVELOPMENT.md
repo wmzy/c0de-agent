@@ -1,6 +1,6 @@
 # 开发指南
 
-面向要读/改本仓库代码的人。产品功能看 [README.md](./README.md)，仓库级硬性约定（测试并发、迁移生成、lint 等）看 [AGENTS.md](./AGENTS.md)。
+面向要读/改本仓库代码的人。产品功能看 [README.md](./README.md)，仓库级硬性约定（测试并发、迁移生成、lint 等）看 [AGENTS.md](./AGENTS.md)，配置键参考见 [docs/config-reference.md](./docs/config-reference.md)，环境变量见 [docs/environment-variables.md](./docs/environment-variables.md)。
 
 ## 启动链路
 

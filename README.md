@@ -151,7 +151,7 @@ pnpm check:layers   # 分层依赖边界（CI 执行）
 > 可同时运行。两个变量经 `vite.config.ts` 在 dev server 启动时注入进程环境
 > （vite 8 不再自动把 `.env` 合并进 `process.env`）。
 
-架构与贡献细节见 [DEVELOPMENT.md](./DEVELOPMENT.md)，仓库约定见 [AGENTS.md](./AGENTS.md)。
+架构与贡献细节见 [DEVELOPMENT.md](./DEVELOPMENT.md)，仓库约定见 [AGENTS.md](./AGENTS.md)，配置键默认值与作用域见 [docs/config-reference.md](./docs/config-reference.md)，环境变量见 [docs/environment-variables.md](./docs/environment-variables.md)。
 
 ## 架构
 

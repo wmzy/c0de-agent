@@ -485,9 +485,9 @@
 
 **Steps:**
 
-- [ ] 1. `docs/config-reference.md`：按顶层键分组表格（路径、类型、默认值、作用域 全局/项目、说明；服务端全局键标注「项目作用域被剥离」），覆盖 `KNOWN_CONFIG_KEYS` 全部键；附指向 `src/core/config.ts` 的说明。
-- [ ] 2. `docs/environment-variables.md`：`C0DE_AUTH_TOKEN`、`C0DE_CONFIG_DIR`、`C0DE_DB_DIR`、`C0DE_LOG_LEVEL`、`C0DE_MODELS_URL`、`C0DE_OMP_CATALOG_PATH`（A12）等，逐条默认值与生效位置。
-- [ ] 3. 可选漂移测试：在 `src/core/config.test.ts` 断言 `KNOWN_CONFIG_KEYS` 每个键都在 `docs/config-reference.md` 出现（读取文档文本的漂移检查，仿 `prompt-registry.test.ts:66`）。
+- [x] 1. `docs/config-reference.md`：按顶层键分组表格（路径、类型、默认值、作用域 全局/项目、说明；服务端全局键标注「项目作用域被剥离」），覆盖 `KNOWN_CONFIG_KEYS` 全部键；附指向 `src/core/config.ts` 的说明。
+- [x] 2. `docs/environment-variables.md`：`C0DE_AUTH_TOKEN`、`C0DE_CONFIG_DIR`、`C0DE_DB_DIR`、`C0DE_LOG_LEVEL`、`C0DE_MODELS_URL`、`C0DE_OMP_CATALOG_PATH`（A12）等，逐条默认值与生效位置。
+- [x] 3. 可选漂移测试：`src/core/config.test.ts` 断言 `KNOWN_CONFIG_KEYS` 每个键都在 `docs/config-reference.md` 出现（读取文档文本的漂移检查，仿 `prompt-registry.test.ts:66`）。
 
 **验收：** 文档审阅；如加漂移测试：`pnpm test -- src/core/config.test.ts`
 

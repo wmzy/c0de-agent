@@ -21,6 +21,16 @@ const tmp = join(tmpdir(), `c0de-config-test-${Date.now()}`)
 beforeEach(() => mkdirSync(tmp, { recursive: true }))
 afterEach(() => rmSync(tmp, { recursive: true, force: true }))
 
+describe('docs/config-reference.md', () => {
+  it('documents every KNOWN_CONFIG_KEYS top-level key', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { KNOWN_CONFIG_KEYS } = await import('./config.js')
+    const doc = readFileSync(new URL('../../docs/config-reference.md', import.meta.url), 'utf-8')
+    const missing = [...KNOWN_CONFIG_KEYS].filter((key) => !doc.includes(`\`${key}\``))
+    expect(missing).toEqual([])
+  })
+})
+
 describe('DEFAULT_CONFIG', () => {
   it('has sensible defaults', () => {
     expect(DEFAULT_CONFIG.providers).toEqual([])
