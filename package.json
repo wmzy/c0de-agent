@@ -11,6 +11,7 @@
     "typecheck:web": "tsc -p src/web/tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:smoke": "node scripts/smoke-pack.mjs",
     "lint": "biome check src/",
     "format": "biome format --write src/",
     "dev": "vite",

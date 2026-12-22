@@ -436,9 +436,9 @@
 
 **Steps:**
 
-- [ ] 1. 写 `scripts/smoke-pack.mjs`：`pnpm build && pnpm build:web` → `npm pack` 到临时目录 → 临时项目 `npm install <tgz>` → `node_modules/.bin/c0de serve --port <随机空闲端口>`（`C0DE_DB_DIR`/`C0DE_CONFIG_DIR` 指向临时目录）→ 轮询 `GET /api/health` 断言 `status` 与 `version === package.json.version` → `GET /` 断言返回 HTML → `kill` 子进程；任一步失败非零退出并打印日志尾。
-- [ ] 2. 抽出 `_ci.yml`（check + test），`ci.yml` 改为 `jobs.ci.uses: ./.github/workflows/_ci.yml`；`release.yml` 加 `jobs.ci.uses` + `release.needs: [ci]`。
-- [ ] 3. 本地验证 `pnpm build && pnpm build:web && pnpm test:smoke` 通过（Node ≥ 22）。
+- [x] 1. 写 `scripts/smoke-pack.mjs`：`pnpm build && pnpm build:web` → `npm pack` 到临时目录 → 临时项目 `npm install <tgz>` → `node_modules/.bin/c0de serve --port <随机空闲端口>`（`C0DE_DB_DIR`/`C0DE_CONFIG_DIR` 指向临时目录）→ 轮询 `GET /api/health` 断言 `status` 与 `version === package.json.version` → `GET /` 断言返回 HTML → `kill` 子进程；任一步失败非零退出并打印日志尾。
+- [x] 2. 抽出 `_ci.yml`（check + test），`ci.yml` 改为 `jobs.ci.uses: ./.github/workflows/_ci.yml`；`release.yml` 加 `jobs.ci.uses` + `release.needs: [ci]`。
+- [x] 3. 本地验证 `pnpm build && pnpm build:web && pnpm test:smoke` 通过（Node ≥ 22）。
 
 **验收：** 本地 `pnpm test:smoke` 通过；workflow 语法经 GitHub Actions 校验。
 

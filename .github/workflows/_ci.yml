@@ -1,0 +1,100 @@
+name: CI (reusable)
+
+on:
+  workflow_call:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint & Format
+        run: pnpm lint
+
+      - name: Layer boundaries
+        run: pnpm check:layers
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Typecheck (web)
+        run: pnpm typecheck:web
+
+      - name: Build
+        run: pnpm build
+
+      - name: Build web (dist-web)
+        run: pnpm build:web
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        id: test
+        timeout-minutes: 15
+        run: |
+          BASE_BRANCH="${{ github.base_ref || 'main' }}"
+          git fetch --depth=1 origin "$BASE_BRANCH" >/dev/null 2>&1 || true
+          BASE="origin/$BASE_BRANCH"
+          if git rev-parse --verify "$BASE" >/dev/null 2>&1 \
+             && [ -n "$(git diff --name-only "$BASE" -- src)" ]; then
+            pnpm test --changed "$BASE" --reporter=default --reporter=github-actions
+          else
+            pnpm test --reporter=default --reporter=github-actions
+          fi
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Package smoke
+        run: pnpm test:smoke

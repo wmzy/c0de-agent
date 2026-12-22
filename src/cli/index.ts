@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { realpathSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { loadConfig } from '../core/config.js'
 import type { LoopDeps } from '../core/loop.js'
@@ -471,7 +472,16 @@ async function main(): Promise<void> {
 
 export { COMMANDS, dispatch, parseBudgetActionOption, renderCompletions, renderHelp }
 
-const isMain = process.argv[1] === fileURLToPath(import.meta.url)
-if (isMain) {
+function isMainModule(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return realpathSync(entry) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
+  }
+}
+
+if (isMainModule()) {
   void main()
 }
