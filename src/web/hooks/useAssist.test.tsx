@@ -1,5 +1,3 @@
-// 交互辅助 hooks（usePromptPrediction / useIdleRecap）：触发条件、去抖、
-// 作废与「每会话一次」口径。assist API mock 掉（端点行为在服务端测试锁定）。
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useIdleRecap } from '@/hooks/useIdleRecap.js'
@@ -28,7 +26,6 @@ function advance(ms: number) {
   })
 }
 
-/** 推进微任务链（fake timers 下 waitFor 会挂起——它轮询用的 setInterval 也是假的）。 */
 async function flush() {
   await act(async () => {
     await Promise.resolve()
@@ -88,7 +85,6 @@ describe('usePromptPrediction', () => {
     const { result } = renderHook(() => usePromptPrediction(base))
     advance(PREDICTION_DEBOUNCE_MS)
     act(() => result.current.clearPrediction())
-    // 在途请求此刻落地：已被作废，不得回填
     resolveFirst({ prediction: '迟到的预测' })
     await act(async () => {
       await Promise.resolve()
@@ -179,10 +175,8 @@ describe('useIdleRecap', () => {
       { initialProps: { composerEmpty: true } },
     )
     advance(60_000)
-    // 请求已发出、尚未 resolve：用户开始输入 → 回顾行清空
     rerender({ composerEmpty: false })
     expect(result.current.recap).toBeNull()
-    // 旧请求此刻 resolve：不得把过期回顾写回（此前无世代号守卫会回填非空）
     await act(async () => {
       resolveRecap({ recap: '过期回顾', cached: false })
     })

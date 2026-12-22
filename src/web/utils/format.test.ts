@@ -33,8 +33,6 @@ describe('parseCodeReference', () => {
       blockIndex: 2,
     })
   })
-  // 回归：无扩展名文件（README/Makefile/Dockerfile 等常见引用目标）此前按
-  // 「不含点」被误判为消息引用——点击不跳转文件、渲染成消息标签。
   it('无扩展名文件路径的单行引用归类为文件', () => {
     expect(parseCodeReference('@[README:3]')).toEqual({
       _tag: 'file',
@@ -69,8 +67,6 @@ describe('formatCost', () => {
   it('极小额保留 4 位小数', () => expect(formatCost(0.001)).toBe('$0.0010'))
   it('常规保留 2 位小数', () => expect(formatCost(1.234)).toBe('$1.23'))
 
-  // 二进制浮点舍入回归：toFixed 直接作用于二进制近似值时 half-up 舍入会
-  // 系统性下偏——1.005/0.015/2.675 均少一分钱（显示 $1.00/$0.01/$2.67）。
   it('1.005 舍入为 $1.01 而非 $1.00', () => expect(formatCost(1.005)).toBe('$1.01'))
   it('0.015 舍入为 $0.02 而非 $0.01', () => expect(formatCost(0.015)).toBe('$0.02'))
   it('2.675 舍入为 $2.68 而非 $2.67', () => expect(formatCost(2.675)).toBe('$2.68'))
@@ -84,11 +80,8 @@ describe('parseFiniteNumber', () => {
     expect(parseFiniteNumber('-3', 1)).toBe(-3)
   })
 
-  // 空串沿用 Number('') 语义 = 0：预算字段的「0 = 不限制」依赖清空即清零。
   it('空串按 0 解析', () => expect(parseFiniteNumber('', 7)).toBe(0))
 
-  // 复现：'1e999' 是合法的浮点字面量但超出双精度 → Infinity；写进配置草稿后
-  // JSON 序列化成 null，服务端按「取消该键」处理（预算护栏被静默删除）。
   it('溢出字面量（1e999）回落到当前值而非 Infinity', () => {
     expect(parseFiniteNumber('1e999', 0.8)).toBe(0.8)
     expect(parseFiniteNumber('-1e999', 5)).toBe(5)
@@ -102,14 +95,6 @@ describe('parseFiniteNumber', () => {
   it('NaN 字面量回落到当前值', () => expect(parseFiniteNumber('NaN', 2)).toBe(2))
 })
 
-/**
- * 越界钳制。
- *
- * 复现的数字输入框上声明了 min={0}，但 React 受控 input 不阻止键入——实测设置页
- * 8 个带 min 的字段全部照收 -1 并原样写进配置。其中 fallback.maxRetries = -1
- * 会让 withRetry 的 `attempt >= Math.min(-1, policy.maxRetries)` 首次失败即成立，
- * 故障回退对全应用静默停摆，而设置页仍显示「已保存」。
- */
 describe('parseBoundedNumber', () => {
   it('区间内的值原样通过', () => {
     expect(parseBoundedNumber('3', 0, { min: 0, max: 10 })).toBe(3)
@@ -119,8 +104,6 @@ describe('parseBoundedNumber', () => {
   it('低于 min 时钳到 min 而非回落旧值', () => {
     expect(parseBoundedNumber('-1', 3, { min: 0 })).toBe(0)
     expect(parseBoundedNumber('-999', 3, { min: 0 })).toBe(0)
-    // 钳到边界而非恢复旧值：用户键入 -1 的意图是「不要负数」，
-    // 恢复成上次保存的旧值会让人以为输入没生效而反复重输。
     expect(parseBoundedNumber('-1', 3, { min: 0 })).not.toBe(3)
   })
 
@@ -141,7 +124,6 @@ describe('parseBoundedNumber', () => {
   it('越界钳制不能把非有限数/非数字变成合法值（仍走回落）', () => {
     expect(parseBoundedNumber('1e999', 0.8, { min: 0, max: 1 })).toBe(0.8)
     expect(parseBoundedNumber('abc', 3, { min: 0 })).toBe(3)
-    // 空串沿用 Number('') = 0：预算字段「0 = 不限制」依赖清空即清零
     expect(parseBoundedNumber('', 7, { min: 0 })).toBe(0)
   })
 
@@ -151,7 +133,6 @@ describe('parseBoundedNumber', () => {
   })
 })
 
-// localStorage 读数字 + 钳制（Layout 列宽 / 终端面板高度恢复的共享骨架）。
 describe('loadClampedNumber', () => {
   const KEY = 'test:clamped'
   const OPTS = { min: 100, max: 800, fallback: 240 }
@@ -173,7 +154,6 @@ describe('loadClampedNumber', () => {
     expect(loadClampedNumber(KEY, OPTS)).toBe(800)
   })
 
-  // localStorage 只存字符串，旧版本遗留/手工编辑可写入任意文本。
   it('非数字/非有限文本回落 fallback', () => {
     localStorage.setItem(KEY, 'abc')
     expect(loadClampedNumber(KEY, OPTS)).toBe(240)

@@ -1,12 +1,6 @@
-// 提取/整合两阶段的提示词模板（语义随 omp 的 prompts/memories/sharpshooter-*.md
-// 一并迁移，c0de 侧改为函数渲染：条件块与 {{maxFileLines}} 插值用代码表达，
-// 不引入模板引擎）。文本是内部 LLM 管线提示词，保持英文原文——两个阶段都
-// 以「工具调用」为唯一出口，措辞围绕该约束收紧。
-
 import type { SharpshooterEnvelope } from './extract.js'
 import type { SharpshooterMemoryFile } from './types.js'
 
-/** 提取阶段 system：单条 prompt 中提取可辩护的项目决策 delta。 */
 export const EXTRACT_SYSTEM_PROMPT = `You extract durable PROJECT DECISIONS from a single user prompt in a coding-agent session. Your output feeds a queue; a later consolidation pass decides what is worth remembering. You never answer the prompt itself.
 
 Call the \`record_deltas\` tool exactly once with every decision delta you can defend. An empty \`deltas\` array is a valid and common result — most prompts contain no durable decision.
@@ -47,7 +41,6 @@ All three false is valid for a clean first-time decision.
 - Do not extract from quoted/pasted material (logs, diffs, docs) — only from what the human is saying.
 - \`rejectedAlternative\`/\`rationale\` only when the prompt (or resolved referent) actually states them. Never invent.`
 
-/** 提取阶段 user 输入：当前 prompt 全文 + 有界指代上下文。 */
 export function renderExtractInput(envelope: SharpshooterEnvelope): string {
   const parts: string[] = []
   if (envelope.previousHuman !== undefined) {
@@ -64,7 +57,6 @@ export function renderExtractInput(envelope: SharpshooterEnvelope): string {
   return parts.join('\n')
 }
 
-/** 整合阶段 system：按准入法则整文件重写三个记忆文件。 */
 export function renderConsolidateSystem(maxFileLines: number): string {
   return `You are the sharpshooter memory consolidator. You maintain three project decision files — \`architecture.md\`, \`product.md\`, \`style.md\` — by applying queued decision deltas to the current files. The files are injected into a coding agent's context; every line costs attention, and a wrong line causes wrong behavior.
 
@@ -111,7 +103,6 @@ Each decision lives in exactly one file:
 A terse friction marker like "(recurrently regressed)" MAY close a bullet where it strengthens the instruction; keep it rare.`
 }
 
-/** 整合阶段 user 输入：三文件现状 + 项目文档摘要 + 按会话分组的 delta 队列。 */
 export function renderConsolidateInput(files: {
   current: Record<SharpshooterMemoryFile, string>
   projectDocs: string

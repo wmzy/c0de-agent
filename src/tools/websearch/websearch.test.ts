@@ -1,8 +1,3 @@
-/**
- * websearch 工具定义（createWebSearchTool 工厂）测试。
- *
- * 来源：c0de-agent（对齐 runSubAgent/debugSpawn 依赖反转工厂模式）。
- */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WebSearchConfig } from '../../shared/types/config.js'
 import type { ToolContext } from '../../shared/types/tool.js'
@@ -19,7 +14,6 @@ function makeCtx(): ToolContext {
 
 const duckCfg: WebSearchConfig = { provider: 'duckduckgo' }
 
-// 清空 key 环境变量，避免开发环境污染「lacks key」类断言。
 afterEach(() => {
   setFetchOverride(undefined)
   vi.stubEnv('TAVILY_API_KEY', '')

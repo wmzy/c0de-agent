@@ -53,11 +53,8 @@ const overrideTag = css`
 type Props = {
   workflows: WorkflowInfo[]
   activeIndex: number
-  /** 工作流列表仍在加载中（结果未到）。 */
   loading?: boolean
-  /** 工作流列表读取失败的原因（已取 message）；非空即渲染失败行。 */
   error?: string | null
-  /** 失败行的重试入口。 */
   onRetry?: () => void
   onSelect: (name: string) => void
 }

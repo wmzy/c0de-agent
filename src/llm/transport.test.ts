@@ -18,15 +18,6 @@ const collect = async (gen: AsyncGenerator<string>): Promise<string[]> => {
   return out
 }
 
-/**
- * Build a ReadableStream that tracks reader cleanup. `readerCancels` counts
- * how often the acquired reader's `cancel()` is invoked (the fix under test);
- * `sourceCancels` counts how often the underlying source's `cancel()` runs —
- * the real signal that the transport was torn down. Note: in Bun
- * `reader.cancel()` does NOT flip `stream.locked`, so we assert on these
- * counters instead. `error` (instead of `close`) simulates an upstream
- * network failure so `reader.read()` rejects.
- */
 const trackedStream = (
   chunks: string[],
   opts: { error?: Error } = {},
@@ -114,8 +105,6 @@ describe('transport sseFraming reader cleanup', () => {
     const { stream, readerCancels, sourceCancels } = trackedStream(['data: {"a":1}\n\n'])
     const frames = await collect(sseFraming(stream))
     expect(frames).toEqual(['{"a":1}'])
-    // reader.cancel() is always invoked in the finally; the stream is already
-    // closed by then so the underlying source has nothing to tear down.
     expect(readerCancels()).toBe(1)
     expect(sourceCancels()).toBe(0)
   })
@@ -131,7 +120,6 @@ describe('transport sseFraming reader cleanup', () => {
         for await (const _frame of gen) throw new Error('consumer boom')
       })(),
     ).rejects.toThrow('consumer boom')
-    // reader was released AND the still-readable transport was torn down.
     expect(readerCancels()).toBe(1)
     expect(sourceCancels()).toBe(1)
   })
@@ -157,7 +145,6 @@ describe('transport sseFraming reader cleanup', () => {
       error: new Error('upstream broke'),
     })
     await expect(collect(sseFraming(stream))).rejects.toThrow('upstream broke')
-    // reader.cancel() still runs in the finally even though read() rejected.
     expect(readerCancels()).toBe(1)
   })
 })
@@ -213,9 +200,6 @@ describe('transport httpPost', () => {
     })
   })
 
-  // 复现：'1e999' 经 parseFloat = Infinity，原样塞进 reason.retryAfterMs——
-  // 重试层 delay() capDelay(Infinity) 后单次延迟 2^31ms ≈ 24.8 天。
-  // 非法头应视为「无重试指示」，不携带 retryAfterMs。
   it('drops non-finite retry-after-ms on 429', async () => {
     await expect(
       httpPost({

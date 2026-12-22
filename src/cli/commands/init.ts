@@ -19,8 +19,6 @@ async function runInitCommand(ctx: InitCommandContext): Promise<void> {
     throw new Error(`init: config already exists at ${path} (use --force to overwrite)`)
   }
 
-  // P1-3：只写空配置——写入 DEFAULT_CONFIG 会把 providers: [] 等默认值固化进项目文件，
-  // 数组整体替换语义会覆盖全局 providers，使项目内 AI 服务失效。
   await saveConfigScoped('project', ctx.cwd, {})
   write(`Created ${path}\n`)
 }

@@ -9,7 +9,6 @@ import { assertOk } from '../types.js'
 const DUCKDUCKGO_SEARCH_URL = 'https://api.duckduckgo.com/'
 const AGENT_TOKEN = 'c0de-agent'
 
-/** DuckDuckGo Instant Answer API 响应形状（仅取用到的字段）。 */
 interface DuckDuckGoTopic {
   FirstURL?: string | null
   Text?: string | null
@@ -80,7 +79,6 @@ async function callDuckDuckGoSearch(params: WebSearchParams): Promise<DuckDuckGo
   return (await response.json()) as DuckDuckGoResponse
 }
 
-/** DuckDuckGo Instant Answer 后端（零 key，恒可用）。recency 不支持，忽略。 */
 export const duckduckgoProvider: WebSearchProvider = {
   id: 'duckduckgo',
   isAvailable: () => true,
@@ -89,7 +87,6 @@ export const duckduckgoProvider: WebSearchProvider = {
     const answer =
       cleanText(data.AbstractText) ?? cleanText(data.Answer) ?? cleanText(data.Definition)
     const sources: WebSearchSource[] = []
-    // AbstractURL 作为首个来源（若无 RelatedTopics 填充）
     if (data.AbstractURL) {
       addSource(sources, {
         title: cleanText(data.Heading) ?? data.AbstractURL,

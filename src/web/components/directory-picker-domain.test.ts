@@ -1,6 +1,3 @@
-// directory-picker-domain 单元测试。
-// 来源：移植自 opencode directory-picker-domain，对应 src/web/components/directory-picker-domain.ts。
-// 归并建议：domain 为独立模块，单元测试独立成文件；纯函数与 createDirectorySearch 在此集中验证。
 import { describe, expect, it, vi } from 'vitest'
 import {
   canonicalPickerPath,
@@ -149,10 +146,8 @@ describe('createDirectorySearch', () => {
         { name: 'docs', absolute: '/home/user/docs' },
       ],
     })
-    // ~ 锢定到 home 作为基目录，后续 'pro' 走 fuzzysort 分段匹配
     const result = await search('~/pro')
     expect(listDir).toHaveBeenCalledWith('/home/user')
-    // fuzzysort 命中 projects（'pro' 子串）
     expect(result.some((p) => p.includes('projects'))).toBe(true)
   })
 

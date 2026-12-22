@@ -16,7 +16,6 @@ import { readTool } from './read.js'
 import { writeTool } from './write.js'
 
 let workDir: string
-// 模块级注册表按 sessionId 隔离：每个用例用独立会话 id，避免 id 计数互相串
 let sessionSeq = 0
 let ctx: ToolContext
 
@@ -35,7 +34,6 @@ afterEach(async () => {
   await rm(workDir, { recursive: true, force: true })
 })
 
-/** 两块冲突的标准夹具文件内容（2-way + 3-way 各一）。 */
 function twoBlockFile(): string {
   return [
     'intro',
@@ -56,7 +54,6 @@ function twoBlockFile(): string {
   ].join('\n')
 }
 
-/** 读取 workDir 下的文件并按行拆开（断言用）。 */
 async function readLines(name: string): Promise<string[]> {
   return (await readFile(join(workDir, name), 'utf-8')).split('\n')
 }
@@ -118,11 +115,11 @@ describe('scanConflictMarkers', () => {
   it('ignores indented or mis-shaped marker lookalikes', () => {
     const blocks = scanConflictMarkers(
       [
-        '  <<<<<<< HEAD', // 缩进
+        '  <<<<<<< HEAD',
         '\t=======',
         ' >>>>>>> branch',
-        '<<<<<<<HEAD', // 贴字：前缀后必须恰好一个空格或行尾
-        '========', // 8 个 =：不是裸 separator
+        '<<<<<<<HEAD',
+        '========',
         '>>>>>>>x',
         'const s = "=======";',
         'plain',
@@ -238,7 +235,6 @@ describe('ConflictRegistry', () => {
     expect(first[0]?.id).toBe(1)
     const again = registry.register('/f', [block])
     expect(again[0]?.id).toBe(1)
-    // 同位置内容变了：旧 id 作废，分配新 id
     const drifted = registry.register('/f', [{ ...block, oursLines: ['changed'] }])
     expect(drifted[0]?.id).toBe(2)
     expect(registry.get(1)).toBeUndefined()
@@ -272,14 +268,12 @@ describe('ConflictRegistry', () => {
     const entries = registry.register(path, blocks)
     expect(entries).toHaveLength(2)
 
-    // 上方插入两行：两块整体下移（漂移跟随，id 不变）
     const shifted = ['n1', 'n2', ...(await readFile(path, 'utf-8')).split('\n')].join('\n')
     await writeFile(path, shifted)
     await registry.reconcile(path)
     expect(registry.get(entries[0]?.id ?? 0)).toBeDefined()
     expect(registry.get(entries[0]?.id ?? 0)?.startLine).toBe((entries[0]?.startLine ?? 0) + 2)
 
-    // 第二块被手改：其 id 退役，第一块保留
     const lines = shifted.split('\n')
     const second = registry.get(entries[1]?.id ?? 0)
     if (!second) throw new Error('unreachable')
@@ -289,7 +283,6 @@ describe('ConflictRegistry', () => {
     expect(registry.get(entries[1]?.id ?? 0)).toBeUndefined()
     expect(registry.get(entries[0]?.id ?? 0)).toBeDefined()
 
-    // 文件删除：全部退役
     await rm(path)
     await registry.reconcile(path)
     expect(registry.entries()).toHaveLength(0)
@@ -307,7 +300,6 @@ describe('resolveConflict (single id)', () => {
       sessionId: ctx.session.id,
     })
     expect(result).toContain('Resolved conflict #1')
-    // 第一块被 theirs 替换（含 base 段整体消失），第二块原样保留
     expect(await readLines('f.txt')).toEqual([
       'intro',
       'theirs-1',
@@ -320,7 +312,6 @@ describe('resolveConflict (single id)', () => {
       'outro',
     ])
 
-    // 再读一次：只剩一个冲突，footer 数量更新
     const read2 = await readTool.execute({ path: 'f.txt' }, ctx)
     expect(read2._tag).toBe('success')
     if (read2._tag === 'success') {
@@ -335,7 +326,6 @@ describe('resolveConflict (single id)', () => {
     expect(
       await resolveConflict(1, '@ours', { cwd: workDir, sessionId: ctx.session.id }),
     ).toContain('#1')
-    // 第一块解掉后行号整体上移；id=2 经 reconcile 重定位后仍可直接解
     const second = await resolveConflict(2, '@both', { cwd: workDir, sessionId: ctx.session.id })
     expect(second).toContain('Resolved conflict #2')
     expect(await readLines('f.txt')).toEqual([
@@ -360,7 +350,6 @@ describe('resolveConflict (single id)', () => {
     })
     expect(await readLines('lit.txt')).toEqual(['pre', 'merged line 1', 'merged line 2', 'post'])
 
-    // 空 content 是「敲了一个空行」→ 保留一个空行
     await writeFile(
       join(workDir, 'del.txt'),
       ['pre', '<<<<<<< HEAD', 'a', '=======', 'b', '>>>>>>> x', 'post'].join('\n'),
@@ -370,7 +359,6 @@ describe('resolveConflict (single id)', () => {
     await resolveConflict(1, '', { cwd: workDir, sessionId: ctx2.session.id })
     expect(await readLines('del.txt')).toEqual(['pre', '', 'post'])
 
-    // 纯 token 且该侧为空 → 整块删除不留行
     await writeFile(
       join(workDir, 'gone.txt'),
       ['pre', '<<<<<<< HEAD', 'a', '=======', '>>>>>>> x', 'post'].join('\n'),
@@ -400,7 +388,6 @@ describe('resolveConflict (single id)', () => {
       ['<<<<<<< HEAD', 'o', '=======', 't', '>>>>>>> x'].join('\n'),
     )
     await readTool.execute({ path: 'stale.txt' }, ctx)
-    // out-of-band：把 theirs 侧改掉（块还在但内容已非所记录）
     await writeFile(
       join(workDir, 'stale.txt'),
       ['<<<<<<< HEAD', 'o', '=======', 'CHANGED', '>>>>>>> x'].join('\n'),
@@ -408,7 +395,6 @@ describe('resolveConflict (single id)', () => {
     await expect(
       resolveConflict(1, '@theirs', { cwd: workDir, sessionId: ctx.session.id }),
     ).rejects.toThrow(/became stale|no longer present/)
-    // 磁盘内容不被写坏
     expect(await readLines('stale.txt')).toEqual([
       '<<<<<<< HEAD',
       'o',
@@ -494,15 +480,12 @@ describe('resolveConflict (bulk *)', () => {
     await writeFile(join(workDir, 'f.txt'), twoBlockFile())
     await readTool.execute({ path: 'f.txt' }, ctx)
     const writeCtx = { cwd: workDir, sessionId: ctx.session.id }
-    // 混入字面量行：绝不静默降级成「把指令文本贴进每个块」
     await expect(resolveConflict('*', '1: @ours\n2: keep this literal', writeCtx)).rejects.toThrow(
       /Malformed.*not '<id>: @side' directives/,
     )
-    // 纯 `<id>: <字面量>` 形态同样识别为畸形 per-id 块
     await expect(resolveConflict('*', '1: resolved text', writeCtx)).rejects.toThrow(/Malformed/)
     await expect(resolveConflict('*', '1: @ours\n1: @theirs', writeCtx)).rejects.toThrow(/twice/)
     await expect(resolveConflict('*', '7: @ours', writeCtx)).rejects.toThrow(/unknown conflict id/)
-    // 磁盘未被任何失败尝试改动
     expect(await readFile(join(workDir, 'f.txt'), 'utf-8')).toBe(twoBlockFile())
   })
 

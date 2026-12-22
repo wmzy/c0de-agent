@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { ToolContext } from '../../shared/types/tool.js'
 import { sendTool } from './send.js'
 
-/** 最小 ToolContext：send 只消费 steerAgent，其余字段与执行无关。 */
 function ctxWith(steerAgent?: ToolContext['steerAgent']): ToolContext {
   return {
     cwd: '/tmp',

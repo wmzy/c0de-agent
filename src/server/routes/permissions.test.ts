@@ -29,7 +29,6 @@ afterEach(async () => {
 
 async function setup() {
   const db = dbHandle
-  // PUT / 持久化到 global 作用域（homedir()），用临时 HOME 隔离避免污染真实全局配置
   const { mkdtempSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
@@ -77,7 +76,6 @@ describe('permissions route', () => {
       body: JSON.stringify({ mode: 'auto' }),
     })
     expect(res.status).toBe(404)
-    // 内存 Map 未被污染
     expect(ctx.sessionPermissionModes.has('00000000-0000-4000-8000-000000000000')).toBe(false)
   })
 
@@ -115,7 +113,6 @@ describe('permissions route', () => {
       readFileSync(join(tmpHome ?? '', '.c0de', 'config.json'), 'utf-8'),
     ) as { permission?: { defaultMode?: string } }
     expect(saved.permission?.defaultMode).toBe('auto')
-    // 最小落盘：不含其他键
     expect(Object.keys(saved)).toEqual(['permission'])
   })
 
@@ -133,11 +130,9 @@ describe('permissions route', () => {
     })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ alwaysAllow: ['bash'] })
-    // GET /:sessionId 返回白名单
     const getRes = await app.request(`/${sid}`)
     const state = (await getRes.json()) as { mode: string; alwaysAllow: string[] }
     expect(state.alwaysAllow).toEqual(['bash'])
-    // 持久化：metadata 落库
     const [after] = await ctx.db.db
       .select({ metadata: sessions.metadata })
       .from(sessions)
@@ -207,12 +202,10 @@ describe('permissions route', () => {
   it('GET /:sessionId/pending 返回会话挂起的权限请求（P1 重挂弹窗）', async () => {
     const { app, ctx } = await setup()
     const sid = 'session-pending-1'
-    // 无挂起 → pending: null
     const emptyRes = await app.request(`/${sid}/pending`)
     expect(emptyRes.status).toBe(200)
     expect(await emptyRes.json()).toEqual({ pending: null })
 
-    // 注册挂起请求（绑定会话）
     ctx.permissionStore.register('tc-pending-1', {
       request: {
         toolCallId: 'tc-pending-1',
@@ -231,7 +224,6 @@ describe('permissions route', () => {
     expect(body.pending?.tool).toBe('bash')
     expect(body.pending?.sessionId).toBe(sid)
 
-    // 其他会话不可见
     const otherRes = await app.request('/other-session/pending')
     expect(((await otherRes.json()) as { pending: unknown }).pending).toBeNull()
   })

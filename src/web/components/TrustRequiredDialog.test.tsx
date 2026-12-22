@@ -1,7 +1,3 @@
-/**
- * TrustRequiredDialog 单测。归属：P0-2 项目信任确认弹窗（新建组件）。
- * 归并建议：若后续合并「会话交互弹窗」组件族，可并入对应测试文件。
- */
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TrustRequiredDialog } from '@/components/TrustRequiredDialog.js'
@@ -55,8 +51,6 @@ describe('TrustRequiredDialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
-  // 回归：信任失败的原因此前只写在会话区横幅上，而本弹窗是 <dialog> 模态——
-  // 横幅被 ::backdrop 挡住，用户看到的是「点了信任并继续，弹窗纹丝不动」。
   it('信任失败原因渲染在弹窗内部（role=alert）', () => {
     render(
       <TrustRequiredDialog

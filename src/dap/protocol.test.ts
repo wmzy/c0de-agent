@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createDAPClient, createFramer, type DAPTransport, encodeMessage } from './protocol.js'
 
-// 测试用内存 transport：捕获写出，可手动注入入站数据。
 function memTransport() {
   const dataH: Array<(c: string | Uint8Array) => void> = []
   const closeH: Array<() => void> = []
@@ -44,7 +43,6 @@ describe('encodeMessage', () => {
 
   it('uses UTF-8 byte length (multibyte)', () => {
     const out = encodeMessage('{"a":"中"}')
-    // "中" is 3 bytes → total 11 bytes, not string length 9
     expect(out).toContain('Content-Length: 11\r\n\r\n')
   })
 })
@@ -76,16 +74,11 @@ describe('createFramer', () => {
     expect(got).toEqual(['{"a":1}', '{"b":2}'])
   })
 
-  // 复现：Content-Length 头被无条件信任——恶意/损坏适配器声明巨大 body 时
-  // `buffer.length < bodyStart + len` 恒成立，缓冲无限增长，后续合法帧被
-  // 永久吞进缓冲，永远无法解析。
   it('drops a frame declaring an oversized Content-Length', () => {
     const framer = createFramer()
     const got: string[] = []
     framer.onMessage((j) => got.push(j))
-    // 声明 2^62 字节 body（远超任何合法 DAP 消息）
     framer.feed('Content-Length: 4611686018427387904\r\n\r\n')
-    // 后续合法帧必须仍可解析
     framer.feed(encodeMessage('{"seq":2,"type":"response"}'))
     expect(got).toEqual(['{"seq":2,"type":"response"}'])
   })
@@ -181,10 +174,6 @@ describe('createDAPClient', () => {
     await expect(client.request('continue', {})).rejects.toThrow('disposed')
   })
 
-  // 复现：request 只有「响应到达」与「transport 关闭」两条终结路径——适配器进程
-  // 存活但不响应（自身挂起/不支持的命令被忽略）时 promise 永不 settle：debug_*
-  // 工具（无 ToolDef.timeout）与 start() 的 launch 永久挂住整个 agent run，用户
-  // 只能手动中止。MCP 客户端同型已有单请求超时（DEFAULT_REQUEST_TIMEOUT_MS）。
   it('适配器不响应时按超时拒绝（不再永久挂起）', { timeout: 3000 }, async () => {
     const t = memTransport()
     const client = createDAPClient(t)
@@ -209,7 +198,6 @@ describe('createDAPClient', () => {
       ),
     )
     await expect(p).resolves.toEqual({ result: '1' })
-    // 已 settle 的请求不再被后续超时/响应干扰：同一客户端继续可用
     const p2 = client.request('continue', { threadId: 1 }, 1000)
     t.emit(
       encodeMessage(

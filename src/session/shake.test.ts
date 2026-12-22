@@ -1,5 +1,3 @@
-// shake.ts 单元测试。新建文件（shake 是全新模块，无既有测试可归入）。
-// 归并建议：如未来 shake 逻辑并入 compaction.ts，本测试归入 compaction.test.ts。
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../shared/types/message.js'
 import {
@@ -10,7 +8,6 @@ import {
   toRegionViews,
 } from './shake.js'
 
-/** 构造 tool_result 消息。 */
 function toolResultMessage(
   tool: string,
   output: string,
@@ -33,7 +30,6 @@ function toolResultMessage(
   }
 }
 
-/** 构造 assistant 文本消息。 */
 function assistantMessage(text: string, opts: { id?: string } = {}): Message {
   return {
     id: opts.id ?? `msg-${Math.random().toString(36).slice(2)}`,
@@ -45,12 +41,10 @@ function assistantMessage(text: string, opts: { id?: string } = {}): Message {
   }
 }
 
-/** 测试配置：保护窗口=0（全部候选）、minSavings=0、fenceMinTokens=50。 */
 function cfg(over: Partial<ShakeConfig> = {}): ShakeConfig {
   return { protectTokens: 0, minSavings: 0, fenceMinTokens: 50, protectedTools: [], ...over }
 }
 
-/** 重复一行代码直到约 approxTokens token。 */
 function fencedBlock(approxTokens: number, lang = 'ts'): string {
   const line = 'const value = computeSomething(alpha, beta, gamma, delta, epsilon);'
   const count = Math.ceil((approxTokens * 4) / line.length)
@@ -111,9 +105,6 @@ describe('scanTextForBlockRanges', () => {
   })
 
   it('围栏内异种围栏行不提前闭合（~~~ 不闭合 ``` 块）', () => {
-    // 围栏配对必须同字符：``` 块内的 ~~~ 行是内容，不是闭合围栏。
-    // 此前任意围栏行都切换 inFence——range 被拦腰截断、真实闭合行被当成
-    // 新围栏的开端、后续顶层 XML 块被误吞。
     const text = '```js\nconst a = 1\n~~~\n```\n\n<result>\nok\n</result>'
     const ranges = scanTextForBlockRanges(text)
     expect(ranges).toHaveLength(2)
@@ -129,8 +120,6 @@ describe('scanTextForBlockRanges', () => {
   })
 
   it('shake 替换围栏块不残留孤儿闭合围栏', () => {
-    // 异种围栏行提前闭合的产物：shake 后正文残留一行孤儿 ```，markdown 渲染
-    // 会把其后全部内容吞进未闭合代码块。块须超过 fenceMinTokens(50)。
     const inner = 'const value = computeSomething(alpha, beta, gamma, delta, epsilon);\n'.repeat(5)
     const text = `\`\`\`js\n${inner}~~~\n\`\`\`\nafter`
     const msg = assistantMessage(text)
@@ -154,7 +143,7 @@ describe('collectShakeRegions — tool results', () => {
   })
 
   it('保护窗口内的 tool_result 不被标记', () => {
-    const text = 'word '.repeat(160) // ~200 token
+    const text = 'word '.repeat(160)
     const older = toolResultMessage('bash', text)
     const recent = toolResultMessage('bash', text)
     const perEntry = Math.ceil(text.length / 4)
@@ -163,11 +152,8 @@ describe('collectShakeRegions — tool results', () => {
     expect(regions[0]?.messageId).toBe(older.id)
   })
 
-  // 回归：本模块私有的 messageTokens 与 token.ts 同型同缺口——image 部分此前
-  // 计 0 token。最近一条是纯图片消息时，保护窗口被低估（图片轮次真实开销约
-  // 1100 token），更早的过期 tool_result 被误判为「保护窗口内」而逃过 shake。
   it('最近图片消息的 token 计入保护窗口', () => {
-    const text = 'word '.repeat(160) // ~200 token
+    const text = 'word '.repeat(160)
     const older = toolResultMessage('bash', text)
     const recent: Message = {
       id: 'msg-img',
@@ -177,8 +163,6 @@ describe('collectShakeRegions — tool results', () => {
       tokenCount: 0,
       createdAt: 1,
     }
-    // 图片按 1100 token 计后，保护窗口（90）被图片轮次独自覆盖——
-    // 更早的 tool_result 落出窗口，应被标记。
     const regions = collectShakeRegions([older, recent], cfg({ protectTokens: 90 }))
     expect(regions).toHaveLength(1)
     expect(regions[0]?.messageId).toBe(older.id)

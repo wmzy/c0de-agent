@@ -1,4 +1,3 @@
-// src/server/permission/interactive.test.ts
 import { getEventListeners } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import type { PermissionRule } from '../../shared/types/config.js'
@@ -36,7 +35,6 @@ const ctx: ToolContext = {
   abort: new AbortController().signal,
 }
 
-/** helper：每个 checker 配独立 store */
 function makeChecker(
   opts: {
     alwaysAllow?: string[]
@@ -95,7 +93,6 @@ describe('InteractivePermissionChecker', () => {
 
     const checkPromise = checker.check(askTool, { path: 'test.txt' }, ctx)
 
-    // 回调被调用
     await Promise.resolve()
     expect(calledWith).not.toBeNull()
     const req = calledWith as unknown as { toolCallId: string; tool: string; input: unknown }
@@ -104,7 +101,6 @@ describe('InteractivePermissionChecker', () => {
     expect(checker.hasPending(req.toolCallId)).toBe(true)
     expect(checker.pendingCount()).toBe(1)
 
-    // 确认后解除阻塞
     const confirmed = checker.confirm(req.toolCallId, true)
     expect(confirmed).toBe(true)
 
@@ -140,8 +136,6 @@ describe('InteractivePermissionChecker', () => {
   })
 
   it('store 独立于 checker 实例——checker 丢弃后 store 仍持有 pending', async () => {
-    // 验证架构核心：pending 在全局 store，不挂在 checker/run 上。
-    // 即使创建 checker 的 run 被注销（checker 实例丢弃），store 仍能 resolve。
     const store = createPermissionStore()
     let capturedId: string | null = null
     const checker = createInteractivePermissionChecker(store, {
@@ -154,8 +148,6 @@ describe('InteractivePermissionChecker', () => {
     await Promise.resolve()
     expect(capturedId).not.toBeNull()
 
-    // 模拟 agent run 被注销：checker 实例不再被引用。
-    // 但 store 仍持有 pending，confirm 仍能 resolve。
     const id = capturedId as unknown as string
     expect(store.has(id)).toBe(true)
     const ok = store.resolve(id, true)
@@ -174,7 +166,6 @@ describe('InteractivePermissionChecker', () => {
         called = true
       },
     })
-    // auto 模式应同步放行；若误走阻塞路径，超时竞态会让用例明确失败而非挂起
     const timeout = new Promise<never>((_, reject) =>
       setTimeout(() => reject(new Error('check 未在 auto 模式立即返回')), 1000),
     )
@@ -215,7 +206,6 @@ describe('InteractivePermissionChecker', () => {
     expect(result._tag).toBe('allow')
   })
 
-  // ── P1#3: pending 超时与 abort 联动 ──────────────────────────
   it('ask 工具超时后自动 deny 并清理 store 条目（端到端）', async () => {
     vi.useFakeTimers()
     try {
@@ -227,13 +217,11 @@ describe('InteractivePermissionChecker', () => {
         },
       })
       const checkPromise = checker.check(askTool, { path: 'a.txt' }, ctx)
-      // 让 onPermissionRequired 回调 + register 执行
       await Promise.resolve()
       expect(captured).not.toBeNull()
       const id = captured as unknown as string
       expect(checker.hasPending(id)).toBe(true)
 
-      // 不 confirm，推进时间到超时
       vi.advanceTimersByTime(1000)
 
       const result = await checkPromise
@@ -266,14 +254,12 @@ describe('InteractivePermissionChecker', () => {
       await Promise.resolve()
       const id = captured as unknown as string
 
-      // 超时：仅触发通知，pending 仍在
       vi.advanceTimersByTime(1000)
       await Promise.resolve()
       expect(timedOut).toHaveLength(1)
       expect(checker.hasPending(id)).toBe(true)
       expect(checker.pendingCount()).toBe(1)
 
-      // 用户重开弹窗后确认：工具执行一次，无重复
       expect(checker.confirm(id, true)).toBe(true)
       const result = await checkPromise
       expect(result._tag).toBe('allow')
@@ -306,14 +292,12 @@ describe('InteractivePermissionChecker', () => {
       await Promise.resolve()
       const id = captured as unknown as string
 
-      // 首层超时：仅提示，pending 仍在
       vi.advanceTimersByTime(1000)
       await Promise.resolve()
       expect(timedOut).toHaveLength(1)
       expect(expired).toHaveLength(0)
       expect(checker.hasPending(id)).toBe(true)
 
-      // 宽限期（默认 25 分钟）过后：兜底拒绝 + onExpired + 清理
       vi.advanceTimersByTime(25 * 60 * 1000)
       await Promise.resolve()
       expect(expired).toHaveLength(1)
@@ -345,7 +329,7 @@ describe('InteractivePermissionChecker', () => {
       await Promise.resolve()
       const id = captured as unknown as string
 
-      vi.advanceTimersByTime(1000) // 首层超时提示
+      vi.advanceTimersByTime(1000)
       await Promise.resolve()
       expect(checker.hasPending(id)).toBe(true)
 
@@ -353,7 +337,6 @@ describe('InteractivePermissionChecker', () => {
       const result = await checkPromise
       expect(result._tag).toBe('allow')
 
-      // 推进超过宽限期：onExpired 不应再触发（timer 已被 settle 清理）
       vi.advanceTimersByTime(60 * 60 * 1000)
       await Promise.resolve()
       expect(expired).toHaveLength(0)
@@ -380,7 +363,6 @@ describe('InteractivePermissionChecker', () => {
       const result = await checkPromise
       expect(result._tag).toBe('allow')
 
-      // 推进远超超时；confirm 已 clear 定时器，不应有任何副作用
       vi.advanceTimersByTime(10_000)
       expect(checker.pendingCount()).toBe(0)
       expect(checker.hasPending(id)).toBe(false)
@@ -417,10 +399,6 @@ describe('InteractivePermissionChecker', () => {
 })
 
 describe('InteractivePermissionChecker 的 abort 联动不泄漏监听器', () => {
-  // 回归：ask 权限每次都在 run 级 AbortSignal 上 addEventListener('abort')，
-  // 但确认/超时终结后从不 removeEventListener——同一次 run 里第 11 次权限确认
-  // 起 Node 打 MaxListenersExceededWarning，且每个监听器闭包（toolCallId + store）
-  // 随 signal 活到 run 结束（signal 属于整个 run，长会话累积）。
   it('确认后 run 信号上不留 abort 监听器（多次权限请求不累积）', async () => {
     const controller = new AbortController()
     const runCtx: ToolContext = { ...ctx, abort: controller.signal }
@@ -453,7 +431,6 @@ describe('InteractivePermissionChecker 的 abort 联动不泄漏监听器', () =
     })
 
     const checkPromise = checker.check(askTool, {}, runCtx)
-    // 监听器在 onPermissionRequired 之后注册：等待它真正挂上再 abort
     await vi.waitFor(() => expect(getEventListeners(controller.signal, 'abort').length).toBe(1))
 
     controller.abort()
@@ -511,11 +488,10 @@ describe('PermissionStore 超时', () => {
         resolve,
       })
 
-      store.resolve('t1', true) // confirm → 应 clear 定时器
+      store.resolve('t1', true)
       expect(resolve).toHaveBeenCalledTimes(1)
       expect(resolve).toHaveBeenCalledWith({ _tag: 'allow' })
 
-      // 推进远超超时；若未 clear，定时器会再调一次 resolve
       vi.advanceTimersByTime(5000)
       expect(resolve).toHaveBeenCalledTimes(1)
       expect(store.has('t1')).toBe(false)
@@ -525,14 +501,9 @@ describe('PermissionStore 超时', () => {
   })
 
   it('默认超时为 5 分钟（DEFAULT_PERMISSION_TIMEOUT_MS）', () => {
-    // 导出常量便于配置/测试引用，值固定 300_000ms
     expect(DEFAULT_PERMISSION_TIMEOUT_MS).toBe(5 * 60 * 1000)
   })
 
-  // 回归：timeoutMs/expireGraceMs 来自 config（server.ts 直传），调用点只校验
-  // 「> 0」、无上界钳制——用户设「30 天」（2_592_000_000ms > 2^31-1）时 Node 把
-  // setTimeout 钳到 1ms：权限请求注册即被「超时自动拒绝」，用户根本没机会确认。
-  // 与 bash timeout / 更新检查间隔同型（超 32 位上限的 timer 时长必须钳制）。
   it('clamps a huge timeoutMs to the 32-bit ceiling instead of denying instantly', () => {
     vi.useFakeTimers()
     try {
@@ -542,7 +513,6 @@ describe('PermissionStore 超时', () => {
         request: { toolCallId: 'big-t', tool: 'x', input: {} },
         resolve,
       })
-      // 修复前：timer 被钳到 1ms，推进 10s 时早已 deny
       vi.advanceTimersByTime(10_000)
       expect(resolve).not.toHaveBeenCalled()
       expect(store.has('big-t')).toBe(true)
@@ -566,10 +536,9 @@ describe('PermissionStore 超时', () => {
         resolve,
         onTimeout,
       })
-      vi.advanceTimersByTime(1000) // 首层超时：仅提示
+      vi.advanceTimersByTime(1000)
       expect(onTimeout).toHaveBeenCalledTimes(1)
       expect(resolve).not.toHaveBeenCalled()
-      // 修复前：宽限 timer 被钳到 1ms，首层提示后立刻自动拒绝
       vi.advanceTimersByTime(60_000)
       expect(resolve).not.toHaveBeenCalled()
       expect(store.has('big-g')).toBe(true)
@@ -595,7 +564,6 @@ describe('PermissionStore 超时', () => {
 
     store.dispose()
 
-    // 两个 resolver 都被 settle 为 deny
     expect(resolve1).toHaveBeenCalledTimes(1)
     expect(resolve1).toHaveBeenCalledWith({
       _tag: 'deny',
@@ -606,11 +574,9 @@ describe('PermissionStore 超时', () => {
       _tag: 'deny',
       reason: 'Server context disposed (hot reload)',
     })
-    // store 清空
     expect(store.size()).toBe(0)
     expect(store.has('p1')).toBe(false)
 
-    // 微任务 flush 后确认 resolver 不会再被调用（定时器已 clear）
     await new Promise((r) => setTimeout(r, 10))
     expect(resolve1).toHaveBeenCalledTimes(1)
     expect(resolve2).toHaveBeenCalledTimes(1)

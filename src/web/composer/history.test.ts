@@ -7,24 +7,16 @@ import {
 
 describe('canNavigateHistoryAtCursor', () => {
   it('↑ 仅在光标处于第一行时触发', () => {
-    // 单行文本，光标在开头 → 第一行
     expect(canNavigateHistoryAtCursor('up', 'abc', 0)).toBe(true)
-    // 单行文本，光标在末尾 → 仍是第一行（无换行）
     expect(canNavigateHistoryAtCursor('up', 'abc', 3)).toBe(true)
-    // 多行文本，光标不在第一行 → 不触发
     expect(canNavigateHistoryAtCursor('up', 'a\nb\nc', 4)).toBe(false)
-    // 多行文本，光标在第一行内 → 触发
     expect(canNavigateHistoryAtCursor('up', 'a\nb', 1)).toBe(true)
   })
 
   it('↓ 仅在历史回溯中且光标处于最后一行时触发', () => {
-    // 多行，已在历史中，光标在末尾 → 最后一行 → 触发
     expect(canNavigateHistoryAtCursor('down', 'a\nb', 3, true)).toBe(true)
-    // 多行，已在历史中，光标不在最后一行 → 不触发
     expect(canNavigateHistoryAtCursor('down', 'a\nb\nc', 2, true)).toBe(false)
-    // 不在历史回溯中时 ↓ 不触发（即便在最后一行）
     expect(canNavigateHistoryAtCursor('down', 'abc', 3, false)).toBe(false)
-    // 未传 inHistory 时默认不触发
     expect(canNavigateHistoryAtCursor('down', 'a\nb', 3)).toBe(false)
   })
 })
@@ -55,10 +47,7 @@ describe('prependHistoryEntry', () => {
 })
 
 describe('navigatePromptHistory', () => {
-  // 存储口径与 prependHistoryEntry 一致：entries[0] = 最近一次提交（最新），
-  // 索引越大越旧。此前导航按「[length-1]=最新」倒置：真实链路
-  // save(prepend)→load→navigate 无翻转，↑ 首次召回的是最旧命令。
-  const entries = ['third', 'second', 'first'] // 提交顺序：first → second → third
+  const entries = ['third', 'second', 'first']
 
   it('↑ 从空闲态进入历史，返回最近提交的条目', () => {
     const r = navigatePromptHistory({ entries, currentIndex: -1, direction: 'up', draft: '' })

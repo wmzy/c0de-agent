@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// src/ 分层依赖检查（DEVELOPMENT.md「目录导览」的机械化版本）。
-//
-// 现状是「文档写了分层、依赖图里有环」。这个脚本不假装已经重构完，只做两件事：
-//  1. 对本来就干净的层执行硬规则：shared 只依赖自己；db/llm 只依赖自己 + shared；
-//     web 只依赖自己 + 同构 shared 模块（且不得间接引入 node 内置模块）。
-//  2. 其余跨层边冻结为存量债务清单（LEGACY_EDGES）：新增任何一条就失败。
-//     重构消掉一条时从清单删除即可（删了没坏事：脚本只校验「不在清单就不许有」）。
-//
-// 运行：node scripts/check-layers.mjs（CI 的 Lint 之后一步）。
-// 仅统计非测试源码；测试文件允许跨层 import。
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -17,7 +7,6 @@ import { dirname, join, relative, resolve, sep } from 'node:path'
 const SRC = resolve(process.cwd(), 'src')
 const LAYERS = readdirSync(SRC).filter((d) => statSync(join(SRC, d)).isDirectory())
 
-/** 存量跨层依赖（当前图快照）。禁止新增；重构收敛后从清单删除对应行。 */
 const LEGACY_EDGES = new Set([
   'advisor->core',
   'advisor->llm',
@@ -101,7 +90,6 @@ const LEGACY_EDGES = new Set([
   'web->shared',
 ])
 
-/** 只允许依赖自己（+ shared）的层。 */
 const CLOSED_LAYERS = {
   shared: new Set(['shared']),
   db: new Set(['db', 'shared']),
@@ -109,8 +97,6 @@ const CLOSED_LAYERS = {
   web: new Set(['web', 'shared']),
 }
 
-/** node 内置模块判定用运行时的 builtinModules（手工清单会漏 timers/vm/async_hooks
- *  这类无 `node:` 前缀也可写的模块）；子路径（fs/promises、timers/promises）按首段判。 */
 const NODE_BUILTINS = new Set(builtinModules)
 
 function isNodeBuiltin(spec) {
@@ -118,7 +104,6 @@ function isNodeBuiltin(spec) {
   return NODE_BUILTINS.has(spec) || NODE_BUILTINS.has(spec.split('/')[0])
 }
 
-/** 收集 src/ 下非测试源码。 */
 function collectSourceFiles() {
   const out = []
   const walk = (dir) => {
@@ -138,12 +123,8 @@ function collectSourceFiles() {
 
 const STATIC_IMPORT_RE = /(?:import|export)\s+(type\s+)?[^'"]{0,400}?\bfrom\s*['"]([^'"]+)['"]/g
 const DYNAMIC_IMPORT_RE = /import\(\s*['"]([^'"]+)['"]\s*\)/g
-/** 副作用导入 `import './x.js'` / `import 'pkg'`（无 from 子句）。 */
 const SIDE_EFFECT_IMPORT_RE = /^\s*import\s+['"]([^'"]+)['"]/gm
 
-/** 把源码里的相对说明符映射到磁盘文件：`.js`/`.mjs` 后缀按 TS 实现文件解析
- *  （仓库约定 `.tsx` 也以 `.js` 导入，`./Foo.js` → Foo.ts | Foo.tsx），无后缀按
- *  扩展名补全。解析不到返回 null。 */
 function resolveFile(target) {
   const base = target.replace(/\.(js|mjs)$/, '')
   for (const cand of [base, `${base}.ts`, `${base}.tsx`, `${base}.d.ts`]) {
@@ -152,7 +133,6 @@ function resolveFile(target) {
   return null
 }
 
-/** 解析一个 import 说明符到 src 内文件；解析不到（外部包/内置模块）返回 null。 */
 function resolveInternal(fromFile, spec) {
   if (spec.startsWith('.')) return resolveFile(resolve(dirname(fromFile), spec))
   if (spec.startsWith('@/')) return resolve(SRC, 'web', spec.slice(2))
@@ -195,8 +175,6 @@ for (const file of files) {
   if (!from) continue
   for (const { spec } of imports) {
     const target = resolveInternal(file, spec)
-    // 相对导入解析不到 = 本脚本的盲区（tsc 会拦静态导入，但动态 import 的
-    // 字符串与别名仍可能漏）：显式报错，不让跨层边静默消失。
     if (!target && spec.startsWith('.')) {
       errors.push(`${relative(process.cwd(), file)}: 无法解析的相对导入 "${spec}"`)
       continue
@@ -219,8 +197,6 @@ for (const file of files) {
   }
 }
 
-// ── shared 同构性：web 的值导入不得间接引入 node 内置模块 ───────────────
-/** 直接/间接依赖 node 内置模块的 shared 文件集合（沿 shared 内部 import 传播）。 */
 function sharedNodeDependents() {
   const direct = new Set()
   for (const [file, imports] of importsByFile) {
@@ -256,7 +232,7 @@ for (const [file, imports] of importsByFile) {
       errors.push(`${relative(process.cwd(), file)}: web 层不得使用 node 内置模块 "${spec}"`)
       continue
     }
-    if (typeOnly) continue // 类型导入编译期擦除，运行时无 node 依赖
+    if (typeOnly) continue
     const target = resolveInternal(file, spec)
     if (!target) continue
     if (layerOf(target) === 'shared' && nodeDependentShared.has(target)) {

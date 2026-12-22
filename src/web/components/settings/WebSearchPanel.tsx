@@ -8,8 +8,6 @@ interface WebSearchPanelProps {
   onWebSearchChange: (patch: Partial<Config['websearch']>) => void
 }
 
-/** Web 搜索配置：后端选择及各后端所需的 API key（也可由环境变量提供）。
- *  key 落盘时加密（enc: 前缀），输入框不回显密文——与 provider apiKey 一致。 */
 function WebSearchPanel({ websearch, onWebSearchChange }: WebSearchPanelProps) {
   return (
     <div className={section}>

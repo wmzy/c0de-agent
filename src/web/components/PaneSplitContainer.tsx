@@ -1,7 +1,3 @@
-// src/web/components/PaneSplitContainer.tsx
-// 分屏容器：根据方向渲染 pane 列表 + 可拖拽/键盘调整的分隔条。
-// 从 TerminalPanel.tsx 拆出，独立管理 pane 布局样式与分隔条交互。
-
 import { css } from '@linaria/core'
 import { Fragment, useCallback } from 'react'
 import { Terminal } from '@/components/Terminal.js'
@@ -40,23 +36,6 @@ const paneActiveStyle = css`
   outline-offset: -1px;
 `
 
-/**
- * 分屏 pane 头部样式。
- *
- * 背景与文字都**不跟主题走**：pane 头贴在终端本体的固定深色面（#0d1117，
- * TerminalPanel/Terminal 的 xterm 主题亦为写死的深色）上——浅色主题下这里仍
- * 是深色背景，而 --haze-color-text-secondary 在浅色主题解析为 oklch(0.409 0 0)
- * 的深灰，落在深色面上只有 2.03:1（axe color-contrast serious）。
- *
- * 实测两主题（390/1440 复测一致）：
- * - 浅色：oklch(0.409) 深灰 × #0d1117+3% 白 = 2.03:1（需 4.5:1）
- * - 深色：oklch(0.757) × 深色面 = 9.3:1（达标，但两主题色值不同会让
- *   同一个「zsh」标签在切主题时跳色——既不一致也不可预期）
- *
- * 统一取终端前景色系（与 xterm 默认前景 #c9d1d9 同一色族）：静态色值在两主题
- * 下都是 9:1 以上，且切主题不跳色。关闭按钮同样在深色面上，按钮禁用态
- * 透明度 0.35 后仍需 ≥4.5:1，故不给按钮单独降透明度。
- */
 const paneHeaderStyle = css`
   display: flex;
   align-items: center;
@@ -106,10 +85,6 @@ const paneCloseStyle = css`
   }
 `
 
-/**
- * pane 底部状态条：连接中 / PTY 已退出 / 挂载被拒。
- * 贴终端的固定深色面（同 paneHeader 的取舍），用琥珀色与 xterm 的退出提示同色族。
- */
 const paneStatusStyle = css`
   flex-shrink: 0;
   display: flex;
@@ -186,13 +161,6 @@ const dividerVStyle = css`
   }
 `
 
-/**
- * pane 状态条文案（null = 不显示）。
- *
- * 终态必须说出口：PTY 已退出 / 挂载被拒之后，pane 里只剩一屏静止的历史输出，
- * 光标停在原地，界面没有任何迹象说明它已经不能输入了——看上去就是一个还在的
- * 终端。连通中也要报，否则连不上与正在起是两副面孔。
- */
 function paneStatus(pane: TerminalSession): string | null {
   if (pane.dead === 'exited') {
     return pane.exitCode === undefined
@@ -214,9 +182,7 @@ type PaneSplitContainerProps = {
   onPaneResize: (id: string, cols: number, rows: number) => void
   onPaneClick: (id: string) => void
   onPaneClose: (id: string) => void
-  /** 新开一个终端（pane 状态条的出口按钮）。 */
   onNewTerminal: () => void
-  /** 终端控制帧（PTY 退出 / 挂载被拒）上报给连接生命周期。 */
   onPaneControl: (paneId: string, control: TerminalControlMessage) => void
   onDividerPointerDown: (
     e: React.PointerEvent<HTMLElement>,
@@ -260,7 +226,6 @@ function PaneSplitContainer({
         const status = paneStatus(pane)
         return (
           <Fragment key={pane.id}>
-            {/* pane */}
             <div
               className={`${paneStyle} ${pane.id === activePaneId ? paneActiveStyle : ''}`}
               style={{
@@ -308,7 +273,6 @@ function PaneSplitContainer({
                 </div>
               )}
             </div>
-            {/* 分隔条（最后一个 pane 后不加） */}
             {i < tab.panes.length - 1 && (
               <hr
                 className={dividerClass}

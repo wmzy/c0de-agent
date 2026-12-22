@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { containsSecrets, isSecretKey, maskSecret, redactSecrets } from './redact.js'
 
-/** 孤立代理码元：高代理后不跟低代理，或低代理前不是高代理。 */
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 describe('isSecretKey', () => {
@@ -25,8 +24,6 @@ describe('maskSecret', () => {
     expect(maskSecret('abcdefghij')).toBe('abcd****ghij')
   })
 
-  // 回归：slice(0,4)/slice(-4) 按 UTF-16 码元硬切——切点落在代理对中间时
-  // 掩码输出含孤立代理码元，序列化/渲染后损坏为 U+FFFD。
   it('never splits surrogate pairs at the reveal boundary', () => {
     expect(maskSecret('abc😀defg')).toBe('abc****defg')
     expect(maskSecret('abcd😀efgh')).toBe('abcd****efgh')

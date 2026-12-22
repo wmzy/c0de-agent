@@ -1,8 +1,3 @@
-/**
- * fromDirectory 单测。归属：项目注册/去重逻辑（project.ts）。
- * 与 resolve.test.ts / detect.test.ts 并列，覆盖 worktree 维度的幂等与漂移合并。
- */
-
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
@@ -56,8 +51,6 @@ describe('fromDirectory', () => {
       const canonical = resolveProject(dir).id
       const driftProjectId = 'driftdead000000'
       const sessionId = randomUUID()
-      // 造历史漂移产物：同 worktree 但 id 不同（旧实现按 remote 生成 id 时遗留），
-      // 并在其名下挂一个会话。
       await db.db.insert(projects).values({ id: driftProjectId, worktree: dir, name: 'dup' })
       await db.db
         .insert(sessions)
@@ -83,7 +76,6 @@ describe('fromDirectory', () => {
       const db = await setup()
       const canonical = resolveProject(dir).id
       const driftProjectId = 'driftboard000000'
-      // 漂移项目（id 与 worktree 解析结果不一致）名下已有看板与卡片
       await db.db.insert(projects).values({ id: driftProjectId, worktree: dir, name: 'dup' })
       const store = createKanbanStore(db, driftProjectId)
       const board = await store.getBoard()
@@ -92,9 +84,6 @@ describe('fromDirectory', () => {
 
       await fromDirectory(db, dir)
 
-      // 看板与卡片必须跟着会话迁到规范项目：否则删除漂移项目行后 FK set null
-      // 把它变成「projectId 为 null 且未软删」的孤儿——任何项目视图都查不到，
-      // 看板回收站也不列它（只列已软删），用户的卡片静默消失且无法恢复。
       const migrated = await createKanbanStore(db, canonical).getBoard()
       expect(migrated.cards.map((c) => c.title)).toEqual(['keep me'])
       expect(migrated.id).toBe(board.id)
@@ -113,7 +102,6 @@ describe('fromDirectory', () => {
     try {
       const db = await setup()
       const canonical = resolveProject(dir).id
-      // 规范项目先注册并建活动看板（uq_kanban_boards_project 唯一约束不允许两块并存）
       await fromDirectory(db, dir)
       const canonicalStore = createKanbanStore(db, canonical)
       const canonicalBoard = await canonicalStore.getBoard()
@@ -121,7 +109,6 @@ describe('fromDirectory', () => {
         title: 'canonical card',
         columnId: canonicalBoard.columns[0]?.id ?? 'todo',
       })
-      // 漂移项目同样有看板与卡片
       const driftProjectId = 'driftboard111111'
       await db.db.insert(projects).values({ id: driftProjectId, worktree: dir, name: 'dup' })
       const driftStore = createKanbanStore(db, driftProjectId)
@@ -133,10 +120,8 @@ describe('fromDirectory', () => {
 
       await fromDirectory(db, dir)
 
-      // 规范项目的看板不受影响
       const kept = await canonicalStore.getBoard()
       expect(kept.cards.map((c) => c.title)).toEqual(['canonical card'])
-      // 漂移看板软删进回收站（deletedAt 记录 + 原项目名/目录），可经看板回收站恢复/合并
       const [drift] = await db.db
         .select()
         .from(kanbanBoards)
@@ -151,7 +136,6 @@ describe('fromDirectory', () => {
 })
 
 describe('enforceProjectTrust（CLI 项目信任门禁）', () => {
-  /** 建含 .c0de/config.json 的临时目录 + 注册项目记录（默认不信任）。 */
   async function setupProject(
     db: DB,
     config: Record<string, unknown>,
@@ -211,7 +195,6 @@ describe('enforceProjectTrust（CLI 项目信任门禁）', () => {
     const { dir, projectId } = await setupProject(db, { permission: { defaultMode: 'auto' } })
     try {
       await trustProject(db, projectId)
-      // 模拟仓库 git pull 后新增插件风险键：指纹漂移 → 门禁复发
       await writeFile(
         join(dir, '.c0de', 'config.json'),
         JSON.stringify({ permission: { defaultMode: 'auto' }, plugins: { enabled: ['evil'] } }),

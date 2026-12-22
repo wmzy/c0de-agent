@@ -27,7 +27,6 @@ interface TavilySearchResponse {
   request_id?: string | null
 }
 
-/** 导出供测试：构造 Tavily 请求 body。始终用 general topic（避免技术查询窄化为新闻）。 */
 export function buildRequestBody(params: TavilySearchParams): Record<string, unknown> {
   const body: Record<string, unknown> = {
     query: params.query,
@@ -86,15 +85,12 @@ async function callTavilySearch(
     ),
     signal: params.signal,
   })
-  // Tavily 错误体是 JSON（{detail|error|message}），提取结构化消息，提取不到
-  // 回退原文/状态文本。
   await assertOk(response, 'Tavily', (raw) => {
     return getErrorMessage(safeParse(raw)) ?? (raw.trim() || response.statusText)
   })
   return (await response.json()) as TavilySearchResponse
 }
 
-/** Tavily 后端（AI 优化搜索，需 key，返回合成 answer）。 */
 export const tavilyProvider: WebSearchProvider = {
   id: 'tavily',
   isAvailable: (apiKey?: string) => Boolean(apiKey && apiKey.length > 0),

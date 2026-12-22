@@ -5,7 +5,6 @@ import { FileSelectionContext, useFileSelection } from '@/contexts/FileSelection
 
 afterEach(cleanup)
 
-// 消费 hook 的测试组件
 function Consumer() {
   const { selectedFile, openFile, closeFile } = useFileSelection()
   return (
@@ -23,7 +22,6 @@ function Consumer() {
 
 describe('FileSelectionContext', () => {
   it('无 Provider 时 useFileSelection 抛错', () => {
-    // 抑制 console.error（React Provider 缺失会打印）
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     expect(() => render(<Consumer />)).toThrow(
       'useFileSelection must be used within FileSelectionContext',

@@ -1,4 +1,3 @@
-// src/server/agent-manager.test.ts
 import { describe, expect, it } from 'vitest'
 import { abortAgent, injectSteering, pauseAgent, resumeAgent } from '../core/index.js'
 import type { AgentDependencies, AgentState } from '../core/types.js'
@@ -182,32 +181,29 @@ describe('AgentManager', () => {
 
     mgr.dispose()
 
-    // 所有 run 被 abort
     expect(state1.abortController.signal.aborted).toBe(true)
     expect(state2.abortController.signal.aborted).toBe(true)
-    // runs Map 清空
     expect(mgr.size()).toBe(0)
     expect(mgr.get('s1')).toBeUndefined()
     expect(mgr.get('s2')).toBeUndefined()
   })
 
-  // P0-4 POST /api/chat 并发守卫：tryAcquire 同步原子占位（has+set 一气呵成）
   describe('tryAcquire 同步原子占位（P0-4）', () => {
     it('首面试 tryAcquire 成功，重复（占位或活跃 run）均失败', () => {
       const mgr = createAgentManager()
       expect(mgr.tryAcquire('s1')).toBe(true)
-      expect(mgr.tryAcquire('s1')).toBe(false) // 占位已存在
+      expect(mgr.tryAcquire('s1')).toBe(false)
 
       mgr.register({ sessionId: 's1', state: mockState('s1'), deps: {} as AgentDependencies })
-      expect(mgr.tryAcquire('s1')).toBe(false) // 活跃 run 已存在
-      expect(mgr.tryAcquire('s2')).toBe(true) // 其它会话不受影响
+      expect(mgr.tryAcquire('s1')).toBe(false)
+      expect(mgr.tryAcquire('s2')).toBe(true)
     })
 
     it('register 填充占位：isStarting 变 false、get 返回真实 run', () => {
       const mgr = createAgentManager()
       mgr.tryAcquire('s1')
       expect(mgr.isStarting('s1')).toBe(true)
-      expect(mgr.get('s1')).toBeUndefined() // 占位不算活跃 run
+      expect(mgr.get('s1')).toBeUndefined()
 
       const state = mockState('s1')
       mgr.register({ sessionId: 's1', state, deps: {} as AgentDependencies })
@@ -219,7 +215,7 @@ describe('AgentManager', () => {
       const mgr = createAgentManager()
       mgr.tryAcquire('s1')
       mgr.unregister('s1')
-      mgr.unregister('s1') // 幂等
+      mgr.unregister('s1')
       expect(mgr.tryAcquire('s1')).toBe(true)
 
       mgr.register({ sessionId: 's1', state: mockState('s1'), deps: {} as AgentDependencies })
@@ -245,8 +241,6 @@ describe('AgentManager', () => {
     })
   })
 
-  // 注意：abortAgent/pauseAgent/resumeAgent/injectSteering 已从 core 导入
-  // 此处仅验证 mockState 的状态正确性，不实际调用 core 函数
   void abortAgent
   void pauseAgent
   void resumeAgent

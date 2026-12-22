@@ -1,10 +1,3 @@
-// 提取阶段：单条用户 prompt → SharpshooterDelta 队列。
-//
-// 门槛（slash 命令/过短 prompt 直接跳过）+ 有界 envelope（当前 prompt 全文 +
-// 上条 user 400 字 + 上条 assistant 800 字，代码块折叠为 [code omitted]）+
-// LLM 单发 toolChoice required + 逐条 admitDelta 宿主侧准入（evidence 必须是
-// prompt 精确子串）——LLM 输出永远只当候选，落盘前全部本地校验 + 脱敏。
-
 import { getLogger } from '../core/logger.js'
 import type { Registry } from '../llm/registry.js'
 import type { ChatTool, LlmUsageListener } from '../shared/types/llm.js'
@@ -21,13 +14,11 @@ import type {
 
 const logger = getLogger('memory.extract')
 
-/** 管线视角的会话消息（宿主把内部消息映射成这个最小形状）。 */
 export interface MemoryMessage {
   role: 'user' | 'assistant'
   content: string
 }
 
-/** 提取输入：当前 prompt 全文 + 两条有界指代上下文。 */
 export interface SharpshooterEnvelope {
   prompt: string
   previousHuman?: string
@@ -48,7 +39,6 @@ const SHARPSHOOTER_DELTA_SOURCES: Record<SharpshooterDeltaSource, true> = {
   contextual_resolution: true,
 }
 
-/** record_deltas 工具的 JSON Schema（LLM 的唯一出口）。 */
 export const RECORD_DELTAS_TOOL: ChatTool = {
   name: 'record_deltas',
   description: 'Record every durable project-decision delta supported by the current user prompt.',
@@ -94,13 +84,11 @@ export const RECORD_DELTAS_TOOL: ChatTool = {
   },
 }
 
-// 空 prompt 到不了长度门槛，floor=1 等于不过滤；2 是仍能滤掉单字应答（"好"、"y"）的最小值。
 const MIN_PROMPT_LENGTH_FLOOR = 2
 
 let segmenter: Intl.Segmenter | undefined
 
 function getSegmenter(): Intl.Segmenter {
-  // grapheme 计数避免把 "👍" 按 UTF-16 记 2 个字符（.length 口径）误判超长。
   segmenter ??= new Intl.Segmenter('en', { granularity: 'grapheme' })
   return segmenter
 }
@@ -111,14 +99,12 @@ export function countGraphemes(text: string): number {
   return count
 }
 
-/** 提取门槛：非 slash 命令、grapheme 数达 minPromptLength（下限 2）。 */
 export function passesExtractionGate(prompt: string, minLength: number): boolean {
   const trimmed = prompt.trim()
   if (!trimmed || trimmed.startsWith('/')) return false
   return countGraphemes(trimmed) >= Math.max(MIN_PROMPT_LENGTH_FLOOR, minLength)
 }
 
-/** 上下文清洗：代码块折叠为 [code omitted]、空白压平、截断到 maxChars。 */
 export function cleanEnvelopeContext(text: string, maxChars: number): string | undefined {
   const cleaned = text
     .replace(/(```|~~~)[\s\S]*?\1/g, '[code omitted]')
@@ -128,7 +114,6 @@ export function cleanEnvelopeContext(text: string, maxChars: number): string | u
   return cleaned.slice(0, maxChars)
 }
 
-/** 从会话快照构建提取 envelope：current 给出时以其为准，否则取最后一条 user。 */
 export function buildExtractionEnvelope(
   messages: readonly MemoryMessage[],
   current?: MemoryMessage,
@@ -153,7 +138,6 @@ export function buildExtractionEnvelope(
   const currentPrompt = currentMessage.content.trim()
   if (!currentPrompt) return undefined
 
-  // 上一条 user（400 字）与上一条 assistant（800 字）：短回复（"选 2"）的消解依据。
   let previousHuman: string | undefined
   let assistantContext: string | undefined
   for (let index = currentUserIndex - 1; index >= 0; index--) {
@@ -202,12 +186,6 @@ function parseFriction(value: unknown): SharpshooterFriction | undefined {
   }
 }
 
-/**
- * 宿主侧准入：LLM 产出只是候选——statement 非空、evidence 是当前 prompt 的
- * 精确子串、kind/source/friction 形状合法，缺一即丢。通过者文本字段再过
- * redactSecretText（记忆一旦落盘会回注每一个 provider 的提示词，凭证必须在
- * 写入前抹除；evidence 的子串校验在此之前完成，脱敏不影响准入判定）。
- */
 export function admitDelta(
   candidate: unknown,
   currentPrompt: string,
@@ -259,10 +237,8 @@ export function admitDelta(
   }
 }
 
-/** 提取的输出预算：单条 prompt 的 delta 集合远用不满，2048 足够且便宜。 */
 const EXTRACTION_MAX_TOKENS = 2048
 
-/** 执行一次提取：envelope → LLM → 逐条准入 → 入队。返回入队条数。 */
 export async function runExtraction(opts: {
   registry: Registry
   config: MemoryLlmConfig
@@ -270,11 +246,8 @@ export async function runExtraction(opts: {
   cwd: string
   sessionId: string
   envelope: SharpshooterEnvelope
-  /** 依赖注入（测试 fake）；缺省走真实 LLM。 */
   llmCall?: MemoryLlmCall
-  /** 每条 delta 入队后的回调（backend 借此失效注入缓存）。 */
   onDelta?: (delta: SharpshooterDelta) => void
-  /** 提取调用的用量回调（侧信道记账）。 */
   onUsage?: LlmUsageListener
   signal?: AbortSignal
 }): Promise<number> {

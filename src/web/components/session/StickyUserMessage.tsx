@@ -4,11 +4,6 @@ import { ellipsisCss } from '@/styles/shared.js'
 
 export type StickyUser = { id: string; text: string }
 
-/**
- * 浮层高度（px）。既是占位容器的恒定 min-height，也是滚动时判定一条用户消息
- * 「已滚出顶部」的阈值——二者必须一致，否则显示/隐藏切换会改变内容高度、
- * 引发 active 反复横跳的抖动反馈环。
- */
 const STICKY_H = 36
 
 const placeholder = css`
@@ -69,21 +64,6 @@ const nav = css`
   }
 `
 
-/**
- * 顶部滞留的用户消息浮层。
- *
- * 滚动时把「视口顶部上方最近一条用户消息」钉在聊天流顶部：
- * - 点击文本区或上下箭头 → 平滑滚动到对应消息，且对齐到浮层正下方（完整可见）。
- * - 占位容器恒定占位，杜绝 active 切换的抖动。
- * - active 选取规则：遍历 DOM 中所有 [data-role="user"]，取最后一个 top 已越过
- *   STICKY_H 阈值的；没有（首条用户消息顶部仍在阈值下方）则不显示浮层内容。
- *
- * 文本按消息 id（data-msg-id）查表，而不是用 DOM 下标索引 messages 数组：
- * TimelineChat 用 useVirtualizer 窗口化渲染，DOM 里的用户消息只是数组的**子集**
- * （窗口外的段组整体不渲染）——按下标取会显示会话最早的那几条消息，与浮层实际
- * 滞留的元素不是同一条。上下箭头的可达范围同理以渲染子集为准（scrollToIndex 只能
- * 滚动到已渲染的元素），故禁用态按渲染数判定。
- */
 export function StickyUserMessage({
   containerRef,
   messages,
@@ -91,7 +71,6 @@ export function StickyUserMessage({
   containerRef: RefObject<HTMLDivElement | null>
   messages: StickyUser[]
 }) {
-  /** 活动项：渲染子集下标（滚动导航用）+ 消息 id（文本查表用）+ 渲染总数（禁用态）。 */
   const [active, setActive] = useState<{ idx: number; id: string; renderedCount: number } | null>(
     null,
   )
@@ -128,7 +107,6 @@ export function StickyUserMessage({
       if (!raf) raf = requestAnimationFrame(update)
     }
     container.addEventListener('scroll', onScroll, { passive: true })
-    // 消息增减（流式追加 / 历史重载）时重新计算滞留项，无需依赖 messages prop。
     const mo = new MutationObserver(onScroll)
     mo.observe(container, { childList: true, subtree: true })
     update()
@@ -147,7 +125,6 @@ export function StickyUserMessage({
       if (!el) return
       const cRect = container.getBoundingClientRect()
       const eRect = el.getBoundingClientRect()
-      // 对齐到浮层正下方，确保目标消息顶部不被浮层遮挡。
       container.scrollBy({ top: eRect.top - cRect.top - STICKY_H, behavior: 'smooth' })
     },
     [containerRef, userEls],

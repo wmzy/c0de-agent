@@ -15,10 +15,10 @@ import type { AppPaths } from '@/routes.js'
 import { messageOf } from '@/utils/errors.js'
 import { useAgents, useComposerBar } from '@/views/_shared/ComposerBar.js'
 import { LoadError } from '@/views/_shared/errorState.js'
+import { chatSendOptions } from '@/views/_shared/sendOptions.js'
 import { Chat, type SendPayload } from '@/views/Chat.js'
 import { ChatSession } from '@/views/ChatSession.js'
 
-/** P0-1：未配置 AI 服务的引导横幅（欢迎区上方，直达设置页）。 */
 const setupBanner = css`
   display: flex;
   align-items: center;
@@ -47,7 +47,6 @@ const setupBanner = css`
   }
 `
 
-/** 未配置 provider 时的引导横幅（首条消息前展示；按项目配置判断）。 */
 export function SetupBanner({ projectId }: { projectId?: string }) {
   const { config, loading } = useConfig(projectId)
   if (loading || !config) return null
@@ -67,15 +66,10 @@ export function SetupBanner({ projectId }: { projectId?: string }) {
   )
 }
 
-/** 历史失败块在消息流（flex 列）里垂直居中的定位补充，样式本体在
- *  _shared/errorState 的居中变体。 */
 const historyErrorPos = css`
   margin-block: auto;
 `
 
-/** 历史消息加载失败占位：必须与「空会话欢迎页」严格区分——失败若表现成欢迎页，
- *  用户会以为对话被清空，甚至对着不存在的上下文继续发消息。输入框保持可用，
- *  只在消息流位置给出失败原因与重试入口。 */
 export function ChatHistoryError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <LoadError
@@ -186,7 +180,6 @@ const welcomeHint = css`
   color: var(--haze-color-text-secondary);
 `
 
-/** 空会话示例任务卡片：title 是卡片标签，prompt 是点击后填入 composer 的文本。 */
 export const EXAMPLE_TASKS = [
   {
     title: '解释这个项目的架构',
@@ -210,8 +203,6 @@ export const EXAMPLE_TASKS = [
   },
 ]
 
-/** 空会话欢迎区：应用名 + 欢迎语 + 示例任务卡片 + 能力提示。
- *  点击卡片经 ReferenceContext 把示例文本填入 composer 并聚焦。 */
 export function ChatWelcome() {
   const fileRef = useFileReference()
   return (
@@ -237,7 +228,6 @@ export function ChatWelcome() {
   )
 }
 
-/** 会话首次加载消息时的骨架占位（几个灰色条形，不用文字提示）。 */
 export function ChatSkeleton() {
   return (
     <div className={skeletonStream} aria-busy="true" data-testid="chat-skeleton">
@@ -251,11 +241,6 @@ export function ChatSkeleton() {
   )
 }
 
-/**
- * 会话视图：
- * - sessionId === null：草稿新会话页，渲染带输入框的 Chat，发送首条消息时才创建会话。
- * - 否则接通 useChat 进行流式对话；若来自草稿页的 pending 首条消息则自动发送。
- */
 export function ChatView({
   projectId,
   sessionId,
@@ -263,18 +248,12 @@ export function ChatView({
 }: {
   projectId: string
   sessionId: string | null
-  /** 终端面板开关（ChatPage 注入）：顶栏「终端」入口，见 Chat.tsx 的 ChatProps。 */
   terminalToggle?: { open: boolean; onToggle: () => void }
 }) {
   if (!sessionId) return <DraftSession projectId={projectId} terminalToggle={terminalToggle} />
   return <ChatSession projectId={projectId} sessionId={sessionId} terminalToggle={terminalToggle} />
 }
 
-/**
- * 草稿新会话页：不创建会话，仅渲染输入区。发送首条消息时创建会话，
- * 把消息暂存到 pendingFirstMessage，再导航到新会话路由交由 ChatSession 发送，
- * 从而保证 SSE 流在拥有真实 sessionId 的组件实例中建立，不会被卸载中断。
- */
 function DraftSession({
   projectId,
   terminalToggle,
@@ -284,18 +263,12 @@ function DraftSession({
 }) {
   const router = useRouter()
   const createSession = useCreateSession()
-  // 预览面板是否有未保存修改（FilePreview 注册的探针，见 FileSelectionContext）。
-  // 首条消息必须先跳到会话页才能发出，而那次导航在脏时必被 useBlocker 拦下。
   const hasUnsavedEdits = useFileSelection().hasUnsavedEdits ?? (() => false)
   const { selection, setSelection, enabledTools, setEnabledTools, agentName, setAgentName } =
     useComposerDefaults(projectId)
-  // 草稿页此前直接写死 supportsVision（恒 true），非视觉模型的图片入口在
-  // 首条消息就敞着——与 ChatSession 同一条能力查询，这里补齐。
   const supportsVision = useSupportsVision(projectId, selection)
-  // agent 清单：与会话页（ChatSession）共享 useAgents/useComposerBar（_shared/ComposerBar）。
   const { data: agentsData } = useAgents()
   const [creating, setCreating] = useState(false)
-  // 输入区三件套（agent/model 切换 + 工具开关）：首条消息建会话在途时禁用工具开关。
   const composerBar = useComposerBar({
     projectId,
     agentName,
@@ -307,8 +280,6 @@ function DraftSession({
     disabled: creating,
   })
   const [error, setError] = useState<string | null>(null)
-  // 首条消息失败后 ChatSession 会清掉空会话并导航回本页；失败原因与刚打的消息
-  // 都随组件卸载消失，必须一起带回来，否则用户看到的只是一个干净的欢迎页。
   const [restored, setRestored] = useState<FailedSend | null>(null)
   useEffect(() => {
     const carried = failedSendReason.take(projectId)
@@ -316,11 +287,6 @@ function DraftSession({
     setError(carried.reason)
     setRestored(carried)
   }, [projectId])
-  // 跨实例还原草稿的对象身份必须稳定：Composer 按对象身份去重，同一份载荷只灌一次。
-  // 直接在 JSX 里写 `{prompt, images}` 字面量的话每次渲染都是新对象，而本页渲染
-  // 非常频繁（发送置位 creating、模型/agent 切换、打开文件预览、['agents'] 在窗口
-  // 聚焦时 refetch），去重会一路落空——用户已经改好的文本被上一次失败的消息盖回去。
-  // 载荷内容不变时（失败发生在消费之后）保持 null，更不会重复还原。
   const restoreDraft = useMemo(
     () => (restored ? { prompt: restored.payload.prompt, images: restored.payload.images } : null),
     [restored],
@@ -328,13 +294,6 @@ function DraftSession({
 
   const handleSend = async (payload: SendPayload) => {
     setError(null)
-    // 未保存的文件修改会拦下「草稿页 → 会话页」这次导航：两条 path 平级，ChatPage
-    // 连同预览面板一起卸载，FilePreview 的 useBlocker 因此**刻意**不豁免这对目标。
-    // 此前这里不先问就建会话 + 暂存首条消息 + fire-and-forget 导航，被 veto 后仍
-    // 返回 true —— 三个后果叠在一起：输入框已被清空且不回填（用户以为消息发出去了）、
-    // creating 永不复位（发送键常驻「创建中…」且 Enter 被 busy 挡，这个页面到刷新
-    // 都不能再发消息）、pendingFirstMessage 仍挂在那个空会话上（刷新或点开它时
-    // 「凭空」发出一条用户以为已经丢了的话）。动手前先问一次：脏就不建会话、不导航。
     if (hasUnsavedEdits()) {
       setError(
         '消息没有发出：预览面板里有未保存的文件修改，离开当前页面会丢弃它们。请先保存或放弃这些修改，再发送。',
@@ -342,31 +301,18 @@ function DraftSession({
       return false
     }
     setCreating(true)
-    const opts = {
-      provider: selection.provider,
-      model: selection.model,
-      agent: agentName,
-      ...(enabledTools ? { tools: Array.from(enabledTools) } : {}),
-      ...(payload.images.length ? { images: payload.images } : {}),
-      ...(payload.files.length ? { files: payload.files } : {}),
-      ...(payload.agents.length ? { agents: payload.agents } : {}),
-    }
+    const opts = chatSendOptions(selection, agentName, enabledTools, payload)
     try {
-      // 经 useCreateSession 建会话：onSuccess 统一失效 ['sessions']+['sessions','tree']
-      // （侧边栏立即显示新会话）——此前此处内联只失效 ['sessions']，侧栏树不刷新。
       const session = await createSession.mutateAsync({ projectId })
       pendingFirstMessage.set(session.id, { text: payload.text, opts, prompt: payload.prompt })
       navigateTo(router, '/projects/:projectId/sessions/:sessionId', {
         params: { projectId, sessionId: session.id },
       })
-      // 创建成功：消息由目标页的 ChatSession 发出，输入保持已清空（正常体感）。
       return true
     } catch (err) {
       setCreating(false)
-      // 有原因（后端文案/异常 message）就带出来；实在没有才退回通用指引。
       const reason = messageOf(err)
       setError(reason ? `创建会话失败：${reason}` : '创建会话失败，请确认服务仍在运行后重试')
-      // 消息根本没送出去（连会话都没建成），输入框据此把草稿与图片还回来。
       return false
     }
   }
@@ -383,9 +329,7 @@ function DraftSession({
       pendingPermission={null}
       onSend={handleSend}
       restoreDraft={restoreDraft}
-      onAbort={() => {
-        /* 草稿阶段无可中止的后端请求 */
-      }}
+      onAbort={() => {}}
       onConfirm={() => {}}
       emptyState={<ChatWelcome />}
       terminalToggle={terminalToggle}

@@ -1,9 +1,7 @@
-// 内容 diff 视图：haze DiffViewer 渲染行级差异（行号 + +/- 符号 + 语义底色），
-// 外层保留项目的展开/收起（useOverflow 200px）与 testid 契约。
 import { css } from '@linaria/core'
 import { DiffViewer } from 'haze-ui'
+import { ExpandToggle } from '@/components/session/ExpandToggle.js'
 import { useOverflow } from '@/components/session/hooks/useOverflow.js'
-import { expandToggleBtn } from '@/styles/tokens.js'
 
 const wrap = css`
   margin: 4px 0;
@@ -22,7 +20,6 @@ const collapsed = css`
 `
 
 export function ContentDiff({ oldText, newText }: { oldText: string; newText: string }) {
-  // DiffViewer 按 '\n' 切行，行尾换行会多出一行空行——先行归一化。
   const stripTrailing = (s: string) => (s.endsWith('\n') ? s.slice(0, -1) : s)
   const { ref, overflowing, expanded, toggle } = useOverflow(200)
   const showToggle = overflowing && !expanded
@@ -33,11 +30,7 @@ export function ContentDiff({ oldText, newText }: { oldText: string; newText: st
           <DiffViewer oldValue={stripTrailing(oldText)} newValue={stripTrailing(newText)} />
         </div>
       </div>
-      {overflowing && (
-        <button type="button" className={expandToggleBtn} onClick={toggle}>
-          {expanded ? '收起' : '展开'}
-        </button>
-      )}
+      {overflowing && <ExpandToggle expanded={expanded} onClick={toggle} />}
     </div>
   )
 }

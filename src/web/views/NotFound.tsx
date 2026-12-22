@@ -42,8 +42,6 @@ const backLink = css`
 export function NotFound() {
   return (
     <div className={notFound}>
-      {/* 404 页没有侧栏也没有任何标题元素，是全应用唯一「一个标题都没有」的
-       *  页面；把错误码本身作为 h1，读屏用户一进来就知道这是错误页。 */}
       <h1 className={code}>404</h1>
       <div>页面不存在，地址可能已失效</div>
       <TypedLink<AppPaths> to="/" className={backLink}>

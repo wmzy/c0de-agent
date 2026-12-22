@@ -18,7 +18,6 @@ interface ProviderModelSelectProps {
   modelTestId?: string
 }
 
-/** Provider + Model 双下拉选择器，provider 变更时自动切到其首个启用模型。 */
 function ProviderModelSelect({
   value,
   onChange,

@@ -1,8 +1,3 @@
-/**
- * websearch Brave 独立索引后端测试。
- *
- * 来源：oh-my-pi（providers/brave），裁剪适配 c0de-agent。
- */
 import { describe, expect, it, vi } from 'vitest'
 import { braveProvider, recencyToFreshness } from './brave.js'
 

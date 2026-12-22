@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_TRUNCATE_OPTIONS, truncateOutput } from './truncate.js'
 
-/** 孤立代理码元：高代理后不跟低代理，或低代理前不是高代理。 */
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 describe('truncateOutput', () => {
@@ -23,7 +22,6 @@ describe('truncateOutput', () => {
     })
     expect(result.truncated).toBe(true)
     expect(result.totalLines).toBe(100)
-    // head 10 + marker line + tail 10 = 21 lines
     const outLines = result.output.split('\n')
     expect(outLines.length).toBe(21)
     expect(outLines[0]).toBe('line 0')
@@ -47,9 +45,6 @@ describe('truncateOutput', () => {
     expect(result.output).toContain('truncated')
   })
 
-  // 回归：截断标记本身未计入预算——内容仅超 maxChars 1 字符时，head+tail 仍
-  // 吃满 maxChars，再加标记反而比原文更长（100_001 → 100_029），「截断」产出
-  // 更大的输出且突破上限。
   it('never grows the output: marker is budgeted inside maxChars', () => {
     const input = 'x'.repeat(100_001)
     const result = truncateOutput(input)
@@ -59,8 +54,6 @@ describe('truncateOutput', () => {
     expect(result.output).toContain('truncated')
   })
 
-  // 回归：headLines 覆盖全部行时 omitted=0，但标记被无条件追加——
-  // 输出比原文更长（多一行 "[... 0 lines truncated ...]"）且行数突破 maxLines。
   it('omits the marker when head already covers every line', () => {
     const input = 'a\nb\nc\nd'
     const result = truncateOutput(input, {
@@ -72,8 +65,6 @@ describe('truncateOutput', () => {
     expect(result.output).toBe(input)
   })
 
-  // 回归：maxChars 连标记自身都放不下时（标记 ≈30 字符），marker 循环把
-  // keepChars 钳到 0 后仍输出完整标记——输出突破 maxChars 不变量。
   it('keeps output within maxChars even when the marker alone exceeds the budget', () => {
     const result = truncateOutput('abcdefghij', {
       ...DEFAULT_TRUNCATE_OPTIONS,
@@ -111,7 +102,6 @@ describe('truncateOutput', () => {
       headLines: 5,
       tailLines: 10,
     })
-    // 15 lines, head 5, but tail 10 would overlap → just keep first 5
     expect(result.truncated).toBe(true)
     const outLines = result.output.split('\n')
     expect(outLines.length).toBeLessThanOrEqual(6)
@@ -122,22 +112,15 @@ describe('truncateOutput', () => {
     expect(result.totalLines).toBe(3)
   })
 
-  // 回归：字符截断按 UTF-16 码元硬切——切点落在代理对中间时产出孤立代理码元，
-  // 经 JSON/UTF-8 往返损坏为 U+FFFD（输出内容被静默改写）。
   it('never splits surrogate pairs at char-truncation cuts', () => {
-    // maxChars=50 → marker 31 字符 → keep=19 → head=9/tail=10；
-    // 两个 😀 分别落在 head 切点(9)与 tail 切点(总长-10)中间，两侧均验证。
     const input = `${'x'.repeat(8)}😀${'y'.repeat(971)}😀${'z'.repeat(9)}`
     const result = truncateOutput(input, { ...DEFAULT_TRUNCATE_OPTIONS, maxChars: 50 })
     expect(result.truncated).toBe(true)
     expect(LONE_SURROGATE_RE.test(result.output)).toBe(false)
-    // head/tail 预算不因内收而突破 maxChars
     expect(result.output.length).toBeLessThanOrEqual(50)
   })
 
   it('行数与字符双超限时输出仍不突破 maxChars（单行巨内容走行截断路径）', () => {
-    // 101 行 > maxLines=50 且首行 5000 字符使总字符超 maxChars=1000。
-    // 行截断优先路径保留 head 10 行（含 5000 字符巨行），此前输出约 5x 字符上限。
     const giant = 'x'.repeat(5_000)
     const lines = [giant, ...Array.from({ length: 100 }, (_, i) => `line ${i}`)]
     const result = truncateOutput(lines.join('\n'), {

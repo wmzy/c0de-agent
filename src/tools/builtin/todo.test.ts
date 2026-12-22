@@ -12,11 +12,8 @@ import {
   todoTool,
 } from './todo.js'
 
-// ── Helpers ───────────────────────────────────────────────
-
 type Phase = { name: string; tasks: { content: string; status: TodoStatus }[] }
 
-/** Safe indexed access for tests. */
 function at<T>(arr: T[], idx: number): T {
   const v = arr[idx]
   if (!v) throw new Error(`Index ${idx} out of bounds (len ${arr.length})`)
@@ -50,11 +47,7 @@ async function getState(ctx: ToolContext): Promise<Phase[]> {
   return []
 }
 
-// ── Types ─────────────────────────────────────────────────
-
 describe('todoTool', () => {
-  // ── init ──────────────────────────────────────────────
-
   it('init creates phases from list', async () => {
     const ctx = makeCtx()
     const result = await initPhases(ctx, [
@@ -66,7 +59,7 @@ describe('todoTool', () => {
     expect(phases).toHaveLength(2)
     expect(at(phases, 0).name).toBe('Foundation')
     expect(at(phases, 0).tasks).toHaveLength(2)
-    expect(at(at(phases, 0).tasks, 0).status).toBe('in_progress') // auto-promote
+    expect(at(at(phases, 0).tasks, 0).status).toBe('in_progress')
     expect(at(at(phases, 1).tasks, 0).status).toBe('pending')
   })
 
@@ -92,11 +85,10 @@ describe('todoTool', () => {
       },
       ctx,
     )
-    expect(result._tag).toBe('success') // errors in output, not _tag
+    expect(result._tag).toBe('success')
     if (result._tag === 'success') {
       expect(result.output).toContain('Duplicate phase')
     }
-    // State unchanged (empty)
     const phases = await getState(ctx)
     expect(phases).toHaveLength(0)
   })
@@ -110,20 +102,17 @@ describe('todoTool', () => {
     expect(at(phases, 0).name).toBe('New')
   })
 
-  // ── start ─────────────────────────────────────────────
-
   it('start marks a task in_progress and demotes previous', async () => {
     const ctx = makeCtx()
     await initPhases(ctx, [
       { phase: 'P1', items: ['A', 'B'] },
       { phase: 'P2', items: ['C'] },
     ])
-    // First pending auto-promoted to 'A'
     await todoTool.execute({ op: 'start', task: 'C' }, ctx)
     const phases = await getState(ctx)
     const taskA = at(at(phases, 0).tasks, 0)
     const taskC = at(at(phases, 1).tasks, 0)
-    expect(taskA.status).toBe('pending') // demoted
+    expect(taskA.status).toBe('pending')
     expect(taskC.status).toBe('in_progress')
   })
 
@@ -137,15 +126,12 @@ describe('todoTool', () => {
     }
   })
 
-  // ── done ──────────────────────────────────────────────
-
   it('done marks a single task completed', async () => {
     const ctx = makeCtx()
     await initPhases(ctx, [{ phase: 'P1', items: ['A', 'B'] }])
     await todoTool.execute({ op: 'done', task: 'A' }, ctx)
     const phases = await getState(ctx)
     expect(at(at(phases, 0).tasks, 0).status).toBe('completed')
-    // Auto-promote: B should now be in_progress
     expect(at(at(phases, 0).tasks, 1).status).toBe('in_progress')
   })
 
@@ -158,10 +144,8 @@ describe('todoTool', () => {
     await todoTool.execute({ op: 'done', phase: 'P1' }, ctx)
     const phases = await getState(ctx)
     expect(at(phases, 0).tasks.every((t) => t.status === 'completed')).toBe(true)
-    expect(at(at(phases, 1).tasks, 0).status).toBe('in_progress') // auto-promote
+    expect(at(at(phases, 1).tasks, 0).status).toBe('in_progress')
   })
-
-  // ── drop ──────────────────────────────────────────────
 
   it('drop marks a task abandoned', async () => {
     const ctx = makeCtx()
@@ -171,8 +155,6 @@ describe('todoTool', () => {
     expect(at(at(phases, 0).tasks, 0).status).toBe('abandoned')
     expect(at(at(phases, 0).tasks, 1).status).toBe('in_progress')
   })
-
-  // ── rm ────────────────────────────────────────────────
 
   it('rm removes a single task', async () => {
     const ctx = makeCtx()
@@ -206,8 +188,6 @@ describe('todoTool', () => {
     expect(phases.every((p) => p.tasks.length === 0)).toBe(true)
   })
 
-  // ── append ────────────────────────────────────────────
-
   it('append adds tasks to existing phase', async () => {
     const ctx = makeCtx()
     await initPhases(ctx, [{ phase: 'P1', items: ['A'] }])
@@ -233,17 +213,13 @@ describe('todoTool', () => {
     if (result._tag === 'success') {
       expect(result.output).toContain('already exists')
     }
-    // State unchanged
     const phases = await getState(ctx)
     expect(at(phases, 0).tasks).toHaveLength(1)
   })
 
-  // ── view ──────────────────────────────────────────────
-
   it('view returns current state without modifying', async () => {
     const ctx = makeCtx()
     await initPhases(ctx, [{ phase: 'P1', items: ['A', 'B'] }])
-    // Mark B done (auto-promote would advance)
     await todoTool.execute({ op: 'done', task: 'A' }, ctx)
     const beforePhases = await getState(ctx)
 
@@ -254,7 +230,6 @@ describe('todoTool', () => {
       expect(result.output).toContain('A')
     }
 
-    // State unchanged after view
     const afterPhases = await getState(ctx)
     expect(afterPhases).toEqual(beforePhases)
   })
@@ -267,8 +242,6 @@ describe('todoTool', () => {
       expect(result.output).toContain('empty')
     }
   })
-
-  // ── metadata ─────────────────────────────────────────
 
   it('result metadata contains phases', async () => {
     const ctx = makeCtx()
@@ -292,8 +265,6 @@ describe('todoTool', () => {
     }
   })
 
-  // ── error handling ───────────────────────────────────
-
   it('task-1 pattern gives helpful error about content-based referencing', async () => {
     const ctx = makeCtx()
     await initPhases(ctx, [{ phase: 'P1', items: ['A'] }])
@@ -302,8 +273,6 @@ describe('todoTool', () => {
       expect(result.output).toContain('referenced by content')
     }
   })
-
-  // ── seq in formatSummary (for tag-based todo operations) ──
 
   it('formatSummary includes seq numbers for LLM consumption', async () => {
     const ctx = makeCtx()
@@ -314,14 +283,11 @@ describe('todoTool', () => {
     const result = await todoTool.execute({ op: 'view' }, ctx)
     expect(result._tag).toBe('success')
     if (result._tag !== 'success') return
-    // seq format: phaseIdx-taskIdx (1-based)
     expect(result.output).toContain('1-1: Task A')
     expect(result.output).toContain('1-2: Task B')
     expect(result.output).toContain('2-1: Task C')
   })
 })
-
-// ── Fuzzy match ───────────────────────────────────────────
 
 describe('todoMatchesAnyDescription', () => {
   it('matches exact normalized content', () => {
@@ -350,8 +316,6 @@ describe('todoMatchesAnyDescription', () => {
     expect(todoMatchesAnyDescription('something', [])).toBe(false)
   })
 })
-
-// ── Markdown round-trip ───────────────────────────────────
 
 describe('phasesToMarkdown / markdownToPhases', () => {
   it('round-trips a multi-phase list', () => {
@@ -390,9 +354,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(md).toContain('- [-] dropped')
   })
 
-  // 回归：任务内容含换行时原样落 markdown——续行被报 unrecognized syntax 并
-  // 丢弃（静默数据丢失）；内容里 "- [x] …" 形行被解析成真实任务、"# …" 形行
-  // 被解析成新阶段（结构注入，凭空伪造任务/阶段）。内容必须转义成单行渲染。
   it('round-trips multi-line and structural task content without loss or injection', () => {
     const phases: TodoPhase[] = [
       {
@@ -409,7 +370,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：前导/尾随空白此前被 trim 静默改写（' leading ' → 'leading'）。
   it('preserves leading/trailing whitespace in task content', () => {
     const phases: TodoPhase[] = [
       {
@@ -425,8 +385,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：反斜杠与字面 \n 序列经转义必须可逆（转义先后顺序错误会把字面
-  // "\\n" 还原成真换行，或把内容里的反斜杠吃掉）。
   it('round-trips backslashes and literal escape-like sequences', () => {
     const phases: TodoPhase[] = [
       {
@@ -465,9 +423,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(phasesToMarkdown([])).toBe('')
   })
 
-  // 回归：markdownToPhases 此前在解析收尾调用 normalizeInProgressTask——
-  // 无 in_progress 的列表被「自动提升首条 pending」、多条 in_progress 被
-  // 「降级除首条外的全部」——解析把用户状态静默改写，round-trip 不保真。
   it('round-trips an all-pending list without auto-promoting', () => {
     const phases: TodoPhase[] = [
       {
@@ -507,8 +462,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：空内容任务此前渲染为 "- [ ] " 但解析端 \s+(.+?) 要求非空内容，
-  // 该行报 unrecognized syntax 且任务被丢弃——round-trip 丢任务。
   it('round-trips an empty-content task', () => {
     const phases: TodoPhase[] = [{ name: 'P1', tasks: [{ content: '', status: 'pending' }] }]
     const { phases: parsed, errors } = markdownToPhases(phasesToMarkdown(phases))
@@ -516,9 +469,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：任务内容含回车符时原样落 markdown——解析侧 split(/\r?\n/) 把裸
-  //  \r 拆成行边界，内容被截断为行首片段、残片报 unrecognized syntax
-  //  （round-trip 数据丢失）。\r 必须与 \n 同口径转义。
   it('round-trips task content containing carriage returns', () => {
     const phases: TodoPhase[] = [
       { name: 'P1', tasks: [{ content: 'a\rb', status: 'pending' }] },
@@ -529,9 +479,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：空阶段名渲染为 "# "（heading 后无内容）——解析端 heading 正则要求
-  // 名称非空，"# " 行报 unrecognized syntax，阶段被改名 "Todos" 且其任务被
-  // 挪进该伪阶段（round-trip 保真契约破坏：静默改名 + 任务错位）。
   it('round-trips a phase with an empty name', () => {
     const phases: TodoPhase[] = [
       { name: '', tasks: [{ content: 'x', status: 'pending' }] },
@@ -542,9 +489,6 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 复现：阶段名从原始行提取时用 /^\s*#{1,6}\s*/ 剥前缀——`\s*` 连名字自身的
-  // **前导空白**一起吞掉（`#   Lead` 解析回 `Lead`），与尾随空白（已修）同型的
-  // round-trip 静默改写。渲染格式恒为 `# <name>`，解析端只应吃掉一个分隔空白。
   it('round-trips a phase name with leading whitespace', () => {
     const phases: TodoPhase[] = [
       { name: '  Lead', tasks: [{ content: 'a', status: 'pending' }] },
@@ -556,16 +500,12 @@ describe('phasesToMarkdown / markdownToPhases', () => {
     expect(parsed).toEqual(phases)
   })
 
-  // 回归：空列表渲染为 "# Todos\n"，解析回来变成含一个空 "Todos" 阶段的
-  // 列表——markdownToPhases(phasesToMarkdown(x)) === x 契约对 x=[] 不成立。
   it('round-trips an empty phase list back to empty', () => {
     const { phases: parsed, errors } = markdownToPhases(phasesToMarkdown([]))
     expect(errors).toHaveLength(0)
     expect(parsed).toEqual([])
   })
 })
-
-// ── nextActionableTask ────────────────────────────────────
 
 describe('nextActionableTask', () => {
   it('prefers in_progress over first pending', () => {
@@ -600,8 +540,6 @@ describe('nextActionableTask', () => {
     expect(nextActionableTask(phases)).toBeUndefined()
   })
 })
-
-// ── getLatestTodoPhasesFromMessages ───────────────────────
 
 describe('getLatestTodoPhasesFromMessages', () => {
   it('extracts phases from latest todo tool result', () => {
@@ -694,15 +632,10 @@ describe('getLatestTodoPhasesFromMessages', () => {
     ]
     const phases = getLatestTodoPhasesFromMessages(messages)
     at(at(phases, 0).tasks, 0).status = 'completed'
-    // Re-extract: should still be pending (clone)
     const phases2 = getLatestTodoPhasesFromMessages(messages)
     expect(at(at(phases2, 0).tasks, 0).status).toBe('pending')
   })
 
-  // 回归：消息里的 phases 是未受信数据（会话导入的 sanitize 只校验 tool_result
-  // 形状，不递归校验 metadata.phases——{name:1, tasks:'garbage'} 等畸形条目
-  // 原样入库）。此前直接 clonePhases：phase.tasks.map 在非数组上抛 TypeError，
-  // GET/POST /api/sessions/:id/todo 击穿 500，todo 面板对该会话永久不可用。
   it('drops malformed phase entries instead of throwing', () => {
     const messages = [
       {
@@ -731,8 +664,6 @@ describe('getLatestTodoPhasesFromMessages', () => {
     expect(phases).toEqual([{ name: 'OK', tasks: [{ content: 'A', status: 'pending' }] }])
   })
 })
-
-// ── clonePhases ───────────────────────────────────────────
 
 describe('clonePhases', () => {
   it('produces a deep copy', () => {

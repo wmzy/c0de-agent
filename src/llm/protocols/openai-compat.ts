@@ -50,15 +50,12 @@ type OpenAIBody = {
   stream_options?: { include_usage: boolean }
 }
 
-/** Merge system parts into a single system string (OpenAI Chat has one system slot). */
 const joinSystem = (request: InternalRequest): string =>
   request.system.map((p) => p.text).join('\n\n')
 
 const toOpenAIContent = (part: ContentPart): OpenAIContentPart => {
   if (part.type === 'text') return { type: 'text', text: part.text }
   if (part.type === 'image') {
-    // OpenAI 多模态契约：dataURL 形式的 image_url。mediaType/data 来自用户
-    // 附件（data 为无前缀 base64）——此处拼出完整 dataURL 送达模型。
     return {
       type: 'image_url',
       image_url: { url: `data:${part.mediaType};base64,${part.data}` },
@@ -116,7 +113,6 @@ const toolToOpenAI = (tool: ToolDefinition): OpenAITool => ({
   },
 })
 
-/** Build an OpenAI Chat Completions request body from an InternalRequest. */
 const bodyFrom = (request: InternalRequest): OpenAIBody => {
   const systemText = joinSystem(request)
   const messages: OpenAIMessage[] = []
@@ -193,14 +189,7 @@ const mapFinishReason = (raw: string | null | undefined): FinishReason => {
 type StepState = {
   lifecycle: LifecycleState
   tools: ToolStreamState
-  /** Finish reason seen but not yet finalized (waiting for trailing usage chunk). */
   pendingFinish: FinishReason | null
-  /** 已终结标记：finalize 后所有后续 chunk 一律忽略。
-   *  此前终结后未设标记——finish_reason+usage 同 chunk 完成终结后，再收到
-   *  usage-only 尾 chunk（部分 provider 在 combined chunk 之后仍补发 usage 帧）
-   *  会再次走终结分支：lifecycle 已复位，重发 step-start/step-finish/finish
-   *  （下游拿到重复 done + 重复 usage）；携带非空 content 的尾 chunk 更会
-   *  产出「完成后幻影文本」，追加进已终结的轮次。 */
   finalized: boolean
 }
 
@@ -211,7 +200,6 @@ const initialStepState = (): StepState => ({
   finalized: false,
 })
 
-/** Map an OpenAI usage object to the internal Usage fields. */
 const mapUsage = (raw: NonNullable<OpenAIStreamChunk['usage']>) => ({
   inputTokens: raw.prompt_tokens,
   outputTokens: raw.completion_tokens,
@@ -220,7 +208,6 @@ const mapUsage = (raw: NonNullable<OpenAIStreamChunk['usage']>) => ({
   providerMetadata: { openai: raw } as ProviderMetadata,
 })
 
-/** Finalize the stream: close open blocks, emit step-finish + finish. */
 const finalize = (
   lifecycle: LifecycleState,
   events: StreamEvent[],
@@ -228,20 +215,10 @@ const finalize = (
   usage?: ReturnType<typeof mapUsage>,
 ): LifecycleState => lifecycleFinish(lifecycle, events, { reason, usage }).state
 
-/**
- * Fold one OpenAI stream chunk into (next state, events).
- *
- * OpenAI sends finish_reason in the penultimate chunk and usage in a SEPARATE
- * trailing chunk (choices: []) when stream_options.include_usage is set. So we
- * defer finalization: on finish_reason without usage we stash the reason; the
- * trailing usage chunk triggers the finish. `done` is only true once finalized.
- */
 const step = (
   state: StepState,
   chunk: OpenAIStreamChunk,
 ): { state: StepState; events: StreamEvent[]; done: boolean } => {
-  // 终结后的 chunk 一律忽略：终结是不可逆状态，后续帧（重复 usage、
-  // 迟到 delta）不得重发 finish 事件或把文本追加进已终结的轮次。
   if (state.finalized) {
     return { state, events: [], done: true }
   }
@@ -274,10 +251,6 @@ const step = (
         events.push(...outcome.events)
       }
     }
-    // 排除空字符串：部分 provider（如 sensenova）在进行中的 chunk 发送
-    // finish_reason:"" 而非标准 null。若不排除，每个 chunk 都会触发 finishAll，
-    // 在 tool arguments 尚未累积完毕时就把 input 解析为 {}，并清空 tools 状态，
-    // 导致后续 arguments delta 全部丢失（tool 参数永远为空，工具调用全部失败）。
     if (
       choice.finish_reason !== undefined &&
       choice.finish_reason !== null &&
@@ -295,7 +268,6 @@ const step = (
       }
     }
   } else if (chunk.usage !== undefined) {
-    // Trailing usage-only chunk (choices empty) — finalize with stashed reason.
     const reason = pendingFinish ?? 'stop'
     lifecycle = finalize(lifecycle, events, reason, mapUsage(chunk.usage))
     done = true
@@ -306,7 +278,6 @@ const step = (
   return { state: { lifecycle, tools, pendingFinish, finalized }, events, done }
 }
 
-/** Finalize a stream that ended without a trailing usage chunk (no-op if already finished). */
 const finalizeStream = (state: StepState): { events: StreamEvent[] } => {
   if (state.pendingFinish === null) return { events: [] }
   const events: StreamEvent[] = []
@@ -315,7 +286,6 @@ const finalizeStream = (state: StepState): { events: StreamEvent[] } => {
   return { events }
 }
 
-/** Parse a raw SSE data string into an OpenAI stream chunk; throws on bad JSON. */
 const parseChunk = (routeId: string, raw: string): OpenAIStreamChunk => {
   try {
     return JSON.parse(raw) as OpenAIStreamChunk
@@ -333,14 +303,11 @@ type RouteConfig = {
   provider: string
   baseURL: string
   apiKey: string
-  /** Optional extra headers (e.g. anthropic-version on compat proxies). */
   headers?: () => Record<string, string>
   defaults?: RouteDefaults
-  /** Path override; defaults to /v1/chat/completions. */
   path?: string
 }
 
-/** Build a complete route descriptor for an OpenAI-compatible provider. */
 const openAICompatRoute = (
   config: RouteConfig,
 ): {

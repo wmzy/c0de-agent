@@ -41,7 +41,6 @@ const body = css`
   overflow-y: auto;
 `
 
-/** 取思考文本的最后一个非空行，作为折叠态预览。 */
 function lastNonEmptyLine(text: string): string {
   const line = text.trimEnd().split('\n').pop() ?? ''
   return line.trim()
@@ -59,8 +58,6 @@ export const ReasoningBlock = memo(function ReasoningBlock({
   const previewLine = isExpanded ? '' : lastNonEmptyLine(text)
   return (
     <div className={wrap} data-testid="reasoning" data-expanded={isExpanded}>
-      {/* 展开骨架收敛在 Collapsible（受控：forceExpand 时点击不改显示态）；
-          头部额外带末行预览，作为 header 传入。 */}
       <Collapsible
         open={isExpanded}
         onOpenChange={setExpanded}

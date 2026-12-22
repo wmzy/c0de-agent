@@ -1,4 +1,3 @@
-// src/server/types.test.ts
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
 import type { DB } from '../db/client.js'
@@ -52,10 +51,8 @@ describe('server/types', () => {
 
   it('createServerContext 用 config.permission.defaultMode 初始化 permissionMode', async () => {
     const db = dbHandle
-    // 默认 config → permissionMode 为 default
     const ctxDefault = createServerContext({ db, llmRegistry: createRegistry() })
     expect(ctxDefault.permissionMode).toBe('default')
-    // config 设 auto → permissionMode 跟随
     const ctxAuto = createServerContext({
       db,
       llmRegistry: createRegistry(),

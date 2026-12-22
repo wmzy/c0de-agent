@@ -44,7 +44,6 @@ type ToolResultPart = {
 type ImagePart = {
   type: 'image'
   mediaType: string
-  /** base64 编码（不含 `data:` 前缀）。 */
   data: string
   providerMetadata?: ProviderMetadata
 }

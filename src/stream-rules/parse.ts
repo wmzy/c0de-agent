@@ -1,14 +1,6 @@
-// 流规则文件（.md）的 frontmatter 解析。
-//
-// 刻意手写极简 YAML 子集（与 core/context-files.ts 的 cursor/windsurf 门控
-// 解析同风格、不引入 yaml 依赖）：仅支持 `key: value`、inline 数组
-// `[a, b]`、块列表（后续缩进 `- item` 行）。已知局限：inline 数组内引号
-// 字符串含逗号会被错误切分——条件正则里罕见，出现时用块列表写法即可。
-
 import { basename } from 'node:path'
 import type { StreamRule, StreamRuleRepeatMode } from './types.js'
 
-/** 解析结果：ok=false 时 error 为面向诊断的中文原因（调用方据此跳过该文件）。 */
 export type StreamRuleParseResult = { ok: true; rule: StreamRule } | { ok: false; error: string }
 
 const FRONTMATTER_RE = /^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
@@ -36,7 +28,6 @@ function stripQuotes(value: string): string {
   return value
 }
 
-/** inline 数组 `[a, b]` → 逗号切分（先剥引号外的方括号，再逐项剥引号）。 */
 function parseInlineList(value: string): string[] {
   const inner = value.slice(1, -1)
   return inner
@@ -45,13 +36,11 @@ function parseInlineList(value: string): string[] {
     .filter((item) => item.length > 0)
 }
 
-/** 单值字段读取（数组形态视为取首项，容忍 `name: [x]` 这类笔误）。 */
 function scalarOf(value: FmValue | undefined): string | undefined {
   if (value === undefined) return undefined
   return typeof value === 'string' ? value : value[0]
 }
 
-/** condition 取值归一：string | string[] → 非空 pattern 列表。 */
 function toStringList(value: FmValue | undefined): string[] {
   if (value === undefined) return []
   const raw = typeof value === 'string' ? [value] : value
@@ -69,7 +58,6 @@ function parseFrontmatter(raw: string): Frontmatter {
     const key = kv[1] ?? ''
     const value = (kv[2] ?? '').trim()
     if (value === '') {
-      // 空值可能是块列表头：收集后续缩进的 `- item` 行
       const items: string[] = []
       let j = i + 1
       while (j < lines.length) {
@@ -96,11 +84,6 @@ function defaultRuleName(source: string): string {
   return file.replace(/\.md$/, '') || 'rule'
 }
 
-/**
- * 解析单个规则文件内容。文件级 fail-closed：frontmatter 缺失、condition
- * 缺失/全空、scope 非一期支持的 'text'、repeatMode/repeatGap 非法、任一
- * condition 正则编译失败——均返回 ok=false 让调用方跳过整个文件。
- */
 export function parseStreamRule(md: string, source: string): StreamRuleParseResult {
   const fail = (error: string): StreamRuleParseResult => ({ ok: false, error })
 

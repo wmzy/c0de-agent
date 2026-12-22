@@ -14,10 +14,6 @@ const btn = css`
   }
 `
 
-/** 复制按钮：剪贴板成功后以 toast 反馈（按钮体积小，原地翻字易被忽略）。
- * 失败（无剪贴板 API / 权限被拒）同样出声：此前两条失败路径都静默，用户
- * 点完毫无反馈，以为按钮坏了——非安全上下文（局域网 http 访问）和拒绝
- * 授权的浏览器都会走到这里。 */
 export function CopyButton({ text, label = '复制' }: { text: string; label?: string }) {
   const onClick = () => {
     if (!navigator.clipboard) {

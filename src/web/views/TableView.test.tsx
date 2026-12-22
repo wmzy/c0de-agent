@@ -16,7 +16,6 @@ function mkMessage(id: string, role: Message['role'], text: string, createdAt = 
   }
 }
 
-/** 一条 assistant 消息内并行发起多个工具调用（每个 tool_call 都是独立 part）。 */
 function mkToolMessage(id: string, tools: string[], ts = 1): TimelineRow {
   return {
     kind: 'message',
@@ -118,12 +117,6 @@ describe('TableView', () => {
   })
 })
 
-/**
- * 表格视图的行此前只挂在裸 <tr onClick> 上：没有 tabIndex、没有键盘处理。
- * 键盘用户 Tab 走遍筛选条与计数后直接跳出表格（实测表格视图内 Tab 序列：
- * 筛选控件 → 计数 → Todo 面板，tbody 行一个都碰不到），「查看原始 JSON」
- * 这条排障入口对键盘与读屏用户等于不存在。
- */
 describe('TableView 行的键盘可达性', () => {
   afterEach(() => cleanup())
 
@@ -132,7 +125,6 @@ describe('TableView 行的键盘可达性', () => {
     { kind: 'message', message: mkMessage('a1', 'assistant', '第二行'), ts: 2 },
   ]
 
-  /** 首行：每个用例都要一个稳定的展开目标。 */
   const firstRow = (): HTMLElement => screen.getAllByTestId('table-row')[0] as HTMLElement
 
   it('每一行都进入 Tab 序列（tabIndex=0）', () => {
@@ -156,7 +148,6 @@ describe('TableView 行的键盘可达性', () => {
   it('Space 也能展开，且不会顺带滚动页面', () => {
     render(<TableView rows={rows} />)
     const row = firstRow()
-    // 空格默认滚动；行内它是唯一动作，必须被 preventDefault 拦下
     const handled = fireEvent.keyDown(row, { key: ' ' })
     expect(handled).toBe(false)
     expect(screen.getByTestId('table-row-json')).toBeTruthy()
@@ -170,14 +161,12 @@ describe('TableView 行的键盘可达性', () => {
     fireEvent.keyDown(row, { key: 'Enter' })
     expect(row.getAttribute('aria-expanded')).toBe('true')
 
-    // 再按一次收起
     fireEvent.keyDown(row, { key: 'Enter' })
     expect(row.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('行的可访问名来自单元格文本，不被 aria-label 截断', () => {
     render(<TableView rows={rows} />)
-    // 若加了 aria-label，「摘要」列内容对读屏就不可见了——第一行摘要必须可达
     const row = firstRow()
     expect(row.textContent).toContain('第一行')
     expect(row.getAttribute('aria-label')).toBeNull()
@@ -191,11 +180,6 @@ describe('TableView 行的键盘可达性', () => {
   })
 })
 
-/**
- * 一条 assistant 消息可以并行发起多个工具调用（每个 tool_call 都是独立 part）。
- * 此前整张表只认每条消息的首个工具：列里看不到第二个工具、筛选下拉里没有它、
- * 文本搜索也搜不到 —— 选中它得到「无匹配项」，用户据此认定该工具从没跑过。
- */
 describe('TableView 一条消息内的多个工具调用', () => {
   afterEach(() => cleanup())
 
@@ -228,16 +212,6 @@ describe('TableView 一条消息内的多个工具调用', () => {
   })
 })
 
-/**
- * 搜索索引不能复用展示用的截断摘要。
- *
- * 缺陷：rowSearchText 直接用 rowSummary，而 rowSummary 只取首个 text part 的
- * 前 120 字符。搜索框自报「搜索当前会话的消息与调用」，实际只索引这 120 字
- * 与工具名：长回复后半段、第二个及以后的 text part、thinking / steering、
- * 工具入参（命令 / 路径 / pattern）全部搜不到。用户据此得出相反结论
- * 「agent 从没提过 X / 从没跑过这个命令」，与 8086032 修的「工具筛选只认
- * 第一个」同族。
- */
 describe('TableView 搜索索引覆盖整行内容', () => {
   afterEach(() => cleanup())
 
@@ -259,7 +233,6 @@ describe('TableView 搜索索引覆盖整行内容', () => {
     render(<TableView rows={[longReplyRow]} />)
     fireEvent.change(screen.getByTestId('table-search'), { target: { value: '缓存失效重放' } })
     expect(screen.getAllByTestId('table-row')).toHaveLength(1)
-    // 展示摘要仍按 120 字符截断，不因索引变全而变宽（摘要列是最后一个 td）
     const cell = screen.getAllByTestId('table-row')[0]?.querySelectorAll('td')[7]
     expect(cell?.textContent?.length).toBe(120)
   })
@@ -332,24 +305,10 @@ describe('TableView 搜索索引覆盖整行内容', () => {
   })
 })
 
-/**
- * 表格视图的筛选态必须随会话复位。
- *
- * TableView 挂在 Chat 里，而 Chat 被 @native-router 按 path 复用：切到**消息已被
- * react-query 缓存**的会话时不走 ChatSkeleton 早返回，Chat（以及它里面的 TableView）
- * 不重建 —— 上一条会话的搜索词、三个筛选、展开行整块留到新会话。
- *   - 搜索词让新时间线一进来就是「3/812」；
- *   - 工具筛选指向新会话不存在的工具 → 0/812 +「无匹配项」，用户据此认为这份
- *     时间线是空的（与「画不出来≠没有了」同族）；
- *   - 展开行记的是**上一条会话 rows 的下标**，在新 rows 上命中的是另一行，
- *     凭空展开一条无关消息的原始 JSON。
- */
 describe('TableView 视图态随会话复位', () => {
   afterEach(() => cleanup())
 
-  // A：一行 assistant，带 bash 调用（让工具筛选里出现 bash）
   const rowsA: TimelineRow[] = [mkToolMessage('a1', ['bash'])]
-  // B：两条纯文本消息，既没有 bash、也不含 A 的搜索词
   const rowsB: TimelineRow[] = [
     { kind: 'message', message: mkMessage('u1', 'user', '乙会话的第一条'), ts: 1 },
     { kind: 'message', message: mkMessage('u2', 'assistant', '乙会话的回复'), ts: 2 },
@@ -357,17 +316,14 @@ describe('TableView 视图态随会话复位', () => {
 
   it('切会话后搜索词与展开行都不再沿用', () => {
     const view = render(<TableView rows={rowsA} sessionId="s1" />)
-    // 用能命中 A 的词（A 只有一行、工具名 bash 进索引），避免「筛空后没有行可展开」
     fireEvent.change(screen.getByTestId('table-search'), { target: { value: 'bash' } })
     fireEvent.click(screen.getAllByTestId('table-row')[0] as HTMLElement)
     expect(screen.getByTestId('table-row-json')).toBeTruthy()
 
     view.rerender(<TableView rows={rowsB} sessionId="s2" />)
 
-    // 搜索框归位：新会话的时间线不再被上一条会话的词过滤
     expect(screen.getByTestId('table-search')).toHaveProperty('value', '')
     expect(screen.getAllByTestId('table-row')).toHaveLength(2)
-    // 展开行归位：既不能空着（索引越界）也不能展开到另一行上
     expect(screen.queryByTestId('table-row-json')).toBeNull()
   })
 

@@ -17,12 +17,8 @@ import { createSession } from './session.js'
 import { upsertFileSnapshot } from './snapshot.js'
 import type { FileSnapshot } from './types.js'
 
-// Hoisted flag 控制被 mock 的 upsertFileSnapshot 是否抛错（DB 写入错误上抛用例）。
 const failFlag = vi.hoisted(() => ({ failUpsert: false }))
 
-// Mock snapshot.js：仅替换 upsertFileSnapshot，其余原样透传。refreshStaleSnapshots
-// 的 catch 只允许吞 fs 错误（stat/readFile）；注入 upsertFileSnapshot 抛错可证明
-// DB 写入错误不再被吞掉、过期内容不再静默注入上下文。
 vi.mock('./snapshot.js', async (importActual) => {
   const actual = await importActual<typeof import('./snapshot.js')>()
   return {
@@ -61,7 +57,6 @@ afterEach(async () => {
 })
 
 describe('messageToChatMessages', () => {
-  /** 单结果消息的展开结果恒为 1 条——取出并断言（TS 收窄）。 */
   const single = (msgs: ChatMessage[]): ChatMessage => {
     const m = msgs[0]
     if (!m) throw new Error('expected exactly one message')
@@ -122,16 +117,11 @@ describe('messageToChatMessages', () => {
     expect(chat.toolCallId).toBe('c1')
   })
 
-  // 回归：import sanitizeContent 只校验 _tag——缺 input 的 tool_call / 缺 output
-  // 的 tool_result 会原样入库。JSON.stringify(undefined) 返回 undefined，此前
-  // arguments/content 字段为 undefined：协议适配层拿到缺字段的调用/结果，
-  // 序列化行为未定义。保守折成空对象。
   it('serializes tool_call with missing input as empty arguments', () => {
     const msg: Message = {
       id: 'm1',
       sessionId: 's',
       role: 'assistant',
-      // 运行时漂移形状（import 透传缺 input 的分片）：类型层面 input 恒存在。
       content: [
         { _tag: 'tool_call', id: 'c1', tool: 'view', input: undefined },
       ] as Message['content'],
@@ -147,7 +137,6 @@ describe('messageToChatMessages', () => {
       id: 'm1',
       sessionId: 's',
       role: 'tool',
-      // 运行时漂移形状（import 透传缺 output 的分片）：类型层面 output 恒存在。
       content: [
         { _tag: 'tool_result', id: 'c1', tool: 'read', output: undefined },
       ] as unknown as Message['content'],
@@ -158,9 +147,6 @@ describe('messageToChatMessages', () => {
     expect(chat.content).toBe('{}')
   })
 
-  // 回归：多结果 tool 消息此前只取首个 tool_result——其余结果的反馈永远到不了
-  // 模型（模型以为工具没跑完而盲目重试）。展开为每条 result 一条 tool 消息
-  // （OpenAI 协议一条消息一个 tool_call_id）。
   it('expands a tool message with multiple tool_results into one message each', () => {
     const msg: Message = {
       id: 'm1',
@@ -226,10 +212,7 @@ describe('entriesToChatMessages', () => {
   })
 
   it('丢弃空 id 的 tool_call 和无法配对的孤儿 tool result', async () => {
-    // 模拟部分 provider 的违规输出：assistant 含空 id 的 tool_call 碎片，
-    // tool result 含空 toolCallId 或找不到对应 tool_call。
     await appendMessage(handle, sessionId, { role: 'user', content: textContent('hi') })
-    // assistant：一个有效 tool_call + 一个空 id 碎片
     await appendMessage(handle, sessionId, {
       role: 'assistant',
       content: [
@@ -238,7 +221,6 @@ describe('entriesToChatMessages', () => {
         { _tag: 'tool_call', id: '', tool: '', input: { _parseError: 'x', _raw: '{bad' } },
       ],
     })
-    // 有效 tool result（配对 call_valid）
     await appendMessage(handle, sessionId, {
       role: 'tool',
       content: [
@@ -250,12 +232,10 @@ describe('entriesToChatMessages', () => {
         },
       ],
     })
-    // 孤儿 tool result（空 toolCallId）
     await appendMessage(handle, sessionId, {
       role: 'tool',
       content: [{ _tag: 'tool_result', id: '', tool: '', output: { _tag: 'error', error: 'bad' } }],
     })
-    // 孤儿 tool result（toolCallId 不匹配任何 tool_call）
     await appendMessage(handle, sessionId, {
       role: 'tool',
       content: [
@@ -282,7 +262,6 @@ describe('entriesToChatMessages', () => {
 
   it('为无 result 的 tool_call 注入合成 tool result（服务中断场景）', async () => {
     await appendMessage(handle, sessionId, { role: 'user', content: textContent('hi') })
-    // assistant 有 tool_call 但无对应 tool result（服务重启中断）
     await appendMessage(handle, sessionId, {
       role: 'assistant',
       content: [
@@ -298,7 +277,6 @@ describe('entriesToChatMessages', () => {
     expect(assistant?.toolCalls).toHaveLength(1)
     expect(assistant?.toolCalls?.[0]?.id).toBe('call_orphan')
 
-    // 合成 tool result 注入
     const toolMsgs = messages.filter((m) => m.role === 'tool')
     expect(toolMsgs).toHaveLength(1)
     expect(toolMsgs[0]?.toolCallId).toBe('call_orphan')
@@ -410,7 +388,6 @@ describe('getSessionContext', () => {
     const abs = join(tmpCwd, filePath)
     await writeFile(abs, 'v1')
     const st1 = await stat(abs)
-    // 模拟旧快照：mtime 早于磁盘当前值
     await upsertFileSnapshot(handle, sessionId, filePath, 'stale', st1.mtimeMs - 10_000)
 
     await writeFile(abs, 'v2')
@@ -445,13 +422,10 @@ describe('getSessionContext', () => {
     const abs = join(tmpCwd, filePath)
     await writeFile(abs, 'v1')
     const st1 = await stat(abs)
-    // 旧快照 mtime 早于磁盘 → 判定过期，进入刷新写入路径
     await upsertFileSnapshot(handle, sessionId, filePath, 'stale', st1.mtimeMs - 10_000)
     await writeFile(abs, 'v2')
 
     failFlag.failUpsert = true
-    // 修复前：upsertFileSnapshot 的 DB 错误被 catch 一并吞掉，静默返回过期内容；
-    // 修复后：fs 错误照旧跳过，DB 写入错误必须向上抛给调用方。
     await expect(getSessionContext(handle, sessionId, tmpCwd)).rejects.toThrow(
       'injected db write failure',
     )

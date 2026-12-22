@@ -2,16 +2,6 @@ import { css } from '@linaria/core'
 import { memo, useEffect, useState } from 'react'
 import { renderMarkdownCached } from '@/utils/markdown.js'
 
-/**
- * Markdown 内容的排版样式（「prose」作用域）。
- *
- * 背景：全局 reset（* margin/padding: 0）清掉了全部元素间距，marked 输出
- * 的 h1-h6/p/ul/table/blockquote 此前零样式——段落互相紧贴、表格塌缩无边框、
- * 行内 code 与正文无从区分。本类是 Markdown 的唯一渲染容器，样式收敛于此。
- *
- * 尺寸一律用 em：本组件同时承载会话消息（14px 上下文）与文件预览（16px），
- * 相对尺寸在两个上下文中保持相同比例。
- */
 const prose = css`
   max-width: 76ch; /* 行长约束（measure）：过长的行显著降低中文阅读速度 */
 
@@ -171,9 +161,6 @@ const prose = css`
 export const Markdown = memo(function Markdown({ content }: { content: string }) {
   const [html, setHtml] = useState('')
   useEffect(() => {
-    // 竞态防护：流式渲染时 content 快速变化，旧渲染的 then 回调不得覆盖
-    // 新内容——cleanup 置 cancelled 丢弃过期结果。缓存走 renderMarkdownCached
-    // 的有界缓存（流式中间版本只保留最近 200 条，不再无界常驻）。
     let cancelled = false
     void renderMarkdownCached(content).then((rendered) => {
       if (!cancelled) setHtml(rendered)

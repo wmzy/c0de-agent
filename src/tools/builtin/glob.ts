@@ -5,17 +5,10 @@ import type { GlobInput } from '../types.js'
 import { resolveToolPath } from './paths.js'
 import { skipIgnoredDirs, walkFiles } from './walk.js'
 
-/**
- * Convert a glob pattern to a RegExp.
- * Supports: * (single segment), ** (across segments), ? (single char), {a,b} (alternation), [abc] (char class).
- */
 export function globToRegex(pattern: string): RegExp {
   return new RegExp(`^${globFragment(pattern)}$`)
 }
 
-/** 找到与 pattern[start]（'{'）配对的 '}'，计嵌套深度；未配对返回 -1。
- *  此前用 indexOf('}') 只取第一个——{a,{b,c}} 被截到内层的 }，内层分支降级为
- *  字面量，b/c 静默零命中。 */
 function findBraceEnd(pattern: string, start: number): number {
   let depth = 0
   for (let i = start; i < pattern.length; i++) {
@@ -29,8 +22,6 @@ function findBraceEnd(pattern: string, start: number): number {
   return -1
 }
 
-/** 按顶层逗号切分花括号内容：嵌套花括号与字符类内的逗号属于内层，不参与切分。
- *  字符类按 []a] 口径跳过类首字面量 ]（与 globFragment 的类解析同源）。 */
 function splitBraceAlternatives(inner: string): string[] {
   const alts: string[] = []
   let depth = 0
@@ -65,11 +56,6 @@ function splitBraceAlternatives(inner: string): string[] {
   return alts
 }
 
-/** Convert a glob fragment (may appear inside brace alternation) to regex source.
- *  Recursive so wildcards inside {a,b} stay wildcards instead of being escaped
- *  as literals（此前 {*.spec.ts,*.test.ts} 恒不匹配任何文件）。
- *  segStartAt0：fragment 起始位置是否算「段起点」——顶层模式为真；花括号分支
- *  按分支前一个字符是否为 / 传入（{/**,x} 中的 ** 才是完整段）。 */
 function globFragment(pattern: string, segStartAt0 = true): string {
   let re = ''
   let i = 0
@@ -79,13 +65,10 @@ function globFragment(pattern: string, segStartAt0 = true): string {
       if (pattern[i + 1] === '*') {
         const prev = pattern[i - 1]
         const next = pattern[i + 2]
-        // 双星只在「完整段」（前后均无普通字符）时才有跨目录语义（bash globstar）。
         const segStart = i === 0 ? segStartAt0 : prev === '/'
         const segEnd = next === undefined || next === '/'
         if (segStart && segEnd) {
           if (next === '/') {
-            // **/ 整体表达「零或多个段」：恒译 .* 会把 a/**/b 译成 a/.*b，
-            // 命中 a/xb、**/b 命中 foob（段边界失守）。
             re += '(?:.*/)?'
             i += 3
           } else {
@@ -93,7 +76,6 @@ function globFragment(pattern: string, segStartAt0 = true): string {
             i += 2
           }
         } else {
-          // 非段对齐的双星（a**b、**.ts）塌缩为单星，不跨目录。
           re += '[^/]*'
           i += 2
         }
@@ -112,8 +94,6 @@ function globFragment(pattern: string, segStartAt0 = true): string {
       } else {
         const inner = pattern.slice(i + 1, end)
         const alts = splitBraceAlternatives(inner)
-        // 空分支（{a,}）会生成空交替 (?:a|)——空串匹配一切，静默过匹配。
-        // 含空分支整体降级为字面量（宁可零命中，不可命中一切）。
         if (alts.some((alt) => alt.length === 0)) {
           re += `\\{${escapeRegex(inner)}\\}`
         } else {
@@ -123,7 +103,6 @@ function globFragment(pattern: string, segStartAt0 = true): string {
         i = end + 1
       }
     } else if (c === '[') {
-      // 类首 ] 是字面量成员（bash 口径：[]a] 匹配 ] 或 a）——跳过后找真正的闭合。
       let end = pattern.indexOf(']', i)
       if (end === i + 1) {
         const realEnd = pattern.indexOf(']', i + 2)
@@ -134,17 +113,13 @@ function globFragment(pattern: string, segStartAt0 = true): string {
         i++
       } else {
         const inner = pattern.slice(i + 1, end)
-        // [] 在 JS 是「空类恒不匹配」（合法但不产生任何命中）——语义为字面量。
         if (inner === '') {
           re += '\\[\\]'
           i = end + 1
           continue
         }
-        // glob 取反语义：类首 ! 转为正则 ^；类首 ^ 在 bash 口径是字面量，
-        // 必须转义，否则被 JS 解释为取反（[!0-9]/[^a] 均曾静默语义反转）。
         let cls = inner
         if (cls.startsWith('!')) {
-          // 单独 [!]：取反空类在正则中是 [^]（匹配一切）——保持普通单成员类。
           if (cls.length === 1) {
             cls = '!'
           } else {
@@ -155,8 +130,6 @@ function globFragment(pattern: string, segStartAt0 = true): string {
         } else if (cls.startsWith(']')) {
           cls = `\\]${cls.slice(1)}`
         }
-        // 退化类（反向区间 [z-a] 等）此前直接拼进 new RegExp 抛 SyntaxError
-        // 击穿工具调用——探测编译失败时按字面量降级，绝不抛出。
         try {
           new RegExp(`^[${cls}]$`)
           re += `[${cls}]`
@@ -176,7 +149,6 @@ function globFragment(pattern: string, segStartAt0 = true): string {
   return re
 }
 
-/** Recursively walk a directory, skipping IGNORED_DIR_NAMES. Returns relative file paths. */
 async function walkDir(dir: string, base: string): Promise<string[]> {
   const results: string[] = []
   await walkFiles(dir, { skipDir: skipIgnoredDirs }, (fullPath) => {
@@ -185,10 +157,6 @@ async function walkDir(dir: string, base: string): Promise<string[]> {
   return results
 }
 
-/**
- * glob tool: find files matching a glob pattern.
- * Permission: auto (read-only).
- */
 export const globTool: ToolDef = {
   name: 'glob',
   description:
@@ -204,8 +172,6 @@ export const globTool: ToolDef = {
   permission: 'auto',
   execute: async (input: unknown, ctx): Promise<ToolResult> => {
     const { pattern, path } = input as GlobInput
-    // 与 read/write/edit 同口径：path 必须落在 cwd 内——permission 是 auto，
-    // 若放行绝对路径/../，模型可在无确认下枚举工作目录外（如 ~/.ssh）。
     const basePath = resolveToolPath(ctx, path)
     if (typeof basePath !== 'string') return basePath
 

@@ -7,10 +7,10 @@ import {
   confirmWarningBtn,
 } from '@/components/confirmDialogStyles.js'
 import { Dialog, useDialogDismiss } from '@/components/Dialog.js'
+import { DialogCancelButton } from '@/components/DialogCancelButton.js'
 import { DialogInlineError } from '@/components/DialogInlineError.js'
 import { disabledCss } from '@/styles/shared.js'
 
-/** 本弹窗三颗按钮在 busy 时都会 disabled，需要显式的禁用视觉（共享基础按钮不带）。 */
 const btnDisabled = css`
   ${disabledCss}
 `
@@ -30,8 +30,6 @@ const sectionLabel = css`
   margin-bottom: 4px;
 `
 
-/** commit message 原样呈现（保留换行与缩进）：这是要被审阅的提交内容本身，
- *  压成一行摘要等于把「审阅」降级成「扫一眼标签」。 */
 const messageBox = css`
   background: var(--haze-color-bg-subtle);
   border-radius: 4px;
@@ -58,10 +56,6 @@ const messageActions = css`
   padding-top: 2px;
 `
 
-/**
- * 提交前可疑文件确认弹框。LLM 检测到应忽略的文件后弹出，
- * 三选项：加入 .gitignore 再提交 / 仍然提交 / 取消。
- */
 export function CommitReviewDialog({
   suggestions,
   message,
@@ -72,20 +66,13 @@ export function CommitReviewDialog({
   onCancel,
 }: {
   suggestions: string[]
-  /** 这次提交将写入的 commit message。必须渲染在弹框里：三个按钮里有两个
-   *  会真的落库（force / append-ignore），用户却只能看到可疑文件清单——
-   * 提交历史里出现一条自己没审过的 message，事后无从发现。 */
   message: string
-  /** 提交请求在飞：三颗按钮禁用，弹层不给关闭出口（防止重复 commit / 丢掉失败原因）。 */
   busy?: boolean
-  /** 提交失败原因。渲染在弹层正文里（role=alert），因为顶栏那行反馈被模态遮住。 */
   error?: string | null
   onAppendIgnore: () => void
   onForce: () => void
   onCancel: () => void
 }) {
-  // 请求在飞时不给关闭出口：Esc / 点背景 / ✕ / 取消都走这里。失败原因只渲染在
-  // 这块面板里，中途关掉它就等于把失败原因一起关掉。
   const dismiss = useDialogDismiss(onCancel, busy)
   return (
     <Dialog
@@ -96,15 +83,12 @@ export function CommitReviewDialog({
       testId="commit-review-dialog"
       footer={
         <div className={confirmActions}>
-          <button
-            type="button"
-            className={`${confirmBtn} ${btnDisabled}`}
+          <DialogCancelButton
+            className={btnDisabled}
             onClick={dismiss}
             disabled={busy}
-            data-testid="commit-review-cancel"
-          >
-            取消
-          </button>
+            testId="commit-review-cancel"
+          />
           <button
             type="button"
             className={`${confirmBtn} ${btnDisabled}`}
@@ -126,9 +110,6 @@ export function CommitReviewDialog({
         </div>
       }
     >
-      {/* 提交内容先于「可疑文件」呈现：这是一个审阅动作，用户要判的是
-          「这条 message 我认不认」，可疑文件清单只是佐证。message 为空
-          （服务端没给）时不画空框，只提示缺失。 */}
       <div className={sectionLabel}>将要写入的 commit message</div>
       {message ? (
         <div className={messageBoxWrap}>

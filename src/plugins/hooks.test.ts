@@ -1,4 +1,3 @@
-// src/plugins/hooks.test.ts
 import { describe, expect, it, vi } from 'vitest'
 import { createHookRunner } from './hooks.js'
 
@@ -115,9 +114,7 @@ describe('createHookRunner', () => {
       input: { path: '/a' },
       ctx: { cwd: '/', session: { id: 's1', cwd: '/' }, abort: new AbortController().signal },
     }
-    runner.on('tool:before', () => {
-      // returns void — should not modify data
-    })
+    runner.on('tool:before', () => {})
     const result = await runner.runHooks('tool:before', originalData)
     expect(result).toEqual(originalData)
   })

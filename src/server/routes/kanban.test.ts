@@ -1,8 +1,3 @@
-// src/server/routes/kanban.test.ts
-// 看板 REST 路由 body 字段类型校验回归：畸形 JSON 此前直接 as 断言后进入
-// store/DB——title 数字 → .trim TypeError 500、columns/labels 数组含 null
-// 或缺字段 → 读 null.id TypeError 500、labels 字符串 → 持久化毒化卡片。
-
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { DB } from '../../db/client.js'
 import { projects } from '../../db/schema.js'
@@ -54,7 +49,6 @@ describe('kanban route body validation', () => {
       post(`${PROJECT_ID}/cards`, { title: 'ok', labels: 'not-an-array' }),
     )
     expect(res.status).toBe(400)
-    // 板未被毒化：后续正常建卡仍可用
     const ok = await app.request(post(`${PROJECT_ID}/cards`, { title: 'fine' }))
     expect(ok.status).toBe(201)
   })
@@ -277,7 +271,6 @@ describe('kanban 路径参数 id 格式校验', () => {
 
   it('PATCH /:projectId/cards/:cardId 非 UUID → 404（看板存在时此前 500）', async () => {
     const { app } = await setup()
-    // 先建板（GET /:projectId 懒建），使 store 真正走到 uuid 列查询
     await app.request(`${PROJECT_ID}`)
     const res = await app.request(`${PROJECT_ID}/cards/not-a-uuid`, {
       method: 'PATCH',

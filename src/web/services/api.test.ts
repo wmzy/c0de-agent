@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { del, get, post, put } from '@/services/api.js'
 import { sendChatMessage } from '@/services/chat.js'
 
-/** 读请求头：fetch-fun 在 happy-dom 产出 Headers 实例、bun 产出普通对象，按名大小写不敏感读取。 */
 function readHeader(init: RequestInit, name: string): string | undefined {
   const h = init.headers
   if (h instanceof Headers) return h.get(name) ?? undefined
@@ -26,13 +25,14 @@ describe('fetch-fun HTTP 层', () => {
   it('非 2xx 解析后端 { error: { code, message } } 并抛出 APIError', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          // 与服务端 apiError(middleware/error.ts) 实际返回体一致
-          JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Session not found' } }),
-          { status: 404, statusText: 'Not Found' },
+      vi
+        .fn()
+        .mockResolvedValue(
+          new Response(
+            JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Session not found' } }),
+            { status: 404, statusText: 'Not Found' },
+          ),
         ),
-      ),
     )
     await expect(get('/api/sessions/x')).rejects.toMatchObject({
       status: 404,
@@ -52,10 +52,6 @@ describe('fetch-fun HTTP 层', () => {
     })
   })
 
-  // 回归：APIError 此前是普通对象字面量，全仓 30+ 处
-  // `err instanceof Error ? err.message : String(err)` 恒走 else 分支——
-  // String({status,message}) 渲染成「[object Object]」，用户在添加项目、
-  // 永久删除会话、恢复归档等失败处看不到后端给出的原因。
   it('抛出的错误是真正的 Error：instanceof 成立且 message 可直接取用', async () => {
     vi.stubGlobal(
       'fetch',
@@ -71,9 +67,7 @@ describe('fetch-fun HTTP 层', () => {
     const err = await get('/api/projects/from-directory').catch((e: unknown) => e)
     expect(err).toBeInstanceOf(Error)
     expect((err as Error).message).toBe('项目目录不可写：/etc/c0de')
-    // 常规消费写法（此前必得 "[object Object]"）
     expect(String((err as Error).message)).not.toContain('[object Object]')
-    // 结构化读取不变：status/code 与 JSON 序列化行为保持原契约
     expect(err).toMatchObject({ status: 500, code: 'INTERNAL' })
     expect(JSON.parse(JSON.stringify(err))).toMatchObject({
       message: '项目目录不可写：/etc/c0de',
@@ -81,8 +75,6 @@ describe('fetch-fun HTTP 层', () => {
     })
   })
 
-  // 回归：fetch 本身失败此前原样抛出，各视图直接渲染 e.message，
-  // 用户看到英文原文「Failed to fetch」，既没翻译也没说该做什么。
   it('fetch 失败（非 HTTP）包装成中文 NETWORK 错误，不再抛 Failed to fetch', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     const err = await get('/api/health').catch((e: unknown) => e)
@@ -143,11 +135,6 @@ describe('fetch-fun HTTP 层', () => {
     expect(calls).toBe(1)
   })
 
-  // 回归：withRetry 此前未声明方法白名单，取 fetch-fun 默认集
-  // （GET/HEAD/OPTIONS/TRACE/**PUT/DELETE**）——PUT/DELETE 写操作被重放，与
-  // 本层声明的「仅幂等 GET，写操作永不重放」契约相悖：删除类请求（文件移入
-  // 回收站、彻底删除会话/看板）首次已成功但响应丢失（超时/连接中断）时，重放
-  // 拿到 404 并报「删除失败」，用户以为没删掉。
   it('PUT/DELETE 不重试（写操作永不重放，与 POST 同口径）', async () => {
     for (const call of [
       () => put('/api/files/a.ts', { content: 'x' }),
@@ -197,7 +184,6 @@ describe('fetch-fun HTTP 层', () => {
     const replaceState = vi.fn()
     vi.stubGlobal('localStorage', { getItem: () => null, setItem, removeItem: vi.fn() })
     vi.stubGlobal('history', { replaceState, pushState: vi.fn() })
-    // 重新加载模块触发 bootstrap（search 含 token）
     vi.resetModules()
     Object.defineProperty(window, 'location', {
       value: {
@@ -225,7 +211,6 @@ describe('fetch-fun HTTP 层', () => {
     })
     vi.stubGlobal('history', { replaceState: vi.fn(), pushState: vi.fn() })
     vi.stubGlobal('fetch', vi.fn())
-    // 模拟 dev 注入 bootstrap，但无 URL token
     Object.defineProperty(window, '__C0DE_AUTH_TOKEN__', {
       value: 'injected-bootstrap',
       configurable: true,
@@ -241,14 +226,10 @@ describe('fetch-fun HTTP 层', () => {
       configurable: true,
     })
     await import('@/services/api.js')
-    // 不得用 injected-bootstrap 覆盖设备 token（否则注册失败 → 401 → 配对循环）
     expect(setItem).not.toHaveBeenCalledWith('c0de-auth-token', 'injected-bootstrap')
   })
 })
 
-// 回归（P0-1）：sendChatMessage 此前走原生 fetch 且不带 Authorization，
-// authEnabled 默认开启时 /api/chat 全部 401，被 useChat 当作流中断。必须与
-// apiRequest 一样条件携带 Bearer 头。
 describe('sendChatMessage 认证头', () => {
   afterEach(() => vi.restoreAllMocks())
 

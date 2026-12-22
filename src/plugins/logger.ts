@@ -1,4 +1,3 @@
-// src/plugins/logger.ts
 import type { Logger, LogLevel } from './types.js'
 
 const LEVEL_ORDER: Record<LogLevel, number> = {
@@ -9,7 +8,6 @@ const LEVEL_ORDER: Record<LogLevel, number> = {
   silent: 4,
 }
 
-/** Create a named, level-filtered logger that writes to console. */
 function createLogger(name: string, level: LogLevel = 'info'): Logger {
   const prefix = `[${name}]`
   const shouldLog = (target: LogLevel): boolean => LEVEL_ORDER[level] <= LEVEL_ORDER[target]

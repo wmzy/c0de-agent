@@ -1,4 +1,3 @@
-// src/plugins/loader.ts
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveGlobalConfigDir } from '../core/config.js'
@@ -29,7 +28,6 @@ function validatePluginModule(mod: unknown): ValidationResult {
 }
 
 async function loadPlugin(path: string): Promise<Plugin> {
-  // 动态导入运行时扫描到的插件路径，Vite 无法静态分析，故显式忽略
   const mod = await import(/* @vite-ignore */ path)
   const result = validatePluginModule(mod)
   if (!result.valid) {
@@ -59,13 +57,9 @@ function scanPluginDir(dir: string): { name: string; path: string }[] {
 
 async function discoverPlugins(
   projectDir: string,
-  /** P0-2：includeProject=false 时跳过项目 .c0de/plugins（未信任项目不加载，
-   *  信任后重启生效）；全局插件目录（默认 ~/.c0de/plugins，C0DE_CONFIG_DIR 可重定向）
-   *  始终加载（用户本机显式放置）。 */
   opts: { includeProject?: boolean } = {},
 ): Promise<{ name: string; path: string; plugin: Plugin }[]> {
   const projectPluginsDir = join(projectDir, '.c0de', 'plugins')
-  // 全局插件根（默认 ~/.c0de/plugins，C0DE_CONFIG_DIR 可重定向）。
   const globalPluginsDir = join(resolveGlobalConfigDir(), 'plugins')
 
   const discovered = [
@@ -79,7 +73,6 @@ async function discoverPlugins(
       const plugin = await loadPlugin(join(entry.path, 'index.js'))
       results.push({ name: entry.name, path: entry.path, plugin })
     } catch (e) {
-      // Plugin failed to load — skip but warn (otherwise silently inactive)
       logger.warn(`[plugin] failed to load "${entry.name}" from ${entry.path}: ${errorMessage(e)}`)
     }
   }

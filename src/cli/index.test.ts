@@ -30,7 +30,7 @@ describe('parseBudgetActionOption', () => {
   it('maps warn/abort/pause and undefined', () => {
     expect(parseBudgetActionOption('warn')).toBe('warn')
     expect(parseBudgetActionOption('abort')).toBe('abort')
-    expect(parseBudgetActionOption('pause')).toBe('abort') // config 词汇兼容映射
+    expect(parseBudgetActionOption('pause')).toBe('abort')
     expect(parseBudgetActionOption(undefined)).toBeUndefined()
   })
 

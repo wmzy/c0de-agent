@@ -23,8 +23,6 @@ import { isImeComposing } from '@/utils/ime.js'
 import { storageGet, storageSet } from '@/utils/storage.js'
 import { LoadError } from '@/views/_shared/errorState.js'
 
-// ── Styles ────────────────────────────────────────────────
-
 const wrapper = css`
   border-top: 1px solid var(--haze-color-border);
   background: var(--haze-color-bg-subtle);
@@ -189,15 +187,6 @@ const taskActions = css`
   }
 `
 
-/*
- * 行内操作按钮的显隐。
- *
- * 此前只有 `:hover` 一条：键盘 Tab 进入「放弃 / 删除」时按钮仍是 opacity:0，
- * 屏幕上毫无变化——既看不到焦点落在哪（实测 containerOpacity=0、outline
- * none），也分不清按 Enter 会放弃还是删除这条任务；触屏没有 hover，按钮对
- * 手指等于不存在。按 BranchTree 的既有口径补齐三条触发源：hover、
- * focus-within（键盘）、TOUCH（触屏）。
- */
 const taskItemHover = css`
   &:hover .${taskActions},
   &:focus-within .${taskActions} {
@@ -249,12 +238,6 @@ const addBtn = css`
   ${disabledCss}
 `
 
-/*
- * 主操作（「添加」提交键）：primary 实底。hover 刻意用 opacity 微降而非换底
- * （confirmPrimaryBtn 家族依赖基础按钮的换底 hover）——这是面板内的小型内联
- * 提交键，实底主色在 hover 时保持不换脸，只轻微降亮提示可点；两处场景不同，
- * 勿互相收敛。
- */
 const primaryBtn = css`
   background: var(--haze-color-primary);
   color: var(--haze-color-bg);
@@ -272,8 +255,6 @@ const errorText = css`
   padding: 2px 12px;
 `
 
-// ── Helpers ───────────────────────────────────────────────
-
 function activeTaskInfo(phases: TodoPhase[]) {
   for (const phase of phases) {
     for (const task of phase.tasks) {
@@ -283,8 +264,6 @@ function activeTaskInfo(phases: TodoPhase[]) {
   return null
 }
 
-// ── Component ─────────────────────────────────────────────
-
 export function TodoPanel({ sessionId, projectId }: { sessionId: string; projectId?: string }) {
   const queryClient = useQueryClient()
   const [collapsed, setCollapsed] = useState(() => storageGet('c0de-agent:todoCollapsed') === '1')
@@ -293,20 +272,8 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
   const [newPhase, setNewPhase] = useState('')
   const [error, setError] = useState('')
   const [exportResult, setExportResult] = useState<string | null>(null)
-  /** 会话世代守卫（useScopeGuard 值模式：sessionId 变即作废）：
-   *  在途请求用它判断自己还属不属于当前面板。 */
   const scopeGuard = useScopeGuard(sessionId)
 
-  // 面板是「会话级」的，但组件实例不随会话切换重建（ChatPage→ChatView→
-  // ChatSession 的路由 path 不变，只有 param 在换）。此前新任务输入框、失败红字、
-  // 「已导出 N 个任务到看板」全是裸 useState：会话 A 里敲了一半的「修 A 的私活」
-  // 跟着同一个输入框出现在会话 B，回车即 append 进 **B 的待办列表**（实测
-  // GET /api/todo/<B> 拿到那条任务、<A> 为空）；A 的失败原因与导出提示也原样挂在
-  // B 的面板上。同一时刻的 A 会话里还有别的按键/事件不断触发重渲染，动按钮复位
-  // 挡不住在途响应——只有按 sessionId 复位能收敛「这块面板现在属于哪条会话」。
-  //
-  // collapsed 是 localStorage 里的全局显示偏好、queryKey 也已按会话区分，与本面板
-  // 的会话内容无关，故不复位。
   // biome-ignore lint/correctness/useExhaustiveDependencies: sessionId 只是复位的触发条件，不参与计算
   useEffect(() => {
     setShowAdd(false)
@@ -316,7 +283,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
     setExportResult(null)
   }, [sessionId])
 
-  /** 本轮渲染所属的会话世代：在途请求回来时世代已变就说明用户换了会话。 */
   const isCurrentScope = (gen: number) => !scopeGuard.stale(gen)
 
   const {
@@ -330,17 +296,10 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
     queryFn: () => todoAPI.get(sessionId),
   })
 
-  // 拉不到 ≠ 没有：data 缺失时 phases 恒为 []，读失败与「这个会话确实没有
-  // 待办」此前落进同一分支（实测注入 500，面板稳定显示「暂无任务，点击添加」，
-  // 「导出到看板」也回「没有可导出的未完成任务」）。
   const loadFailed = isError
 
   const phases: TodoPhase[] = data?.phases ?? []
 
-  // P2-14：todo 与看板打通——把未完成任务导出为项目看板卡片。
-  // 不指定 columnId：列 id 由用户维护（BoardConfigDialog 可删除空列、导入可整板
-  // 替换列配置），硬编码 'todo' 在看板没有该列时被 store 的列校验拒绝（导出整体
-  // 失败）；省略时 store 落到板的首列——与 kanban 工具「不要猜列 id」的契约一致。
   const exportMutation = useMutation({
     mutationFn: async ({ pid, todos }: { pid: string; todos: string[] }) => {
       let count = 0
@@ -350,9 +309,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
       }
       return count
     },
-    // 导出的成果属于「按下导出键的那条会话」。在途期间用户切到别的会话时，成功
-    // 提示与失败红字若照写，就变成新会话面板上的「已导出 N 个任务到看板」/
-    // 「导出到看板失败：…」——一件没发生的事挂在别人的面板上。
     onMutate: () => ({ gen: scopeGuard.token() }),
     onSuccess: (count, _vars, ctx) => {
       if (!ctx || !isCurrentScope(ctx.gen)) return
@@ -372,8 +328,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
 
   const handleExportToKanban = () => {
     if (!projectId) return
-    // 读失败时 phases 恒为 []，此前会落到下面「没有可导出的未完成任务」——
-    // 把「拉不到」说成「没有任务可导出」，与面板的假空态是同一处误导。
     if (loadFailed) {
       setError('待办读取失败，无法导出。请先重试读取。')
       return
@@ -394,28 +348,14 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
       todoAPI.exec(sid, op),
     onMutate: () => ({ gen: scopeGuard.token() }),
     onSuccess: (result: TodoOpResult, vars: { sessionId: string; op: TodoOp }, ctx) => {
-      // todo 执行器刻意让操作级失败仍返回 200 + `_tag:'success'`，原因写进 output
-      // 的 `Errors: …` 行（tools/builtin/todo.ts「Always return success」）；
-      // 时间线侧靠 toolInlineErrorText 把它提升成 ⚠「操作未生效」，面板此前完全
-      // 忽略 result.output，于是最常见的失败——重复添加一条已存在的任务——把用户
-      // 刚敲的任务文本清空、列表纹丝不动、全屏没有一句原因（实测：输入框直接
-      // 变空，error 仍是 ''，用户只能凭记忆重打）。
       const inlineError = toolInlineErrorText({ _tag: 'success', output: result.output }, 'todo')
       if (inlineError) {
-        // 服务端没受理这次操作：既不回写缓存（result.phases 只是没变过的旧快照，
-        // 写下去会顺带盖掉 agent 并发推进的状态），也不清输入框。
         if (ctx && isCurrentScope(ctx.gen)) setError(`操作未生效：${inlineError}`)
         return
       }
-      // 回写必须按 vars.sessionId 重建 key：mutation 回调取的是**最近一次渲染**的
-      // 闭包，在途期间用户切到会话 B 时查询键已经是 ['todo', B]，于是 A 的执行
-      // 结果会被写进 B 的缓存——B 的面板整块显示成 A 的待办（连「已完成」勾选都
-      // 按 A 的条目高亮）。
       queryClient.setQueryData(todoKey(vars.sessionId), { phases: result.phases })
       if (!ctx || !isCurrentScope(ctx.gen)) return
       setError('')
-      // 输入只在服务端真的受理后才清空：失败时用户刚打的任务文本必须留在
-      // 输入框里（错误行已经说明原因，重试即可，不必凭记忆重打）。
       if (vars.op.op === 'append') {
         setNewTask('')
         setNewPhase('')
@@ -446,8 +386,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
   const handleAdd = () => {
     if (!newTask.trim()) return
     const phaseName = newPhase.trim() || (phases[0]?.name ?? 'Tasks')
-    // 清空输入由 execMutation.onSuccess 统一负责（仅 append 操作），
-    // 失败时文本留在框里，不让用户重打一遍。
     execMutation.mutate({
       sessionId,
       op: { op: 'append', phase: phaseName, items: [newTask.trim()] },
@@ -468,9 +406,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
   )
   const current = activeTaskInfo(phases)
 
-  // 摘要栏此前只看 totalTasks（来自 undefined?.phases ?? []，读失败恒为 0），
-  // 于是失败时显示「暂无任务，点击添加」，用户认定 agent 的待办凭空消失。
-  // 加载中/失败各说各的；失败时点摘要栏是重试，不是展开「新建」入口。
   const statusText = isLoading
     ? '加载中…'
     : loadFailed
@@ -479,31 +414,20 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
         ? '暂无任务，点击添加'
         : null
 
-  /** 打开新增行。清单非空时也必须可达：此前 setShowAdd(true) 只挂在摘要栏
-   *  的 `totalTasks === 0` 分支上，agent 写入第一条任务后这个入口永久消失，
-   *  用户再也打不开新增表单（面板只剩「导出到看板」）。 */
   const openAddForm = () => {
     setCollapsed(false)
     setShowAdd(true)
   }
 
-  /** 新增任务表单（任务描述 + 阶段 + 添加按钮）。此前这份 JSX 整块复制两份
-   *  （清单非空时渲染在正文末尾；空清单/折叠时渲染为独立块），两输入框的
-   *  Enter/Escape+IME handler 与按钮 disabled 条件各持相同实现——收敛为单份，
-   *  两个渲染点只保留各自的显示条件。 */
   const addTaskForm = (
     <div className={addForm}>
       <SyncedInput
         className={`${inputStyle} ${input}`}
         placeholder="任务描述…"
-        /* 两个输入框并排且都没有可见 label：显式 aria-label 而不是只靠
-         * placeholder（它只是视觉提示，HTML-AAM 兜底的名字来源很脆弱）。 */
         aria-label="任务描述"
         value={newTask}
         onChange={(v) => setNewTask(v)}
         onKeyDown={(e) => {
-          // IME 组合中不拦截：回车确认候选词/ESC 取消候选由输入法处理——
-          // 不判定会把未确认的候选当任务内容提交（并关闭输入行）。
           if (isImeComposing(e)) return
           if (e.key === 'Enter') handleAdd()
           if (e.key === 'Escape') setShowAdd(false)
@@ -517,7 +441,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
         value={newPhase}
         onChange={(v) => setNewPhase(v)}
         onKeyDown={(e) => {
-          // IME 组合中不拦截（同上）：候选未确认时不提交任务。
           if (isImeComposing(e)) return
           if (e.key === 'Enter') handleAdd()
           if (e.key === 'Escape') setShowAdd(false)
@@ -540,10 +463,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
         type="button"
         className={summaryBar}
         onClick={loadFailed ? () => void refetch() : totalTasks > 0 ? toggleCollapse : openAddForm}
-        // 摘要栏是三态按钮（读失败=重试 / 有任务=折叠切换 / 空清单=打开新增行），
-        // 特化过深不迁 Collapsible 原语；aria-expanded 只在「真的是折叠切换」时
-        // 播报，另外两态下它既非真也非假——不声明（折叠头家族口径见
-        // components/Collapsible.tsx）。
         aria-expanded={!loadFailed && totalTasks > 0 ? !collapsed : undefined}
       >
         <span className={summaryIcon}>📋</span>
@@ -576,18 +495,12 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
             {statusText}
           </span>
         )}
-        {/* 字形是装饰：↻/▴/▾ 与折叠头家族的 ▸/▾ 语义不同（↻ 是重试提示、
-            ▴ 表「点击收起」而非当前状态），不共用 CollapseArrow 字形，但遵循
-            同一 a11y 口径——不进无障碍树，状态由上方 aria-expanded 播报。 */}
         <span className={expandIcon} aria-hidden="true">
           {loadFailed ? '↻' : collapsed ? '▾' : '▴'}
         </span>
       </button>
 
       {!collapsed && loadFailed && (
-        /* 待办读失败三段式（_shared/errorState 的 LoadError）：此前本面板只有
-         * data 一个状态位，请求 500 时与「确实没有待办」落进同一分支（实测注入
-         * 500，面板稳定显示「暂无任务，点击添加」）。 */
         <LoadError
           title="待办读取失败"
           detail={messageOfOr(queryError, '无法读取本会话的待办。')}
@@ -637,9 +550,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
                       </button>
                       <div className={taskActions}>
                         {status !== 'abandoned' && (
-                          /* aria-label 不能省：accname 先取元素内容（"✕"），title
-                             只在无内容时兜底，读屏会把这个不可逆的操作播报成
-                             「✕ 按钮」。任务文本进可访问名，用户才知道动的是哪一条。 */
                           <Button
                             title="放弃"
                             aria-label={`放弃任务：${task.content}`}
@@ -687,7 +597,6 @@ export function TodoPanel({ sessionId, projectId }: { sessionId: string; project
       <div
         style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '4px 12px 8px' }}
       >
-        {/* 唯一的常驻新增入口。清单非空时摘要栏只切换折叠，新增行曾无路可达 */}
         <button
           type="button"
           className={`${inputStyle} ${addBtn}`}

@@ -1,4 +1,3 @@
-// src/shared/permission-rules.test.ts — 参数级权限规则匹配（config.permission.rules）。
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

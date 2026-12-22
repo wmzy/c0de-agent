@@ -1,15 +1,7 @@
-// 离线测试用假 LSP 服务器：读 Content-Length 帧、回 initialize capabilities、
-// 按方法返回固定结果、didOpen/didChange 后 publishDiagnostics。行为由环境变量
-// 控制（测试经 createLspClient 的 env 选项注入）：
-//   FAKE_LSP_DIAG_VERSION = 'echo'（默认，回显 version）| 'omit'（不回显 → 客户端走 settle 窗口）
-//   FAKE_LSP_ASK_CONFIG   = '1'（initialize 响应前先向客户端发 workspace/configuration，
-//                              并把应答放进 initialize 结果的 configEcho——验证配置拉取路径）
-// references 有状态：第一次请求返回 []（触发工具层重试），之后返回 1 个位置。
 import { Buffer } from 'node:buffer'
 
 const diagEchoVersion = process.env.FAKE_LSP_DIAG_VERSION !== 'omit'
 const referencesCalls = new Map()
-/** 客户端对 workspace/configuration 拉取的应答（FAKE_LSP_ASK_CONFIG=1 时存在）。 */
 let configEchoResult
 
 function send(msg) {
@@ -164,7 +156,6 @@ function handleRequest(msg) {
       })
       break
     case 'test/hang':
-      // 故意不响应：pending 超时 / failAll 测试用。
       break
     default:
       send({ jsonrpc: '2.0', id, error: { code: -32601, message: `Method not found: ${method}` } })
@@ -228,8 +219,6 @@ process.stdin.on('data', (chunk) => {
     buffer = buffer.subarray(bodyStart + len)
     try {
       handleMessage(JSON.parse(body))
-    } catch {
-      // 坏帧忽略
-    }
+    } catch {}
   }
 })

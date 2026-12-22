@@ -8,11 +8,6 @@ export { setFetchOverride }
 
 const NO_RESULTS = 'No search results found. Try a different query.'
 
-/**
- * websearch 工具工厂。config 由工厂闭包捕获（对齐 runSubAgent/debugSpawn 依赖反转模式）。
- * permission: auto（只读网络搜索，不改本地状态）。timeout 30s。
- * 详见 docs/superpowers/specs/2026-06-30-websearch-tool-design.md §5。
- */
 export function createWebSearchTool(config: WebSearchConfig): ToolDef {
   return {
     name: 'websearch',

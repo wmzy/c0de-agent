@@ -83,9 +83,7 @@ describe('runAcpLoop', () => {
       release = resolve
     })
     async function* reader() {
-      // chat 先到：handler 阻塞在 gate 上
       yield JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'chat', params: { message: 'x' } })
-      // abort 后到：必须在 chat 完成前被处理（此前串行 await 会让它排队到最后）
       yield JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'abort', params: {} })
     }
     let aborted = false
@@ -98,14 +96,12 @@ describe('runAcpLoop', () => {
           return { text: 'done' }
         },
         abort: async () => {
-          // 模拟真实场景：abort 使在途 chat 结束
           aborted = true
           release?.()
           return { ok: true }
         },
       },
     })
-    // abort 在 chat 完成前被执行——证明 loop 未被串行 await 阻塞
     expect(aborted).toBe(true)
     const responses = written.map((l) => JSON.parse(l))
     const byId = new Map<number, { result?: unknown; error?: unknown }>(

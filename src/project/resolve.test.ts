@@ -80,7 +80,6 @@ describe('resolveProject', () => {
     const result = resolveProject(sub)
     expect(result.worktree).toBe(repo)
     expect(result.vcs).toBe('git')
-    // same id whether resolved from root or subdir (worktree-based)
     expect(result.id).toBe(resolveProject(repo).id)
   })
 
@@ -93,7 +92,6 @@ describe('resolveProject', () => {
     expect(result.vcs).toBe('git')
     expect(result.gitRemote).toBeNull()
     expect(result.id).toHaveLength(16)
-    // differs from a plain non-git dir id only by content, length is 16
     expect(result.id).toBe(resolveProject(repo).id)
   })
 
@@ -104,7 +102,6 @@ describe('resolveProject', () => {
     execSync('git checkout -q -b main', { cwd: repo })
 
     const before = resolveProject(repo)
-    // 模拟「先无 remote 注册、后加 origin」——旧实现这里 id 会从 hash(worktree) 漂到 hash(remote)
     execSync('git remote add origin https://github.com/u/drift.git', { cwd: repo })
     const after = resolveProject(repo)
 
@@ -133,12 +130,6 @@ describe('checkIgnored', () => {
     expect(checkIgnored(repo, [])).toEqual(new Set())
   })
 
-  // 回归：路径是 git 的**位置参数**——目录里存在以 `-` 开头的文件（-v / --stdin
-  // 等合法文件名）时，git check-ignore 会把它们当成自己的选项：`-v` 变 verbose
-  // （输出带 `.gitignore:1:` 前缀的行，解析端无法匹配任何路径）、`--stdin` 改从
-  // 标准输入读路径（管道关闭 → 空输出）。整个目录的忽略标记因此静默失效。
-  // 与已修复的分支名注入（checkoutGitBranch 的 -B<name>）同类：用户可控值落在
-  // 位置参数槽，必须先以 `--` 终止选项解析。
   it.runIf(hasGit)('以 - 开头的文件名不劫持 git 选项，忽略标记仍正确', () => {
     const repo = mkdtempSync(join(tmpdir(), 'c0de-chkign-dash-'))
     execSync('git init -q', { cwd: repo })
@@ -159,9 +150,6 @@ describe('checkIgnored', () => {
   })
 })
 
-// 同类：remote 名来自仓库自身的 .git/config（克隆仓库可携带 `[remote "-x"]`），
-// 同样是位置参数——不先 `--` 终止选项解析时 `git remote get-url -x` 被当成
-// 未知开关（exit 129），回退路径取不到 URL、gitRemote 静默为 null。
 describe('git 位置参数选项劫持（remote 名）', () => {
   it.runIf(hasGit)('以 - 开头的 remote 名仍能解析出 URL', () => {
     const repo = mkdtempSync(join(tmpdir(), 'c0de-dashremote-'))
@@ -262,11 +250,8 @@ describe('getGitStatus', () => {
     writeFileSync(join(repo, 'a.txt'), 'v1')
     execSync('git add . && git commit -q -m init', { cwd: repo })
 
-    // modified
     writeFileSync(join(repo, 'a.txt'), 'v2')
-    // untracked
     writeFileSync(join(repo, 'new.txt'), 'x')
-    // staged
     writeFileSync(join(repo, 's.txt'), 'x')
     execSync('git add s.txt', { cwd: repo })
 
@@ -276,10 +261,6 @@ describe('getGitStatus', () => {
     expect(status?.['s.txt']).toBe('staged')
   })
 
-  // 回归：porcelain v1 -z 的重命名输出是 "XY newpath\0oldpath\0"——第一字段
-  // 携带新路径、第二字段为旧路径。此前把状态挂到 tokens[i+1]（旧路径）并
-  // 跳过新路径：git mv 后新文件在文件树中无任何状态标记，且 map 中出现
-  // 一个指向已不存在路径的幽灵条目。
   it.runIf(hasGit)('rename attaches status to the NEW path, not the old path', () => {
     const repo = mkdtempSync(join(tmpdir(), 'c0de-gitstatus-rename-'))
     execSync('git init -q', { cwd: repo })
@@ -312,10 +293,6 @@ describe('git 分支名参数注入', () => {
     return repo
   }
 
-  // 复现：checkoutGitBranch 把分支名作为**位置参数**传给 git checkout——
-  // 以 `-` 开头的名字被 git 当作选项解析。`-Bfeature` 等价 `git checkout -B
-  // feature`：把已存在的 feature 分支指针重置到当前 HEAD（该分支上的提交
-  // 从分支历史中消失，只能靠 reflog 找回），且接口照常回成功。
   it.runIf(hasGit)('拒绝以 - 开头的分支名（-B<name> 会静默重置分支指针）', () => {
     const repo = initRepo()
     execSync('git checkout -q -b feature', { cwd: repo })
@@ -328,7 +305,6 @@ describe('git 分支名参数注入', () => {
     const result = checkoutGitBranch(repo, '-Bfeature')
 
     expect('error' in result).toBe(true)
-    // 分支指针未被重置、HEAD 未切换、无分支被创建
     expect(rev(repo, 'feature')).toBe(featureBefore)
     expect(head(repo)).toBe('main')
   })
@@ -347,7 +323,6 @@ describe('git 分支名参数注入', () => {
       expect('error' in result, `应拒绝 "${bad}"`).toBe(true)
       expect((result as { error: string }).error).toContain('Invalid branch name')
     }
-    // 未产生任何副作用：仍在 main、无新分支
     expect(head(repo)).toBe('main')
   })
 
@@ -365,7 +340,6 @@ describe('git 分支名参数注入', () => {
     expect('error' in result).toBe(true)
     expect((result as { error: string }).error).toContain('Invalid branch name')
     expect(head(repo)).toBe('main')
-    // 合法名照常创建并切换
     const ok = createGitBranch(repo, 'feature-x')
     expect('error' in ok).toBe(false)
     expect(head(repo)).toBe('feature-x')

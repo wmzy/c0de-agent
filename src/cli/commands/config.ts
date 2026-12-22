@@ -11,31 +11,18 @@ import type { Config } from '../../shared/types/config.js'
 import type { CommandArgs } from '../parser.js'
 import { resolveWrite } from './io.js'
 
-/**
- * P1：config set 写入项目作用域后刷新信任指纹（serve 未运行时生效）。
- * config 命令无 agent deps 生命周期，此处独立打开持久库；持久库序列
- * （建目录/锁/建库迁移/关闭）与 withAgentDeps 共用 withPersistentDb
- * （dev-db.ts）。
- * catch 策略是本调用方有意的尽力而为：serve 运行期间持久库被占用（单写者）
- * 或任何库错误——跳过刷新，不阻塞配置写入（配置已落盘），信任复检的
- * fail-closed 路径兜底（下次聊天一次性确认，风险项即本次修改）；
- * withAgentDeps 对同类错误如实上抛，那是它的调用方策略，两处有意不同。
- */
 async function refreshTrustFingerprint(cwd: string): Promise<void> {
   try {
     const { withPersistentDb } = await import('../dev-db.js')
     const { refreshTrustedProjectFingerprint } = await import('../../project/index.js')
     await withPersistentDb((db) => refreshTrustedProjectFingerprint(db, cwd))
-  } catch {
-    // serve 锁冲突/库错误等：跳过刷新，不阻塞配置写入结果（见函数注释）
-  }
+  } catch {}
 }
 
 type ConfigCommandContext = {
   args: CommandArgs
   cwd: string
   write?: (s: string) => void
-  /** 测试注入：覆盖指纹刷新实现（缺省走真实持久库路径）。 */
   refreshTrust?: (cwd: string) => Promise<void>
 }
 
@@ -43,9 +30,7 @@ async function runConfigCommand(ctx: ConfigCommandContext): Promise<void> {
   const write = resolveWrite(ctx)
   const sub = ctx.args.positionals[0]
   const scopes = loadConfigScopes(ctx.cwd)
-  // get 展示用合并视图（global ← project，含默认值），与 loadConfig 语义一致。
   const config: Config = mergeConfig(scopes.global, scopes.project)
-  // 未知顶层键告警（loadConfig 只在 serve/chat 启动路径调用；config 命令走 loadConfigScopes）。
   warnUnknownConfigKeys('global', scopes.global)
   warnUnknownConfigKeys('project', scopes.project)
 
@@ -53,11 +38,9 @@ async function runConfigCommand(ctx: ConfigCommandContext): Promise<void> {
     const key = ctx.args.positionals[1]
     const { redactedConfigValue, redactSecrets } = await import('../../core/redact.js')
     if (!key) {
-      // 展示前脱敏：apiKey/token 明文绝不输出到终端（P0 密钥暴露）。
       write(`${JSON.stringify(redactSecrets(config), null, 2)}\n`)
       return
     }
-    // 单键读取的末段脱敏判定收敛在 redactedConfigValue（与 /config 斜杠命令共用）。
     const val = redactedConfigValue(config, key)
     write(`${typeof val === 'object' ? JSON.stringify(val) : String(val)}\n`)
     return
@@ -69,32 +52,22 @@ async function runConfigCommand(ctx: ConfigCommandContext): Promise<void> {
     if (!key) throw new Error('config set: a key is required')
     if (rawArg === undefined) throw new Error('config set: a value is required')
     const scope = (ctx.args.options.global as boolean | undefined) ? 'global' : 'project'
-    // 写入核心见 core/config.ts 的 setConfigKey（与 /config 斜杠命令共用）：
-    // 顶层键校验 + 项目作用域 security 拒绝 + coerce + 最小 patch 落盘。
-    // 策略性失败按码转本命令文案；写入面校验（非有限数值等）原样上抛。
     let value: unknown
     try {
       value = await setConfigKey(scope, ctx.cwd, key, rawArg)
     } catch (error) {
       if (isConfigSetFailure(error)) {
-        // 顶层键校验：拒绝拼写错误/过时键，避免写入永不生效的配置（此前静默接受）。
         if (error.code === 'UNKNOWN_TOP_KEY') {
           throw new Error(
             `config set: 未知的顶层配置键 "${error.topKey}"。有效键：${[...KNOWN_CONFIG_KEYS].join(', ')}`,
           )
         }
-        // 作用域收敛：security 是服务端全局参数，项目作用域写入会被加载时剥离
-        // （不生效）。与其写入一个永不生效的键，不如直接拒绝并给出正解路径
-        // （与 Web PATCH /api/config 同语义）。
         throw new Error(
           'config set: security 是服务端全局参数，仅在全局作用域生效。请加 --global 写入全局配置。',
         )
       }
       throw error
     }
-    // P1：项目作用域写入是用户显式操作——已信任项目刷新风险指纹（与 Web
-    // PATCH /api/config、/config 斜杠命令同口径），防「信任 → 改配置 → 再信任」
-    // 自锁复检循环。
     if (scope === 'project') {
       await (ctx.refreshTrust ?? refreshTrustFingerprint)(ctx.cwd)
     }

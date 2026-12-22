@@ -6,7 +6,6 @@ import {
   type SubcommandDef,
 } from '@/services/commands.js'
 
-/** 斜杠命令列表（命令很少变化，长时间缓存）。 */
 export function useCommands() {
   return useQuery({
     queryKey: commandsRootKey(),

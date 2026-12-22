@@ -107,7 +107,6 @@ describe('session integration', () => {
     const hasSquash = entries.some((e) => '_tag' in e && e._tag === 'squash')
     expect(hasSquash).toBe(true)
 
-    // prefix (4) + tail (2) = 6 messages
     expect(await getMessages(handle, session.id)).toHaveLength(6)
   })
 

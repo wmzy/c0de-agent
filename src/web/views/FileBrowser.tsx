@@ -30,7 +30,6 @@ const headerBar = css`
   margin: 8px 8px 0;
 `
 
-/** 只声明调参量（弹性/高/内边距/字号/focus）；边框/圆角/背景/文字色来自 inputStyle。 */
 const searchInputFlex = css`
   flex: 1;
   min-width: 0;
@@ -68,11 +67,6 @@ const resultRow = css`
   }
 `
 
-/** 搜索结果行的 ghost 动作钮（@引用 / 🗑删除）：两份 16 属性样式只差字号与
- *  hover 色，收敛为共享声明片段 + 各自覆盖。
- *  必须是 CSS 文本片段而非 css`` 类：本工具链在 css`` 里内插类名会把类名
- *  原样吐进声明块（`.x{abc123 font-size:11px;}`），整条声明被浏览器丢弃、
- *  lightningcss minify 直接报错（曾致 build:web 失败）。见 styles/shared.ts。 */
 const ghostActionCss = `
   opacity: 0.65;
   background: transparent;
@@ -118,7 +112,6 @@ const loading = css`
   font-size: 12px;
 `
 
-/** 删除确认弹层的说明正文。路径可能很长，必须能断行。 */
 const confirmText = css`
   font-size: 13px;
   line-height: 1.6;
@@ -126,8 +119,6 @@ const confirmText = css`
   overflow-wrap: anywhere;
 `
 
-/** 删除确认弹层里的失败原因框：复用 _shared/errorState 的标题/原因样式
- *  （弹层有自己的内边距与更紧凑的间距，容器样式保持局部）。 */
 const confirmError = css`
   display: flex;
   flex-direction: column;
@@ -135,14 +126,12 @@ const confirmError = css`
   gap: 4px;
 `
 
-/** 搜索结果列表：原生 ul/li 语义（读屏从树切换到搜索时有明确上下文）。 */
 const resultList = css`
   display: flex;
   flex-direction: column;
   list-style: none;
 `
 
-/** 搜索结果行容器。 */
 const resultItem = css`
   display: flex;
   align-items: center;
@@ -155,7 +144,6 @@ const resultItem = css`
   }
 `
 
-/** 「显示隐藏目录」开关：紧凑方形按钮，收在搜索框旁。 */
 const hiddenToggle = css`
   flex-shrink: 0;
   min-height: 36px;
@@ -169,11 +157,6 @@ const hiddenToggle = css`
   }
 `
 
-/**
- * 内置忽略清单：依赖/构建产物/覆盖率/缓存等噪音目录，
- * 默认从文件树过滤（与 git ignore 无关，纯 UI 降噪），可用开关找回。
- * type 缺省视为 directory，按名字精确匹配。
- */
 const HIDDEN_DIR_NAMES = new Set([
   '.git',
   '.hg',
@@ -198,7 +181,6 @@ const HIDDEN_DIR_NAMES = new Set([
   '.svelte-kit',
 ])
 
-/** 递归过滤：从树中移除命中忽略清单的目录（不可变更新）。 */
 function filterHiddenDirs(node: TreeNode): TreeNode {
   if (!node.children) return node
   return {
@@ -209,7 +191,6 @@ function filterHiddenDirs(node: TreeNode): TreeNode {
   }
 }
 
-/** 子目录条目 → 树节点（目录 children 未加载=undefined，文件为叶子）。 */
 function entriesToNodes(entries: FileEntry[], parentPath: string): TreeNode[] {
   const prefix = parentPath === '.' ? '' : `${parentPath}/`
   return entries.map((e) => ({
@@ -221,7 +202,6 @@ function entriesToNodes(entries: FileEntry[], parentPath: string): TreeNode[] {
   }))
 }
 
-/** 不可变移除：从树中删除 path 节点。 */
 function removeNode(root: TreeNode, path: string): TreeNode {
   if (!root.children) return root
   return {
@@ -230,7 +210,6 @@ function removeNode(root: TreeNode, path: string): TreeNode {
   }
 }
 
-/** 收集 path 的祖先目录路径（不含自身）：a/b/c → ['a','a/b']。 */
 function ancestorsOf(path: string): string[] {
   const parts = path.split('/').filter(Boolean)
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
@@ -249,8 +228,6 @@ export function FileBrowser({
   const projectName = projects?.find((p) => p.id === projectId)?.name ?? projectId
   const fileRef = useFileReference()
 
-  /** 懒加载子目录的取数（项目内相对路径 → 节点）。projectId 进闭包：世代守卫
-   *  按发起时的闭包口径作废，切项目后旧清单不落盘（见 useDirectoryTree）。 */
   const fetchDirChildren = useCallback(
     async (dirPath: string): Promise<TreeNode[]> => {
       const entries = await fileAPI.list(dirPath, projectId)
@@ -269,35 +246,20 @@ export function FileBrowser({
     invalidate: invalidateTree,
     guard: treeGuard,
   } = useDirectoryTree(fetchDirChildren)
-  /** 根目录列目录失败的原因（null=正常）。空串表示失败但没有 message。 */
   const [rootError, setRootError] = useState<string | null>(null)
-  /** 根目录重试令牌：自增触发上面那个 effect 重跑。 */
   const [rootReload, setRootReload] = useState(0)
   const [query, setQuery] = useState('')
-  /** P3：搜索输入 300ms 防抖（useDebouncedValue）——服务端 /api/files/search
-   *  是全仓递归扫描，此前每击键触发一次全量 walk，大仓库明显卡顿。setter 保留
-   *  给下方切项目复位：旧词等满 300ms 才清的话，防抖窗口内会拿它查新项目。 */
   const [searchDebounced, setSearchDebounced] = useDebouncedValue(query, 300)
-  /** 显示隐藏目录（node_modules/构建产物等），默认降噪过滤。 */
   const [showHidden, setShowHidden] = useState(false)
-  /** 待删除的路径（null=无确认弹层）。删除是「移入回收站」的可恢复操作，
-   *  用轻量确认而非 DangerConfirmDialog 的逐字确认。 */
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
-  /** 删除失败原因（null=未失败）。渲染在确认弹层里，与用户正在做的操作同框可见。 */
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  /** 删除请求在飞：锁住确认键与所有关闭出口（关闭会把失败原因一起关掉）。 */
   const [deleting, setDeleting] = useState(false)
 
-  /** 渲染用树：默认过滤忽略目录；memo 保持节点引用稳定，避免全树重渲染。 */
   const visibleRoot = useMemo(
     () => (treeRoot && !showHidden ? filterHiddenDirs(treeRoot) : treeRoot),
     [treeRoot, showHidden],
   )
 
-  // 阈值是 1 而非 2：单字符查询此前被静默丢弃，搜索框里有字、结果却是未
-  // 过滤的整棵树，用户只会以为「这个文件搜不到」。实测输入「s」列出的是
-  // 项目根目录，输入「se」才真正进入搜索结果。服务端 /api/files/search
-  // 对单字符同样正常返回，真正的防抖开销由上面 300ms 承担。
   const isSearch = searchDebounced.length >= 1
   const searchQ = useQuery({
     queryKey: filesSearchKey(searchDebounced, projectId),
@@ -306,33 +268,16 @@ export function FileBrowser({
   })
   const refetchSearch = searchQ.refetch
 
-  // git 状态：项目打开时拉取，30s 自动刷新（文件树高亮用；轮询口径烘进
-  // gitStatusQueryOptions，与 CommitButton/ProjectIndicator 同源）
   const gitStatusQ = useQuery(gitStatusQueryOptions(projectId))
   const gitStatusMap: GitStatusMap | undefined = gitStatusQ.data
 
-  // 切换项目时重置树，加载新项目根目录。
-  // 世代守卫见 useDirectoryTree：作废点固定在本 effect 开头（invalidateTree）——
-  // 触发条件除 projectId 外还有 projectName 与 rootReload（重试令牌），三者任一
-  // 变化都要作废在途懒加载请求，不能只按 projectId 值变自动递增。
   // biome-ignore lint/correctness/useExhaustiveDependencies: rootReload 是重试令牌（自增重跑加载，effect 体不读它）；invalidateTree 随 guard 实例稳定
   useEffect(() => {
     let cancelled = false
-    // 世代先作废 + 清空树状态：在途的懒加载请求返回时据此刻号认领自己的世代，
-    // 一律丢弃（否则上一个项目的目录列表并进新项目的树——dirPath 是项目内相对
-    // 路径，两边合并「恰好成功」，点进去按新项目读同路径文件，看到的是另一个
-    // 仓库的内容）。
     invalidateTree()
     setRootError(null)
-    // 搜索词只对上一个项目成立：不复位的话，切项目后面板仍停在「搜索结果」分支，
-    // 用上一个项目的词去搜新项目，命中不到就显示「无匹配文件」——用户据此判定
-    // 新项目里没有这个文件（侧栏会话搜索已按同一口径复位，文件面板此前漏了）。
     setQuery('')
     setSearchDebounced('')
-    // 删除确认弹层同样必须跟着项目走：confirmDelete 用的是**当前** projectId，
-    // 弹层里写的却是上一个项目里的路径。切项目（顶栏项目下拉、浏览器后退/前进，
-    // 都是同一 /projects/:projectId 子树复用）后确认一次，删掉的就是新项目里的
-    // 同路径文件；失败原因（deleteError）也只对上一条路径成立。
     setPendingDelete(null)
     setDeleteError(null)
     fileAPI
@@ -347,8 +292,6 @@ export function FileBrowser({
         })
       })
       .catch((err: unknown) => {
-        // 失败必须落到可见错误态：此前 .catch(() => {}) 让 treeRoot 恒为 null，
-        // 面板永远停在「加载中…」，用户只能反复刷新整页（见下方 rootError 分支）。
         if (cancelled) return
         setRootError(messageOf(err))
       })
@@ -359,7 +302,6 @@ export function FileBrowser({
 
   const handleToggle = useCallback(
     async (dirPath: string) => {
-      // 折叠已展开目录
       if (expanded.has(dirPath)) {
         setExpanded((prev) => {
           const next = new Set(prev)
@@ -368,12 +310,10 @@ export function FileBrowser({
         })
         return
       }
-      // 首次展开：懒加载子目录
       const needLoad = treeRoot ? findNode(treeRoot, dirPath)?.children === undefined : false
       if (needLoad) {
         const gen = treeGuard.token()
         await loadChildren(dirPath)
-        // 等待期间切换了项目：展开态已在切换时复位，别把上一个项目的路径写回来。
         if (treeGuard.stale(gen)) return
       }
       setExpanded((prev) => new Set(prev).add(dirPath))
@@ -383,13 +323,11 @@ export function FileBrowser({
 
   const handleSelect = useCallback(
     (path: string) => {
-      // 文件节点 → 打开；目录由 directoryClickMode=toggle 处理展开，不会走到这
       onPick(path)
     },
     [onPick],
   )
 
-  /** 目录加载失败后就地重试（树里的失败态按钮）。 */
   const retryLoad = useCallback(
     (path: string) => {
       void loadChildren(path)
@@ -414,14 +352,8 @@ export function FileBrowser({
     setDeleting(true)
     setDeleteError(null)
     try {
-      // 发起前记下树世代：删除请求在途时可能切了项目（确认弹层虽随切换关闭，
-      // 本函数已在途）。path 是项目内相对路径，成功后无条件落地会把**新项目**
-      // 树里的同路径节点一并抹掉、并对新项目触发 onDelete——用户在 A 项目删
-      // 文件，B 项目的同名文件却从界面消失。
       const gen = treeGuard.token()
       await fileAPI.delete(path, projectId)
-      // 世代已变（删除在途时切换了项目）：落盘发生在旧项目，树更新与回调只该
-      // 属于旧项目，对新项目一律不落地。
       if (treeGuard.stale(gen)) return
       setTreeRoot((prev) => (prev ? removeNode(prev, path) : prev))
       onDelete?.(path)
@@ -429,10 +361,6 @@ export function FileBrowser({
       gitStatusQ.refetch()
       setPendingDelete(null)
     } catch (err) {
-      // 失败原因必须可见：此前是 window.alert('删除失败，请重试')，后端的
-      // 「File not found / EACCES / EPERM / ENOTEMPTY」等真实原因被整句丢掉，
-      // 用户只能对同一路径反复点删除。APIError 是结构体而非 Error 子类，
-      // 必须结构化取 message（messageOf 口径）。
       setDeleteError(messageOfOr(err, '删除失败，请重试。'))
     } finally {
       setDeleting(false)
@@ -446,24 +374,14 @@ export function FileBrowser({
     gitStatusQ,
     treeGuard.token,
     treeGuard.stale,
-    // setTreeRoot/setExpanded 来自 useDirectoryTree（useState setter 直通，稳定）。
     setTreeRoot,
   ])
 
   const searchEntries: FileSearchResult[] = isSearch ? (searchQ.data ?? []) : []
 
-  /**
-   * 搜索结果里点目录 → 回到文件树并展开定位到该目录。
-   *
-   * 此前目录行与文件行走同一条 onPick（打开预览），而读接口对目录执行
-   * readFile 抛 EISDIR → 404：搜索结果里点文件夹必然得到「文件读取失败 /
-   * File not found」，同一路径在树里点却是展开语义。
-   */
   const handleReveal = useCallback(
     async (dirPath: string) => {
       setQuery('')
-      // 祖先按由浅到深加载：深层目录的 children 挂在尚未拉取的父节点下，
-      // 顺序反了 setChildren 找不到目标，展开后仍是空的。
       const chain = ancestorsOf(dirPath)
       setExpanded((prev) => {
         const next = new Set(prev)
@@ -471,19 +389,10 @@ export function FileBrowser({
         next.add(dirPath)
         return next
       })
-      // reveal 循环持有的是**发起时**的 loadChildren 闭包（内部固定发起时的
-      // projectId），迭代之间又隔着 await，「切项目」正好插进循环中间：上一次
-      // loadChildren 的清单因世代不符被丢弃（它的 gen 是发起时捕获的），循环却
-      // 继续走到下一层目录——这一次 loadChildren 是切换**之后**才调用的，内部
-      // 读到的已是新世代、响应落地校验通过，旧 projectId 拉来的目录清单于是写进
-      // 新项目的树并被缓存（handleToggle 只在 children === undefined 时加载，
-      // 这份外来清单就此钉死到刷新为止）。故每次 await 后比对世代，不符即终止
-      // 整条 reveal 链。
       for (const dir of [...chain, dirPath]) {
         if (treeRoot && findNode(treeRoot, dir)?.children === undefined) {
           const gen = treeGuard.token()
           await loadChildren(dir)
-          // 等待期间切换了项目：后续祖先/目标目录的加载属于上一个项目，不再继续。
           if (treeGuard.stale(gen)) return
         }
       }
@@ -497,9 +406,6 @@ export function FileBrowser({
         <SyncedInput
           className={`${inputStyle} ${searchInputFlex}`}
           placeholder="搜索文件…"
-          /* 显式名称而非只靠 placeholder：placeholder 只是视觉提示（HTML-AAM 会在名称
-           * 为空时拿它兜底，但那是脆弱的名字来源），读屏/语音控制依赖稳定字段名，
-           * 且多个无 label 搜索框并列时无法区分。 */
           aria-label="搜索文件"
           value={query}
           onChange={(v) => setQuery(v)}
@@ -526,10 +432,6 @@ export function FileBrowser({
           searchQ.isLoading ? (
             <div className={loading}>搜索中…</div>
           ) : searchQ.isError ? (
-            // 「查不到」与「搜不了」必须分开：此前没有 error 分支，重试耗尽后
-            // data=undefined 直接落进下面的「无匹配文件」——用户据此判定文件不
-            // 存在，去重建同名文件或改错位置。APIError 是结构体而非 Error 子类，
-            // 必须结构化取 message，否则渲染成 [object Object]。
             <LoadError
               title="搜索失败"
               detail={messageOfOr(searchQ.error, '无法完成搜索，请稍后重试。')}
@@ -609,9 +511,6 @@ export function FileBrowser({
           />
         )}
       </div>
-      {/* 删除确认：原生 window.confirm 是阻塞式系统框（不可样式化、与主题割裂、
-          移动端还会被浏览器改写），且失败时只能弹 window.alert 一句「请重试」，
-          把后端的真实原因丢掉。改为应用内弹层，失败原因留在同框可见。 */}
       <Dialog
         open={pendingDelete !== null}
         onClose={closeDeleteDialog}

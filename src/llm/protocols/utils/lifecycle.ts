@@ -21,35 +21,35 @@ const ensureStepStart = (state: LifecycleState, events: StreamEvent[]): Lifecycl
   return { ...state, stepStarted: true }
 }
 
+const delta = (
+  state: LifecycleState,
+  events: StreamEvent[],
+  id: ContentBlockID,
+  text: string,
+  kind: 'text' | 'reasoning',
+): Result => {
+  const withStep = ensureStepStart(state, events)
+  if (!withStep[kind].has(id)) {
+    events.push({ type: `${kind}-start`, id })
+    withStep[kind].add(id)
+  }
+  events.push({ type: `${kind}-delta`, id, text })
+  return { state: withStep, events }
+}
+
 const textDelta = (
   state: LifecycleState,
   events: StreamEvent[],
   id: ContentBlockID,
   text: string,
-): Result => {
-  const withStep = ensureStepStart(state, events)
-  if (!withStep.text.has(id)) {
-    events.push({ type: 'text-start', id })
-    withStep.text.add(id)
-  }
-  events.push({ type: 'text-delta', id, text })
-  return { state: withStep, events }
-}
+): Result => delta(state, events, id, text, 'text')
 
 const reasoningDelta = (
   state: LifecycleState,
   events: StreamEvent[],
   id: ContentBlockID,
   text: string,
-): Result => {
-  const withStep = ensureStepStart(state, events)
-  if (!withStep.reasoning.has(id)) {
-    events.push({ type: 'reasoning-start', id })
-    withStep.reasoning.add(id)
-  }
-  events.push({ type: 'reasoning-delta', id, text })
-  return { state: withStep, events }
-}
+): Result => delta(state, events, id, text, 'reasoning')
 
 const closeOpenBlocks = (state: LifecycleState, events: StreamEvent[]): void => {
   for (const id of state.reasoning) events.push({ type: 'reasoning-end', id })
@@ -60,7 +60,6 @@ const closeOpenBlocks = (state: LifecycleState, events: StreamEvent[]): void => 
 
 type FinishInput = { reason: FinishReason; usage?: Usage }
 
-/** Close any open blocks, then emit a step-finish and finish event; reset stepStarted. */
 const finish = (state: LifecycleState, events: StreamEvent[], input: FinishInput): Result => {
   const withStep = ensureStepStart(state, events)
   closeOpenBlocks(withStep, events)

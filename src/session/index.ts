@@ -1,5 +1,3 @@
-// Session layer: conversation persistence, branching, compaction, and context reconstruction.
-
 export { archiveOriginalEntries, getArchive, searchArchives } from './archive.js'
 export { forkSession, getBranches, getTree } from './branch.js'
 export {
@@ -57,20 +55,4 @@ export {
   TRASH_RETENTION_MS,
   touchTrashSeen,
 } from './trash.js'
-export type {
-  ArchiveRef,
-  BranchSummaryEntry,
-  CompactionArchive,
-  CompactionConfig,
-  CompactionEntry,
-  CompactionResult,
-  FileSnapshot,
-  HotFile,
-  MessageInput,
-  SessionEntry,
-  SessionTreeNode,
-  SquashConfig,
-  SquashEntry,
-  SteeringEntry,
-  Summarizer,
-} from './types.js'
+export type * from './types.js'

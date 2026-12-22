@@ -4,8 +4,6 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { WorkflowEntry, WorkflowModule } from './types.js'
 
-// ── security-audit ──
-
 const SECURITY_AUDIT_SOURCE = `export const meta = {
   name: 'security-audit',
   description: '并行安全审计：按目录拆分扫描 → 独立审查员交叉验证 → 汇总报告',
@@ -52,8 +50,6 @@ export default async function workflow(ctx) {
 
   return { output: summary, data: { confirmed, totalCandidates: allFindings.length } }
 }`
-
-// ── code-review ──
 
 const CODE_REVIEW_SOURCE = `export const meta = {
   name: 'code-review',
@@ -103,8 +99,6 @@ export default async function workflow(ctx) {
     data: { findings: deduped, summary: { critical, warning, info, total: deduped.length } },
   }
 }`
-
-// ── review ──
 
 const REVIEW_SOURCE = `export const meta = {
   name: 'review',
@@ -357,8 +351,6 @@ export default async function workflow(ctx) {
   }
 }`
 
-// ── migration-check ──
-
 const MIGRATION_CHECK_SOURCE = `export const meta = {
   name: 'migration-check',
   description: '迁移影响检查：分析变更的 breaking changes / deprecated / new features',
@@ -397,13 +389,6 @@ export default async function workflow(ctx) {
   }
 }`
 
-// ── factory：源码字符串 → WorkflowEntry（保证 show === run）──
-
-/**
- * 把内置工作流的源码字符串编译为 WorkflowEntry：写入临时 .js → dynamic import →
- * 取出 meta 与 default。这样 /workflow show 展示的源码就是实际执行的代码，
- * 杜绝「源码字符串」与「TS 函数」两份副本各自漂移的维护陷阱。
- */
 async function sourceToEntry(source: string): Promise<WorkflowEntry> {
   const tmpDir = mkdtempSync(join(tmpdir(), 'wf-builtin-'))
   const tmpFile = join(tmpDir, 'builtin.js')
@@ -424,12 +409,8 @@ async function sourceToEntry(source: string): Promise<WorkflowEntry> {
   }
 }
 
-/** 缓存：内置工作流只动态导入一次。 */
 let _builtinWorkflowsCache: WorkflowEntry[] | undefined
 
-/**
- * 构建全部内置工作流条目（动态导入源码字符串）。幂等、内部缓存。
- */
 async function createBuiltinWorkflows(): Promise<WorkflowEntry[]> {
   if (_builtinWorkflowsCache) return _builtinWorkflowsCache
   _builtinWorkflowsCache = await Promise.all([
@@ -441,8 +422,6 @@ async function createBuiltinWorkflows(): Promise<WorkflowEntry[]> {
   return _builtinWorkflowsCache
 }
 
-// 顶层 await：模块加载时一次性解析，使同步消费方（注册表惰性 getter、slash 回退、
-// 单元测试）无需改造即可拿到已解析的内置条目；解析失败则 fail-fast。
 const BUILTIN_WORKFLOWS: WorkflowEntry[] = await createBuiltinWorkflows()
 
 export { BUILTIN_WORKFLOWS, createBuiltinWorkflows }

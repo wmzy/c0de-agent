@@ -40,7 +40,6 @@ const placeholderStyle = css`
   line-height: 1.5;
 `
 
-/** pill 的 hover 预览浮层：展示 snippet 代码或终端引用内容。 */
 const pillTip = css`
   position: fixed;
   z-index: 50;
@@ -68,7 +67,6 @@ type Props = {
   streaming?: boolean
   hasHistory: boolean
   isEmpty: boolean
-  /** 空输入预测（assist.prediction）：非空时替代占位符渲染为灰色 ghost 文本。 */
   ghost?: string | null
   onInput: () => void
   onKeyDown: (e: KeyboardEvent) => void
@@ -81,8 +79,6 @@ function ComposerEditor(props: Props) {
     hasHistory: props.hasHistory,
   })
   const { openFile } = useFileSelection()
-  // hover tooltip：鼠标进入 snippet / terminal pill 时展示其隐藏内容。
-  // 用 ref 记录当前 hover 的 pill，避免 mouseover 重复触发 setState。
   const hoverPillRef = useRef<HTMLElement | null>(null)
   const [tip, setTip] = useState<{ content: string; x: number; y: number } | null>(null)
 
@@ -102,7 +98,6 @@ function ComposerEditor(props: Props) {
   }
 
   const handleMouseOut = (e: MouseEvent) => {
-    // relatedTarget 不在任何 snippet/terminal pill 内时才隐藏（防止 pill 内部子节点移动误触）
     const related = e.relatedTarget as HTMLElement | null
     if (
       hoverPillRef.current &&
@@ -113,7 +108,6 @@ function ComposerEditor(props: Props) {
     }
   }
 
-  // click snippet pill → 右侧打开文件并定位到起始行
   const handleClick = (e: MouseEvent) => {
     const pill = (e.target as HTMLElement).closest('[data-type="snippet"]') as HTMLElement | null
     if (!pill) return

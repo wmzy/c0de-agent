@@ -16,7 +16,6 @@ const link = css`
   }
 `
 
-/** 可点击文件路径：点击后在右侧 panel 打开预览。 */
 export function FilePathLink({ path }: { path: string }) {
   const { openFile } = useFileSelection()
   return (

@@ -19,7 +19,6 @@ describe('runInitCommand', () => {
     const path = join(tmp, '.c0de', 'config.json')
     expect(existsSync(path)).toBe(true)
     const cfg = JSON.parse(readFileSync(path, 'utf-8'))
-    // P1-3：不再固化 DEFAULT_CONFIG（providers: [] 会整体替换全局 providers）
     expect(cfg).toEqual({})
     expect(messages.join('')).toContain('Created')
   })

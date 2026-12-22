@@ -129,14 +129,12 @@ describe('mergeToolMessages', () => {
       { _tag: 'tool_result', id: 'tc1', tool: 'read', output: { _tag: 'success', output: 'x' } },
     ])
     const merged = mergeToolMessages([assistant, tool])
-    // tool 消息被并入，只剩一条 assistant
     expect(merged).toHaveLength(1)
     expect(merged[0]?.role).toBe('assistant')
     expect(merged[0]?.content).toEqual([
       { _tag: 'tool_call', id: 'tc1', tool: 'read', input: { path: 'a.ts' } },
       { _tag: 'tool_result', id: 'tc1', tool: 'read', output: { _tag: 'success', output: 'x' } },
     ])
-    // 合并后单条 assistant 经 normalizeParts 应得到一张 completed 卡（非两张）
     const blocks = normalizeParts(merged[0] as Message)
     expect(blocks).toHaveLength(1)
     expect(blocks[0]).toMatchObject({ type: 'tool', status: 'completed' })
@@ -187,9 +185,6 @@ describe('mergeToolMessages', () => {
     expect(merged[1]?.content.some((p) => p._tag === 'tool_result' && p.id === 't2')).toBe(true)
   })
 
-  // 回归：并行工具轮次的多条 tool_result 存于同一条 tool 消息时，merge 只
-  // find 首个 result——其余结果随整条消息 drop 静默丢失：时间线里对应调用
-  // 永远显示 running，结果内容人间蒸发。
   it('合并同一条 tool 消息的全部 tool_result（此前只合并首个，其余静默丢失）', () => {
     const assistant = msg('assistant', [
       { _tag: 'tool_call', id: 'c1', tool: 'read', input: { path: 'a.ts' } },
@@ -213,14 +208,11 @@ describe('mergeToolMessages', () => {
     expect(merged).toHaveLength(1)
     const content = merged[0]?.content ?? []
     expect(content.filter((p) => p._tag === 'tool_result')).toHaveLength(2)
-    // 合并后经 normalizeParts：两张 completed 卡，无 running 卡
     const blocks = normalizeParts(merged[0] as Message)
     expect(blocks).toHaveLength(2)
     expect(blocks.every((b) => b.type === 'tool' && b.status === 'completed')).toBe(true)
   })
 
-  // 回归：首个 result 无对应 call 时，此前整条消息被跳过——后续本可合并的
-  // result 一并丢失。修复后逐一处理：无主的保留、有主的合并。
   it('首个 tool_result 无主时不阻塞同消息其余结果的合并', () => {
     const assistant = msg('assistant', [{ _tag: 'tool_call', id: 'c2', tool: 'grep', input: {} }])
     const tool = msg('tool', [
@@ -238,7 +230,6 @@ describe('mergeToolMessages', () => {
       },
     ])
     const merged = mergeToolMessages([assistant, tool])
-    // assistant（合并了 c2）+ tool（保留孤儿 c1）
     expect(merged).toHaveLength(2)
     expect(merged[0]?.role).toBe('assistant')
     expect(merged[0]?.content.some((p) => p._tag === 'tool_result' && p.id === 'c2')).toBe(true)
@@ -255,18 +246,13 @@ describe('mergeToolMessages', () => {
 })
 
 describe('mergeSessionMessages', () => {
-  /** 持久化消息（服务端 id + 服务端时间戳）。 */
   function persisted(id: string, role: Message['role'], parts: MessageContent[]): Message {
     return { id, sessionId: 's', role, content: parts, tokenCount: 0, createdAt: 1000 }
   }
-  /** 乐观消息（本轮 SSE 实时归约产物：客户端 id + 客户端时间戳）。 */
   function optimistic(id: string, role: Message['role'], parts: MessageContent[]): Message {
     return { id, sessionId: 's', role, content: parts, tokenCount: 0, createdAt: 1001 }
   }
 
-  // 回归：乐观副本与服务端副本 id 不同（客户端 generateId vs 服务端 appendMessage），
-  // 历史重取（窗口聚焦 refetchOnWindowFocus / shake 应用 / 附着结束刷新）后两者
-  // 同时在列表中——整轮对话重复渲染两份。
   it('已持久化的乐观消息不重复渲染（同一轮只出现一次）', () => {
     const history = [
       persisted('u-db', 'user', [{ _tag: 'text', text: 'hello' }]),
@@ -281,8 +267,6 @@ describe('mergeSessionMessages', () => {
     expect(merged.every((m) => m.id.endsWith('-db'))).toBe(true)
   })
 
-  // thinking 不落库：乐观 assistant 含 thinking 部分时仍须与持久化副本配对，
-  // 否则每条带思考的回复都会重复一遍。
   it('乐观副本含未落库的 thinking 部分时仍能配对', () => {
     const history = [persisted('a-db', 'assistant', [{ _tag: 'text', text: 'done' }])]
     const live = [
@@ -294,8 +278,6 @@ describe('mergeSessionMessages', () => {
     expect(mergeSessionMessages(history, live)).toHaveLength(1)
   })
 
-  // 工具轮次：持久化侧是 assistant(tool_call) + 独立 tool 消息，实时侧是同一条
-  // assistant 内已配对 tool_result——两侧形态不同但属同一轮，不得重复渲染。
   it('工具轮次（实时已配对 / 历史分两条）不重复渲染且结果仍合并', () => {
     const history = [
       persisted('a-db', 'assistant', [
@@ -314,15 +296,12 @@ describe('mergeSessionMessages', () => {
     const merged = mergeSessionMessages(history, live)
     expect(merged).toHaveLength(1)
     expect(merged[0]?.id).toBe('a-db')
-    // 结果合并回 assistant：normalizeParts 得到一张 completed 卡
     expect(normalizeParts(merged[0] as Message)[0]).toMatchObject({
       type: 'tool',
       status: 'completed',
     })
   })
 
-  // 未落库的乐观消息必须保留：中断的 run 半截回复不写库（loop 在轮次结束时才
-  // 持久化 assistant），清空乐观副本会让用户已看到的半截内容凭空消失。
   it('历史中没有对应条目的乐观消息保留（中断轮次的半截回复不丢失）', () => {
     const history = [persisted('u-db', 'user', [{ _tag: 'text', text: 'run tests' }])]
     const live = [
@@ -333,8 +312,6 @@ describe('mergeSessionMessages', () => {
     expect(merged.map((m) => m.id)).toEqual(['u-db', 'a-live'])
   })
 
-  // @agent 提及：服务端在用户文本前注入派发指令后落库，内容与乐观副本不同——
-  // 不剥离前缀时该条消息每次都重复渲染。
   it('服务端注入 @agent 指令前缀的用户消息仍能配对', () => {
     const history = [
       persisted('u-db', 'user', [
@@ -345,10 +322,6 @@ describe('mergeSessionMessages', () => {
     expect(mergeSessionMessages(history, live)).toHaveLength(1)
   })
 
-  // 回归（多轮 run，真实形态由 reduceChatEvent 产出）：服务端每轮落库一条 assistant
-  // 消息，实时归约也按轮拆分后逐条配对成功——历史重取（窗口聚焦 refetchOnWindowFocus /
-  // shake 应用 / 附着结束刷新）不再把整轮回复重复渲染。实测缺陷：一次带工具的问答在
-  // refetch 后，每个正文块与工具卡都在时间线上出现两次（历史副本 + 配不上的合并副本）。
   it('多轮 run 在历史重取后不重复渲染（实时按轮拆分后逐条配对）', () => {
     let live: ChatState = {
       ...INITIAL,
@@ -385,7 +358,6 @@ describe('mergeSessionMessages', () => {
     ]
 
     const merged = mergeSessionMessages(history, live.messages)
-    // 只剩服务端副本：同一段正文只出现一次
     expect(merged.map((m) => m.id)).toEqual(['u-db', 'a1-db', 'a2-db'])
     const texts = merged.flatMap((m) =>
       m.content.flatMap((p) => (p._tag === 'text' ? [p.text] : [])),
@@ -394,7 +366,6 @@ describe('mergeSessionMessages', () => {
     expect(texts.filter((t) => t === '第二轮')).toHaveLength(1)
   })
 
-  // 相同的重复输入（同一句话发两次）：历史只落库一条时不得把两条都吞掉。
   it('重复的相同输入按数量配对，不吞掉未持久化的那条', () => {
     const history = [persisted('u1-db', 'user', [{ _tag: 'text', text: 'go' }])]
     const live = [
@@ -407,8 +378,6 @@ describe('mergeSessionMessages', () => {
   })
 })
 
-// 回归：image part 此前被整个丢弃——纯图片消息渲染成空白行，
-// 图文消息只见文字且因签名不含图片导致同一条消息在时间线上重复出现两份。
 describe('normalizeParts 图片', () => {
   const PNG =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='

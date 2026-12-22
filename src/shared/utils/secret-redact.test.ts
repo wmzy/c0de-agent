@@ -34,17 +34,14 @@ describe('redactSecretText', () => {
   })
 
   it('applies segment length thresholds at the boundary', () => {
-    // 混合段下限 12：达标整段抹除（含关键字），差一位原样保留
     expect(redactSecretText('secret_a1b2c3d4e5f6 here')).toBe('[REDACTED] here')
     expect(redactSecretText('secret_a1b2c3d4e5f here')).toBe('secret_a1b2c3d4e5f here')
-    // 纯字母段下限 16
     expect(redactSecretText('use password-abcdefghijklmnop now')).toBe('use [REDACTED] now')
     expect(redactSecretText('use password-abcdefghijklmno now')).toBe(
       'use password-abcdefghijklmno now',
     )
     expect(redactSecretText('use password-supersecretvalue here')).toBe('use [REDACTED] here')
     expect(redactSecretText('API token-abcdefghijklmnop leaked')).toBe('API [REDACTED] leaked')
-    // 纯数字段与纯字母同阈值（16）：长数字串跟在关键字后同样可疑
     expect(redactSecretText('tok-1234567890123456 ok')).toBe('[REDACTED] ok')
   })
 
@@ -58,16 +55,12 @@ describe('redactSecretText', () => {
   })
 
   it('redacts tokens embedded in URLs without mangling ordinary URLs', () => {
-    // 路径段里的 `token_` 结构照常命中：URL 专用字符（/ . : ? =）都不是 token
-    // 字符，恰好充当段界
     expect(redactSecretText('https://example.com/verify/token_aB3dEfGh1JkLmN0pQ/x')).toBe(
       'https://example.com/verify/[REDACTED]/x',
     )
-    // 固定前缀 token 出现在 query 里也不漏
     expect(
       redactSecretText('https://ci.example.com/hook?token=ghp_abcdefghijklmnopqrstuvwxyz0123'),
     ).toBe('https://ci.example.com/hook?token=[REDACTED]')
-    // 普通 URL（版本号、包路径、短段）不误伤
     const plain = 'https://registry.npmjs.org/@scope/pkg/-/pkg-1.2.3.tgz'
     expect(redactSecretText(plain)).toBe(plain)
   })
@@ -81,7 +74,6 @@ describe('redactSecretText', () => {
     )
     const plain = '这是一段普通中文备注：包含「令牌」两个字，但没有密钥。'
     expect(redactSecretText(plain)).toBe(plain)
-    // 中文紧贴标识符时，标识符仍作为一个完整区间参与扫描
     expect(redactSecretText('参见password_authentication的实现')).toBe(
       '参见password_authentication的实现',
     )
@@ -93,8 +85,6 @@ describe('redactSecretText', () => {
     expect(redactSecretText(once)).toBe(once)
   })
 
-  // 22 万字符的不间断区间：早先带尾部前瞻的正则形态在此输入上需 ~25s（逐候选
-  // 重扫尾部），单遍扫描器毫秒级返回——本用例本身即性能回归防线（超时即失败）。
   it('scans a large unbroken run without rescanning its tail', () => {
     const input = 'token_aaaa-'.repeat(20000)
     expect(redactSecretText(input)).toBe(input)

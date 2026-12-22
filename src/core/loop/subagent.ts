@@ -21,20 +21,11 @@ import { collectAssistantText } from './stream-collect.js'
 
 const logger = getLogger('core.subagent')
 
-/** 运行一个按类型派发的子 agent（spec: multi-agent-design §4.5）。
- *
- *  Host 端实现：查 agentRegistry 获取 AgentDefinition → 创建隔离子 session（agentType 记录）
- *  → 构建子 agent（专属 prompt + 受限工具集 + yield）→ 运行到 yield 或完成 → 返回结果。
- *  发射 subagent_start/subagent_end 事件供父 agent 转发（spec §4.5 step 7）。
- *  abort 链接父→子。maxRecursion 控制子 agent 能否再递归派生 task（spec §4.5 step 4）。
- *  def.isolated 时在 git worktree 中运行，结束后把 delta 自动 apply 回父仓库（spec §4.6）。
- *  request.background 时 fork 异步运行，立即返回 running（spec §4.7）。 */
 export async function runSubAgent(
   deps: LoopDeps,
   parent: AgentState,
   request: SubAgentRequest,
 ): Promise<SubAgentResult> {
-  // 1. 查 agent 类型
   if (!deps.agentRegistry) {
     return { _tag: 'error', error: 'task tool unavailable: no agent registry is wired' }
   }
@@ -52,7 +43,6 @@ export async function runSubAgent(
   const childId = generateId()
   const yielded: unknown[] = []
 
-  // 发射 subagent_start 事件（spec §4.5 step 7）
   deps._subagentEventSink?.({
     _tag: 'subagent_start',
     childId,
@@ -61,8 +51,6 @@ export async function runSubAgent(
     background: request.background ?? false,
   })
 
-  // 2. 创建子 session（记录 agentType；parentId 挂到父会话——树内嵌套、
-  //    删除父会话时级联，不再是游离根节点）
   let childSession: Session
   try {
     childSession = await createSession(
@@ -80,7 +68,6 @@ export async function runSubAgent(
     return { _tag: 'error', error: errorMessage(e) }
   }
 
-  // 3. worktree 隔离（isolated agent）：失败回退共享 cwd
   let worktreePath: string | undefined
   if (def.isolated) {
     try {
@@ -93,15 +80,8 @@ export async function runSubAgent(
   }
   const childCwd = worktreePath ?? deps.cwd
 
-  // 4. 构建子 agent 配置：工具集隔离 + 模型覆盖 + 递归限制 + yield
   const parentDepth = deps._subagentDepth ?? 0
   const childDepth = parentDepth + 1
-  // P1/P2-5：子 agent 工具集无条件取交集（def.tools ∩ 父工具集）——父工具集
-  // 已统一为 resolveEnabledToolNames 的配置解析结果（chat 主 run、CLI print、
-  // 工作流 runner 三处同口径），config.tools.enabled 的 fail-closed 语义对一切
-  // 派生路径成立：全禁时交集为空，子 agent 仅持 yield，写/执行能力不再被
-  // def 固定名单绕过。此前 length>0 例外为工作流 runner 恒 tools=[] 而设，
-  // 子 agent 因而拿到全套固定名单——现 runner 传解析结果，例外不再需要。
   const declaredTools = def.tools
     ? def.tools.filter((t) => parent.config.tools.includes(t))
     : parent.config.tools
@@ -111,17 +91,12 @@ export async function runSubAgent(
   const childConfig = {
     ...parent.config,
     systemPrompt: def.systemPrompt,
-    // 子 agent 走整段 systemPrompt 替换，清除父的 role override 避免干扰
     agentRolePrompt: undefined,
     tools: childTools,
     ...(def.model ? { model: def.model } : {}),
     ...(request.model ? { model: request.model } : {}),
   }
 
-  // 子 agent 的 deps：覆盖 cwd（worktree）+ 注入 yield 收集器 + 递归深度。
-  // yield 收集器对 def.outputSchema 做 JSON Schema 校验（spec: multi-agent-design
-  // §4.5 声明但从未消费）：不合法抛错 → yield 工具折成 error 反馈给模型，模型可
-  // 修正后重试；合法才入收集数组（最终作为 task 结果 data 回传父 agent）。
   const childDeps: LoopDeps = {
     ...deps,
     cwd: childCwd,
@@ -141,20 +116,8 @@ export async function runSubAgent(
   }
 
   const childState = await createAgent(childSession, childConfig, childDeps)
-  // 继承父 agent 的「预算已确认超支」标记：父 run 已因预算暂停、用户点「恢复」
-  // 继续后，子 agent 不应再因同一预算超支提前中止（用户已知情继续）；父未超支
-  // 时标记为 undefined，子 agent 自跑其 loop 仍会按轮次独立检查预算。
   childState.budgetPauseTriggered = parent.budgetPauseTriggered
 
-  // abort 链接：父 abort 则子 abort。
-  // 必须走 abortAgent（= abort signal + 把 running/paused 清成 stopped）而非裸
-  // abortController.abort()：子 run 可能正停在暂停点（权限超时/预算暂停会级联暂停
-  // 子 run），signal-only 中止不清 status，子 loop 的暂停等待永远不返回——子 run
-  // 槽位泄漏、父 run 的工具批次（task 工具 await）永不返回。
-  // 监听器在子 run 结束时摘除（见 runBody 的 finally）：{ once: true } 只在真的
-  // 触发 abort 时自动摘除，正常完成的子 run（绝大多数）从不触发——父 run 级
-  // signal 上每派发一个子 agent 就留一个监听器，累积到 11 个即触发 Node 的
-  // MaxListenersExceededWarning，闭包也随 signal 活到父 run 结束。
   const onParentAbort = (): void => abortAgent(childState)
   if (parent.abortController.signal.aborted) {
     abortAgent(childState)
@@ -162,10 +125,6 @@ export async function runSubAgent(
     parent.abortController.signal.addEventListener('abort', onParentAbort, { once: true })
   }
 
-  // P1：把子 run（同步 + 后台）注册进宿主 run 跟踪器（Web=agentManager）。
-  // 此前子 run 完全游离：暂停（权限超时/用户/预算）、热更新 pauseAll、
-  // 删除父会话的中止级联、更新影响面列表全部绕过后台子 agent。
-  // 注册必须先于 dispatch：background 路径「返回 running」时子 run 已可被控制。
   const unregisterChild = deps.registerChildRun?.({
     sessionId: childSession.id,
     parentSessionId: parent.session.id,
@@ -174,20 +133,15 @@ export async function runSubAgent(
     deps: childDeps,
   })
 
-  // 实际运行子 agent 的内部函数（sync 与 background 共用）。
-  // 无论正常完成/出错/被中止，finally 中注销宿主注册，避免 run 槽位泄漏。
   const runBody = async (): Promise<SubAgentResult> => {
     try {
       return await runChildBody(childState, childDeps, childSession, title, worktreePath)
     } finally {
-      // 子 run 结束即摘除父 signal 上的 abort 联动监听器（background 路径在此前
-      // 一直保留——子 run 仍在跑时父 abort 必须仍能级联，故只能在此摘除）。
       parent.abortController.signal.removeEventListener('abort', onParentAbort)
       unregisterChild?.()
     }
   }
 
-  // 子 agent loop 执行体：运行 loop → worktree delta 回传 → 发射结束事件。
   const runChildBody = async (
     childState: AgentState,
     childDeps: LoopDeps,
@@ -195,7 +149,6 @@ export async function runSubAgent(
     title: string,
     worktreePath: string | undefined,
   ): Promise<SubAgentResult> => {
-    // 运行子 agent loop
     const childPrompt = request.context
       ? `CONTEXT\n${request.context}\n\nASSIGNMENT\n${request.prompt}`
       : request.prompt
@@ -209,11 +162,6 @@ export async function runSubAgent(
       )) {
         events.push(ev)
       }
-      // 终态错误归纳：任一 error 事件即失败，unexpected/provider 取 message、
-      // 其余取 tag 字符串，末个为准——与 print 模式「仅 unexpected 抛出」口径
-      // 刻意不同（子 run 必须把失败如实带回父 agent），保留本地不并入
-      // stream-collect。提取放在 try 内（流正常结束后才跑）：流本身抛错时
-      // 走 catch 的 errorMessage 兜底，不被事件内错误覆盖。
       for (const ev of events) {
         if (ev._tag === 'error') {
           const e = ev.error
@@ -225,7 +173,6 @@ export async function runSubAgent(
     }
     const text = collectAssistantText(events)
 
-    // 5. worktree 回传：仅成功时把 delta apply 回父仓库（spec §4.6）；无论成败都清理 worktree
     if (worktreePath) {
       if (errMsg === null) {
         try {
@@ -240,7 +187,6 @@ export async function runSubAgent(
 
     const success = errMsg === null
 
-    // 发射 subagent_end 事件（spec §4.5 step 7）
     deps._subagentEventSink?.({
       _tag: 'subagent_end',
       childId,
@@ -261,13 +207,8 @@ export async function runSubAgent(
     }
   }
 
-  // 6. background 模式：fork 异步运行，立即返回 running；完成时向父 session 注入合成通知
   if (request.background) {
     const jobId = childSession.id
-    // P2：落库 running 标记——进程崩溃后 markDeadBackgroundJobs 可识别悬空任务
-    // 并给父会话发失败通知（此前仅内存 jobId，重启即静默丢失）。
-    // 此写 await 完成再返回：保证「返回 running」时 DB 已记录；同时避免与
-    // 子 loop 的并发写入叠加。
     await updateSessionLastRun(deps.db, childSession.id, {
       status: 'running',
       agentName: request.agentType,
@@ -275,9 +216,6 @@ export async function runSubAgent(
     }).catch(() => {})
     void runBody()
       .then(async (result) => {
-        // 无论成败都置 completed：任务已终结，状态体现在合成通知里。
-        // 顺序 await（不并发发起）：PGLite WASM 对同实例并发查询会忙等，
-        // 与 appendMessage 并发叠加曾导致 100% CPU 自旋（loop.test.ts 复现）。
         await updateSessionLastRun(deps.db, childSession.id, {
           status: 'completed',
           agentName: request.agentType,
@@ -294,12 +232,10 @@ export async function runSubAgent(
           role: 'user',
           content: [{ _tag: 'text', text: synthetic }],
         }).catch((e) => {
-          // 通知消息持久化失败：任务已算完但父 session 收不到完成通知——记录避免静默丢失。
           logger.warn(`[subagent] background 通知消息持久化失败: ${errorMessage(e)}`)
         })
       })
       .catch((e) => {
-        // background 子 agent 执行或合成失败：父 session 永远收不到结果，记录避免静默丢失。
         logger.warn(`[subagent] background 子 agent 执行失败: ${errorMessage(e)}`)
       })
     return { _tag: 'running', jobId, sessionId: childSession.id }
@@ -307,16 +243,9 @@ export async function runSubAgent(
 
   return runBody()
 }
-/** 子 agent 并发上限的默认值与上限。
- *  配置项 config.agents.subagentConcurrency 经 normalizeSubagentConcurrency 归一化；
- *  上限 10 防配置面（手改/克隆仓库自带）把并发推到宿主无法承受（每个子 agent 都是
- *  独立 session + LLM 调用 + DB 写）。 */
 const DEFAULT_SUBAGENT_CONCURRENCY = 3
 const MAX_SUBAGENT_CONCURRENCY = 10
 
-/** 归一化子 agent 并发上限：缺失/非有限/<1 回落默认 3，上限钳到 10。
- *  与 ToolDef.timeout / clampTimerDelay 同口径——配置面的退化值不得让派发失控
- *  （0 或负数会让并发池退化成「一个都不跑」）。 */
 export function normalizeSubagentConcurrency(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value) || value < 1) {
     return DEFAULT_SUBAGENT_CONCURRENCY
@@ -324,20 +253,8 @@ export function normalizeSubagentConcurrency(value: number | undefined): number 
   return Math.min(Math.trunc(value), MAX_SUBAGENT_CONCURRENCY)
 }
 
-/** 单任务派发函数（批量派发的注入点：工作流宿主自带 runner 时无需经 deps 组装）。 */
 type SubAgentRunner = (request: SubAgentRequest) => Promise<SubAgentResult>
 
-/**
- * 批量派发子 agent（task 工具批量模式 / 工作流 ctx.runSubagents 共用）。
- *
- * - 并发上限取 config.agents.subagentConcurrency（默认 3）——此前 task 工具批量模式
- *   逐个 await（墙钟时间线性叠加，与工具描述的 "Launch multiple agents concurrently"
- *   相悖），工作流侧则硬编码 3（配置项形同虚设）。
- * - 结果与入参顺序一一对应，绝不出现空洞：未启动的任务（abort）填 error 结果，
- *   调用方无需再处理 undefined。
- * - 单个任务失败隔离（抛错/error 结果都收敛为 error），不 fail-fast 终止兄弟任务。
- * - abort（父 run 中止）取消尚未启动的任务。
- */
 export async function runSubAgents(
   deps: LoopDeps,
   parent: AgentState,
@@ -353,7 +270,6 @@ export async function runSubAgents(
       try {
         return await runOne(request)
       } catch (e) {
-        // 隔离单个任务的异常：不向上抛，避免 fail-fast 终止尚未启动的兄弟任务
         return { _tag: 'error' as const, error: errorMessage(e) }
       }
     },

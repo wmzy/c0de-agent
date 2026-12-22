@@ -26,18 +26,12 @@ const queryClient = new QueryClient({
   },
 })
 
-// 路由 baseUrl 与 vite base 同一事实源（painless 同款）：绝对 base 剥尾斜杠作
-// 前缀；相对 base（dev/可移植部署）→ 空串原样匹配。不接时子路径部署的 SPA
-// 全路径失配 → notFound。
 const routerBaseUrl = import.meta.env.BASE_URL.startsWith('/')
   ? import.meta.env.BASE_URL.slice(0, -1)
   : ''
 
 export function App() {
-  // P2-16：API 401 → 显示新设备配对流程；已授权设备轮询待审批配对。
   const [authRequired, setAuthRequired] = useState(false)
-  // 配对弹层被用户收起（Escape / 关闭按钮 / 点遮罩）。与 authRequired 分开：
-  // 收起只影响可见性，401 再来时仍会重新展示，用户不必刷新页面。
   const [pairingDismissed, setPairingDismissed] = useState(false)
   useEffect(() => {
     const onAuthRequired = () => {
@@ -48,8 +42,6 @@ export function App() {
     return () => window.removeEventListener('c0de-auth-required', onAuthRequired)
   }, [])
 
-  // Esc 等价于「关闭」：模态必须能被键盘用户关掉（与 PairingView 的审批弹层
-  // 经 useEscapeOnDocument 同一实现）。
   useEscapeOnDocument(authRequired && !pairingDismissed, () => setPairingDismissed(true))
 
   return (
@@ -57,9 +49,6 @@ export function App() {
       <ThemeProvider>
         <ConfigProvider>
           <LocaleProvider strings={zhCN}>
-            {/* ToastContainer：命令式 toast() 的渲染宿主（fixed 堆栈在子树之后），
-             *  须在 LocaleProvider 内以取到 zhCN 的 toast 文案。
-             *  maxCount 限制堆叠（高频触发点如复制按钮不会刷屏）。 */}
             <ToastContainer maxCount={3}>
               <HistoryRouter
                 routes={routes}
@@ -92,7 +81,6 @@ const appShell = css`
   height: 100dvh;
 `
 
-/* P1-3：首设备注册一次性确认条（sessionStorage 标记，注册后刷新展示一次）。 */
 const FIRST_DEVICE_KEY = 'c0de-auth-registered'
 
 const deviceNotice = css`
@@ -118,7 +106,6 @@ const deviceNotice = css`
   }
 `
 
-/** 展示首设备注册结果：用户可核对注册的确实是本浏览器（先到先得竞态的可见性补偿）。 */
 function FirstDeviceNotice() {
   const [name, setName] = useState<string | null>(() => sessionGet(FIRST_DEVICE_KEY))
   if (!name) return null

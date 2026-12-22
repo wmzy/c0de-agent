@@ -28,7 +28,6 @@ import { SSE_HEARTBEAT_INTERVAL_MS, startHeartbeat } from '../util/sse.js'
 import { createChatRoute } from './chat.js'
 import { createCommandsRoute } from './commands.js'
 
-/** 模拟 chatStream：返回简单的文本 + done。 */
 function mockChatStream(): AsyncGenerator<StreamChunk> {
   return (async function* (): AsyncGenerator<StreamChunk> {
     yield { _tag: 'text', text: 'Hello' }
@@ -61,7 +60,6 @@ async function setup(opts: { cwd?: string } = {}) {
   return { app, ctx, sessionId: session.id }
 }
 
-/** 从 SSE 响应中解析事件。 */
 function parseSSEEvents(text: string): { event: string; data: string }[] {
   const events: { event: string; data: string }[] = []
   const blocks = text.split('\n\n')
@@ -101,10 +99,6 @@ describe('chat route (SSE)', () => {
     expect(res.status).toBe(400)
   })
 
-  // 回归：body 字段类型未经校验——message 非字符串（number/object）通过
-  // 「!message」检查后经 parseSlashInput 的 .trim() 击穿 500；images 数组条目
-  // 非对象/缺字段会 TypeError 500，或把缺 mediaType/data 的「毒化」图片消息
-  // 持久化进会话（后续每轮上下文重建都携带破损图片，provider 恒 400）。
   it('message 非字符串 → 400（而非 .trim TypeError 500）', async () => {
     const { app, sessionId } = await setup()
     const res = await app.request('/', {
@@ -235,8 +229,6 @@ describe('chat route (SSE)', () => {
     const text = await res.text()
     const events = parseSSEEvents(text)
     expect(events.some((e) => e.event === 'done')).toBe(true)
-    // P1 修复断言：run 持久化的 LLM 段记录实际生效工具集——
-    // plan 是只读集（read/grep/glob），bash/write/edit 不得出现。
     const segs = await getLLMSegments(ctx.db, sessionId)
     const toolNames = new Set((segs[0]?.tools ?? []).map((t) => t.name))
     expect(toolNames.has('read')).toBe(true)
@@ -277,7 +269,6 @@ describe('chat route (SSE)', () => {
       }),
     })
     expect(res.status).toBe(200)
-    // mockChatStream 不暴露 message，但 200 + done 表示注入未报错
     const text = await res.text()
     const events = parseSSEEvents(text)
     expect(events.some((e) => e.event === 'done')).toBe(true)
@@ -334,16 +325,14 @@ describe('chat route (SSE)', () => {
 
   it('POST / 模型变更且未确认 → 409 SEGMENT_BREAK_REQUIRED（含 activeSegment）', async () => {
     const { app, sessionId } = await setup()
-    // 第一条消息建立首段（默认模型）
     const first = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId, message: 'hi' }),
     })
     expect(first.status).toBe(200)
-    await first.text() // 消费流，驱动 saveLLMSegments
+    await first.text()
 
-    // 第二条消息切换模型、不带 confirmSegmentBreak → 409
     const res = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -359,7 +348,6 @@ describe('chat route (SSE)', () => {
 
   it('POST / 会话已有活跃 run → 409 RUN_ACTIVE', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 模拟进行中的 run（伪造最小 state/deps 直接占位 agentManager）
     ctx.agentManager.register({
       sessionId,
       state: {} as never,
@@ -390,13 +378,8 @@ describe('chat route (SSE)', () => {
     }
   })
 
-  // P0-4 竞态回归：旧实现守卫用 get 检查、真正 register 在 SSE 回调内，中间隔
-  // 多个 await，双发 POST 均通过守卫后后注册覆盖前者（runs.set），且 A 结束时
-  // unregister 误删仍在跑的 B。现守卫为同步原子占位 tryAcquire。
   it('POST / 同 sessionId 连发两次：第一个占住后第二个必 409 RUN_ACTIVE', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 第一个请求：handler 返回 SSE Response 前已同步完成占位（流未消费、
-    // register 未执行即可被第二个请求观测到）
     const first = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -404,7 +387,6 @@ describe('chat route (SSE)', () => {
     })
     expect(first.status).toBe(200)
 
-    // 第二个请求在第一个 run 仍在进行（流未消费）时到达 → 409，不得开第二股流
     const second = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -414,7 +396,6 @@ describe('chat route (SSE)', () => {
     const body = (await second.json()) as { error: { code: string } }
     expect(body.error.code).toBe('RUN_ACTIVE')
 
-    // 消费第一个流至结束：占位/run 释放，会话不被锁死，可再次对话
     await first.text()
     expect(ctx.agentManager.get(sessionId)).toBeUndefined()
     const third = await app.request('/', {
@@ -437,7 +418,6 @@ describe('chat route (SSE)', () => {
     expect(ctx.agentManager.isStarting(sessionId)).toBe(false)
     expect(ctx.agentManager.get(sessionId)).toBeUndefined()
 
-    // 紧随其后的正常请求可成功（占位未泄漏）
     const ok = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -449,7 +429,6 @@ describe('chat route (SSE)', () => {
 
   it('POST / SEGMENT_BREAK_REQUIRED 409 时同样释放占位', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 第一条消息建立首段
     const first = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -457,7 +436,6 @@ describe('chat route (SSE)', () => {
     })
     await first.text()
 
-    // 换模型不带确认 → 占位后提前 409 返回
     const brk = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -466,7 +444,6 @@ describe('chat route (SSE)', () => {
     expect(brk.status).toBe(409)
     expect(ctx.agentManager.isStarting(sessionId)).toBe(false)
 
-    // 占位已释放：原模型继续对话不受影响
     const again = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -503,8 +480,6 @@ describe('chat route (SSE)', () => {
     expect(segs[1]?.trigger).toBe('model_change')
   })
 
-  // Web 前端 ToolToggle 全选（不带 tools 字段）时，后端回退 config.tools.enabled 默认集。
-  // 默认集为 ['*']（通配 = 全部注册工具）；显式空数组才是「无工具」（fail-closed）。
   it('POST / 不带 tools 时启用全部注册工具（默认 enabled:["*"]）', async () => {
     const db = dbHandle
     const session = await createSession(db, 'Test')
@@ -519,16 +494,11 @@ describe('chat route (SSE)', () => {
     const res = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      // 不带 tools 字段，模拟前端 ToolToggle 全选状态
       body: JSON.stringify({ sessionId: session.id, message: 'hi' }),
     })
     expect(res.status).toBe(200)
-    // 消费完整 SSE 流，驱动 agentLoop 执行到 saveLLMSegments
     await res.text()
 
-    // loop 持久化的 segment.tools 即发送给 LLM 的工具定义；不带 tools 时启用全部注册工具。
-    // P3-7：测试会话未绑定项目 → 项目绑定工具（kanban，store 按项目注入）被剔除；
-    // 项目绑定会话保留 kanban 的对称用例见下一测试。
     const segments = await getLLMSegments(db, session.id)
     expect(segments).toHaveLength(1)
     const toolNames = segments[0]?.tools.map((t) => t.name).sort()
@@ -553,8 +523,6 @@ describe('chat route (SSE)', () => {
     const dir = mkdtempSync(join(tmpdir(), 'c0de-kanban-tool-'))
     const db = dbHandle
     const project = await fromDirectory(db, dir)
-    // 未信任项目叠加全局权限风险（globalPermissionRiskItems）即触发 TRUST_REQUIRED
-    // 门禁——先显式信任（真实 HOME 的全局配置可能含 auto 权限）。
     await trustProject(db, project.id)
     const session = await createSession(db, 'WithProject', project.id)
     const ctx = createServerContext({
@@ -606,9 +574,6 @@ describe('chat route (SSE)', () => {
     expect(toolNames).toContain('read')
   })
 
-  // 回归：catch 块必须发送 done 事件，否则前端 isStreaming 永远不会变 false。
-  // 此前 catch 块只发 error 不发 done，依赖前端 gotError 回退——
-  // 若 error 事件也因流关闭而丢失，前端会永远卡在 streaming 态。
   it('POST / chatStream 抛错时 SSE 流仍以 done 结束', async () => {
     const db = dbHandle
     const session = await createSession(db, 'Test')
@@ -632,9 +597,7 @@ describe('chat route (SSE)', () => {
     expect(res.status).toBe(200)
     const events = parseSSEEvents(await res.text())
     const types = events.map((e) => e.event)
-    // error 事件应被发送
     expect(types).toContain('error')
-    // done 事件必须在 error 之后发送（catch 块补发）
     expect(types).toContain('done')
     const errorIdx = types.indexOf('error')
     const doneIdx = types.indexOf('done')
@@ -719,7 +682,6 @@ describe('chat route (SSE)', () => {
     ).rejects.toThrow(/WORKTREE_MISSING/)
   })
 
-  // 斜杠命令拦截（spec §3.8）：/help 等命令在服务端执行，返回结果文本而非启动 agent
   it('/help 命令返回命令列表文本，不启动 agent', async () => {
     const { app, sessionId } = await setup()
     const res = await app.request('/', {
@@ -741,7 +703,6 @@ describe('chat route (SSE)', () => {
 
   it('/clear --yes 清空当前会话消息后返回成功', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 先放一条消息
     await appendMessage(ctx.db, sessionId, {
       role: 'user',
       content: [{ _tag: 'text', text: 'hello' }],
@@ -760,7 +721,6 @@ describe('chat route (SSE)', () => {
       .map((e) => JSON.parse(e.data).text as string)
       .join('')
     expect(text).toContain('已清空')
-    // 消息已被清除
     expect(await getEntries(ctx.db, sessionId)).toHaveLength(0)
   })
 
@@ -813,7 +773,6 @@ describe('chat route (SSE)', () => {
     expect(res.status).toBe(200)
     const events = parseSSEEvents(await res.text())
     const types = events.map((e) => e.event)
-    // 回退到 agent 路径：mockChatStream 会产出 'Hello' 文本 + done
     expect(types).toContain('text_delta')
     expect(types).toContain('done')
     const text = events
@@ -846,12 +805,10 @@ describe('chat route (control endpoints)', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionId }),
       })
-    // 没有活跃 run：标记原样保留（进程重启后的 run 重建仍要消费它）
     expect(((await (await abortOf()).json()) as { aborted: boolean }).aborted).toBe(false)
     expect((await getSession(dbHandle as DB, sessionId))?.metadata.budgetPauseReason).toBe(
       'monthly budget exceeded',
     )
-    // 中止了活跃 run（如 CLI 客户端模式对预算暂停 run 的 abort）：标记必须清掉
     vi.spyOn(ctx.agentManager, 'abort').mockReturnValue(true)
     expect(((await (await abortOf()).json()) as { aborted: boolean }).aborted).toBe(true)
     expect(
@@ -859,11 +816,8 @@ describe('chat route (control endpoints)', () => {
     ).toBeUndefined()
   })
 
-  // P0-4：占位期间（tryAcquire 后、register 前）run 尚无 state，控制端点
-  // 返回明确 409 RUN_STARTING，而非静默 false 或崩溃。
   it('占位期间 abort/pause/resume/steer 返回 409 RUN_STARTING', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 预置占位：模拟 POST 已通过并发守卫、SSE 回调尚未 register 的窗口
     expect(ctx.agentManager.tryAcquire(sessionId)).toBe(true)
 
     const cases: Array<[string, Record<string, string>]> = [
@@ -883,7 +837,6 @@ describe('chat route (control endpoints)', () => {
       expect(json.error.code).toBe('RUN_STARTING')
     }
 
-    // 占位释放后恢复原行为（200 + false）
     ctx.agentManager.unregister(sessionId)
     const res = await app.request('/abort', {
       method: 'POST',
@@ -983,7 +936,6 @@ describe('chat route (control endpoints)', () => {
     })
     expect(res.status).toBe(200)
     expect(((await res.json()) as { steered: boolean }).steered).toBe(true)
-    // 指令已注入 workflow run 的 steering 队列（路由到 busy 映射的工作流会话）
     const wfRun = ctx.agentManager.get(wfSession.id)
     expect(wfRun).toBeDefined()
     const steeringQueue = (wfRun?.state as { steeringQueue: string[] } | undefined)?.steeringQueue
@@ -1051,7 +1003,7 @@ describe('POST / 多模态与文件上下文', () => {
       }),
     })
     expect(res.status).toBe(200)
-    await res.text() // 消费 SSE 流
+    await res.text()
     const entries = await getEntries(ctx.db, sessionId)
     const userMsg = entries.find((e) => !('_tag' in e) && e.role === 'user')
     expect(userMsg).toBeTruthy()
@@ -1072,7 +1024,7 @@ describe('POST / 多模态与文件上下文', () => {
       }),
     })
     expect(res.status).toBe(200)
-    await res.text() // 消费 SSE 流
+    await res.text()
     const entries = await getEntries(ctx.db, sessionId)
     const userMsg = entries.find((e) => !('_tag' in e) && e.role === 'user')
     expect(userMsg).toBeTruthy()
@@ -1136,7 +1088,6 @@ describe('commands route', () => {
 })
 
 describe('workflowz 关键词 steering 注入', () => {
-  /** 构造捕获 chatStream：记录 request.messages 供断言 steering 内容。 */
   function makeCapturingStream(captured: Array<{ role: string; content: unknown }>) {
     return (
       _ctx: unknown,
@@ -1163,7 +1114,6 @@ describe('workflowz 关键词 steering 注入', () => {
   it('workflowz 消息注入含已注册工作流名的 steering system 消息', async () => {
     const { app, ctx, sessionId, captured } = await setupWithCapture()
 
-    // 注册自定义工作流，使 steering 通知包含可辨识的名字
     const customWf: WorkflowEntry = {
       meta: {
         name: 'test-steering-wf',
@@ -1180,9 +1130,8 @@ describe('workflowz 关键词 steering 注入', () => {
       body: JSON.stringify({ sessionId, message: '请 workflowz 帮我分析这段代码' }),
     })
     expect(res.status).toBe(200)
-    await res.text() // 消费 SSE 流
+    await res.text()
 
-    // steering system 消息含 workflow-notice + 自定义工作流名
     const steeringMsgs = captured.filter(
       (m) =>
         m.role === 'system' &&
@@ -1193,7 +1142,6 @@ describe('workflowz 关键词 steering 注入', () => {
     const notice = String(steeringMsgs[0]?.content)
     expect(notice).toContain('test-steering-wf')
     expect(notice).toContain('A custom workflow for steering injection test')
-    // 也应包含 builtin 工作流（registry → wfList 映射完整性）
     expect(notice).toContain('security-audit')
   })
 
@@ -1253,15 +1201,13 @@ describe('SSE 心跳', () => {
 
       stop()
       await vi.advanceTimersByTimeAsync(60_000)
-      expect(writeSSE).toHaveBeenCalledTimes(2) // stop 后不再发送
+      expect(writeSSE).toHaveBeenCalledTimes(2)
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('心跳间隔严格小于前端 90s 静默看门狗（防长任务误杀）', () => {
-    // web/services/chat.ts 看门狗 90_000ms；心跳必须远小于它，
-    // 否则 bash 120s 上限/权限 5 分钟/子 agent 长跑期间连接仍会被误杀。
     expect(SSE_HEARTBEAT_INTERVAL_MS).toBeLessThan(90_000)
     expect(90_000 / SSE_HEARTBEAT_INTERVAL_MS).toBeGreaterThanOrEqual(3)
   })
@@ -1275,15 +1221,11 @@ describe('P0-2 项目信任门禁', () => {
       rmSync(tmpDir, { recursive: true, force: true })
       tmpDir = undefined
     }
-    // 恢复 HOME，避免隔离配置泄漏到同 worker 的其他测试。
     if (prevHome === undefined) delete process.env.HOME
     else process.env.HOME = prevHome
     prevHome = undefined
   })
 
-  /** 建临时项目目录（含 .c0de/config.json）+ 注册项目 + 绑定会话。
-   *  将 HOME 指向临时空目录以隔离全局配置（否则用户 ~/.c0de/config.json 的 auto
-   *  会渗入门禁判定）；globalConfig 提供时写入隔离 HOME 的 .c0de/config.json。 */
   async function setupTrustScenario(
     projectConfig: Record<string, unknown>,
     globalConfig?: Record<string, unknown>,
@@ -1329,7 +1271,6 @@ describe('P0-2 项目信任门禁', () => {
     expect(firstBody.error.details.projectId).toBe(projectId)
     expect(firstBody.error.details.items.map((i) => i.kind)).toContain('permission-auto')
 
-    // 信任后（一次性）→ 放行
     await trustProject(dbHandle as DB, projectId)
     const second = await app.request('/', {
       method: 'POST',
@@ -1360,7 +1301,6 @@ describe('P0-2 项目信任门禁', () => {
       JSON.stringify({ permission: { defaultMode: 'default' } }),
       'utf-8',
     )
-    // 未注册目录上的无归属会话（CLI 在未注册目录发起的形态：只有 worktreePath）
     const db = dbHandle
     const risky = await createSession(
       db,
@@ -1395,7 +1335,6 @@ describe('P0-2 项目信任门禁', () => {
     const body = (await blocked.json()) as { error: { code: string; message: string } }
     expect(body.error.code).toBe('TRUST_REQUIRED')
     expect(body.error.message).toContain('c0de trust')
-    // 目录无风险项：未绑定会话照常对话
     const allowed = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1477,7 +1416,6 @@ describe('P0-2 项目信任门禁', () => {
     })
     await trustProject(dbHandle as DB, projectId)
 
-    // 模拟仓库 git pull 后新增插件风险键：指纹漂移 → 门禁复发，而非永久信任。
     await writeFile(
       join(tmpDir as string, 'proj', '.c0de', 'config.json'),
       JSON.stringify({
@@ -1538,14 +1476,12 @@ describe('/workflow run 专用斜杠通道', () => {
     const all = await listAllSessions(dbHandle as DB)
     const wfSession = all.find((s) => s.agentType === 'workflow')
     expect(wfSession).toBeTruthy()
-    // 标题含时间戳：多次运行在会话树中可区分
     expect(wfSession?.title).toMatch(/^workflow:slash-wf \d{2}-\d{2} \d{2}:\d{2}$/)
     expect(wfSession?.projectId).toBeNull()
   })
 
   it('P1-3：继续对话的 workflow 会话升级为持久（agentType 清除，不再被临时清理）', async () => {
     const { app } = await setup()
-    // 构造一个 workflow 会话（如工作流运行后用户在树中可见的那个）
     const wfSession = await createSession(
       dbHandle as DB,
       'workflow:slash-wf 09-19 12:00',
@@ -1556,7 +1492,6 @@ describe('/workflow run 专用斜杠通道', () => {
       process.cwd(),
       { workflowName: 'slash-wf' },
     )
-    // 用户在该工作流会话里继续追问 → 应升级为持久会话
     const res = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1565,7 +1500,6 @@ describe('/workflow run 专用斜杠通道', () => {
     expect(res.status).toBe(200)
     const upgraded = await getSession(dbHandle as DB, wfSession.id)
     expect(upgraded?.agentType).toBeNull()
-    // 原会话 id 保持不变（升级不改身份）
     expect(upgraded?.id).toBe(wfSession.id)
   })
 
@@ -1586,7 +1520,6 @@ describe('/workflow run 专用斜杠通道', () => {
       body: JSON.stringify({ sessionId: cliSession.id, message: '继续' }),
     })
     expect(res.status).toBe(200)
-    // 此前只有本地 print --continue 升级；远程续接后仍是 print → Web 树不可见且 30 天后被临时清理
     expect((await getSession(dbHandle as DB, cliSession.id))?.agentType).toBeNull()
   })
 
@@ -1620,7 +1553,6 @@ describe('/workflow run 专用斜杠通道', () => {
   it('同一作用域已有工作流执行 → 409 RUN_ACTIVE 且不产生孤儿会话（并发守卫）', async () => {
     const { app, ctx, sessionId } = await setup()
     ctx.workflowRegistry?.register(TRIVIAL_WF)
-    // 模拟同项目已有进行中的工作流运行（无 projectId 会话按目录为作用域）
     ctx.workflowBusyByScope.set(`dir:${ctx.cwd}`, 'wf-running')
 
     const res = await app.request('/', {
@@ -1632,14 +1564,12 @@ describe('/workflow run 专用斜杠通道', () => {
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('RUN_ACTIVE')
 
-    // 守卫先于 createSession：不残留空工作流会话行
     const all = await listAllSessions(dbHandle as DB)
     expect(all.filter((s) => s.agentType === 'workflow')).toHaveLength(0)
   })
 
   it('工作流运行期间同会话发普通消息 → 409 RUN_ACTIVE（对称拦截）', async () => {
     const { app, ctx, sessionId } = await setup()
-    // 该会话有进行中的工作流（发起会话 → 工作流会话映射）
     ctx.workflowBusyBySession.set(sessionId, 'wf-running')
 
     const res = await app.request('/', {
@@ -1655,9 +1585,6 @@ describe('/workflow run 专用斜杠通道', () => {
   it('工作流运行期间同会话再发 /workflow run → chat 层 409 RUN_ACTIVE（并发工作流拦截）', async () => {
     const { app, ctx, sessionId } = await setup()
     ctx.workflowRegistry?.register(TRIVIAL_WF)
-    // 该会话已有进行中的工作流：此前斜杠通道内联守卫只查 agentManager 两腿，
-    // 漏 workflowBusyBySession——第二次 /workflow run 穿透到 scope 守卫之外
-    // 直接并发执行（同会话权限弹窗/预算混淆）。
     ctx.workflowBusyBySession.set(sessionId, 'wf-running')
 
     const res = await app.request('/', {
@@ -1669,7 +1596,6 @@ describe('/workflow run 专用斜杠通道', () => {
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('RUN_ACTIVE')
 
-    // 守卫先于 createSession：不残留空工作流会话行
     const all = await listAllSessions(dbHandle as DB)
     expect(all.filter((s) => s.agentType === 'workflow')).toHaveLength(0)
   })
@@ -1677,7 +1603,6 @@ describe('/workflow run 专用斜杠通道', () => {
   it('启动占位期（tryAcquire 后）发 /workflow run → 409 RUN_STARTING（与变更型操作同口径）', async () => {
     const { app, ctx, sessionId } = await setup()
     ctx.workflowRegistry?.register(TRIVIAL_WF)
-    // 模拟 POST 已通过并发守卫、SSE 回调尚未 register 的窗口
     expect(ctx.agentManager.tryAcquire(sessionId)).toBe(true)
 
     const res = await app.request('/', {
@@ -1687,8 +1612,6 @@ describe('/workflow run 专用斜杠通道', () => {
     })
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string } }
-    // 此前内联守卫把 starting 误报为 RUN_ACTIVE；收敛 guardSessionNotBusy 后
-    // 与其它变更型操作同口径（RUN_STARTING）。
     expect(body.error.code).toBe('RUN_STARTING')
     ctx.agentManager.unregister(sessionId)
   })
@@ -1696,8 +1619,6 @@ describe('/workflow run 专用斜杠通道', () => {
   it('工作流运行期间对发起会话 abort/pause/resume → 路由到工作流 run', async () => {
     const { app, ctx, sessionId } = await setup()
     ctx.workflowBusyBySession.set(sessionId, 'wf-running')
-    // /pause //resume 走级联（主+子 run，防「已暂停」时后台子 agent 继续跑），
-    // /abort 保持单点（中止信号经 loop unwind 级联）——spy 各自对齐实际公共面。
     const abortSpy = vi.spyOn(ctx.agentManager, 'abort').mockReturnValue(true)
     const pauseSpy = vi.spyOn(ctx.agentManager, 'pauseCascade').mockReturnValue(true)
     const resumeSpy = vi.spyOn(ctx.agentManager, 'resumeCascade').mockReturnValue(true)

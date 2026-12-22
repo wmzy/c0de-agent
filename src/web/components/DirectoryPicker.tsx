@@ -38,7 +38,6 @@ const pathRow = css`
   gap: 6px;
 `
 
-/** 只声明调参量（弹性/内边距/字号/focus）；边框/圆角/背景/文字色来自 inputStyle。 */
 const input = css`
   flex: 1;
   min-width: 0;
@@ -125,9 +124,6 @@ const state = css`
   pointer-events: none;
 `
 
-/** 错误态的绝对定位容器：只负责把占位钉在浏览区中央（铺满 + 居中）；配色、
- *  排版与重试钮收敛在 LoadErrorNotice（紧凑占位正本）的 stacked 变体——此前
- *  这里自持的「原因 + 重试」结构与其同构，是第四套错误框。 */
 const errorOverlay = css`
   position: absolute;
   inset: 0;
@@ -154,8 +150,6 @@ type DirectoryPickerProps = {
   testId?: string
 }
 
-/** 目录选择器：输入搜索（递归 + 模糊）+ 文件树浏览 + 快捷导航。
- * 对齐 opencode DialogSelectDirectoryV2。契约与旧 PathPicker 一致（value/onChange）。 */
 export function DirectoryPicker({
   value,
   onChange,
@@ -168,10 +162,7 @@ export function DirectoryPicker({
   const [root, setRoot] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [navLoading, setNavLoading] = useState(false)
-  /** 根目录读取失败的原因（null=无失败）。此前只有 boolean，渲染成「读取失败」四个字。 */
   const [navError, setNavError] = useState<string | null>(null)
-  /** home 目录读取失败的原因。home 拉不到会让「首次自动导航」与名称搜索双双失效
-   * （见 loadHome），必须与「没有目录」区分开。 */
   const [homeError, setHomeError] = useState<string | null>(null)
   const [suggestionList, setSuggestionList] = useState<
     { query: string; items: Suggestion[] } | undefined
@@ -179,10 +170,6 @@ export function DirectoryPicker({
   const [suggestionsOpen, setSuggestionsOpen] = useState(false)
   const [activeSuggestion, setActiveSuggestion] = useState(-1)
 
-  // 懒加载目录树状态机（treeRoot/expanded/loadingPaths/loadErrors + 守卫内建的
-  // loadChildren）收敛到 useDirectoryTree——与 FileBrowser 同一实现；此处目录
-  // id 是绝对路径，世代守卫在换根目录（navigate → invalidateTree）时作废在飞
-  // 懒加载，此前本地副本没有守卫：换根后在飞的子目录响应仍会写进新树。
   const fetchChildren = useCallback(async (dirPath: string): Promise<TreeNode[]> => {
     const r = await filesystemAPI.browse(dirPath)
     return r.directories.map((d) => ({ name: d.name, path: d.path }))
@@ -208,10 +195,6 @@ export function DirectoryPicker({
   homeRef.current = home
   rootRef.current = root
 
-  // 加载 home（首次 + 失败重试）。此前 `.catch(() => {})` 把失败吞掉后 home 恒为空：
-  // 「首次自动导航到 home」永不触发（AddProjectDialog/RelocateProjectDialog 都不传
-  // start）→ 浏览器区只剩一个无树、无错误、无重试的空白框；同时搜索的 base() 回落
-  // 成 '' → 输入目录名也永远搜不到。失败必须落成可见原因 + 可重试。
   const loadHome = useCallback(async () => {
     setHomeError(null)
     try {
@@ -227,7 +210,6 @@ export function DirectoryPicker({
     void loadHome()
   }, [loadHome])
 
-  // 搜索实例（getter 读最新 home/root，缓存复用）
   const search = useMemo(
     () =>
       createDirectorySearch({
@@ -242,10 +224,6 @@ export function DirectoryPicker({
     [start],
   )
 
-  // navigate：加载目录到文件树。
-  // silent：仅浏览不回填宿主值——用于首次自动导航到 start/home，此时用户尚未
-  // 做任何选择，回填会让宿主（如 AddProjectDialog）拿到一个从未被选中的 `~`，
-  // 其「value 非空即可提交」的判断随即成立：直接回车就把 $HOME 注册成项目。
   const navigate = useCallback(
     async (path: string, options?: { silent?: boolean }) => {
       const token = ++navigation.current
@@ -256,7 +234,6 @@ export function DirectoryPicker({
       setActiveSuggestion(-1)
       setRoot(path)
       rootRef.current = path
-      // 作废世代 + 清空树（含在飞懒加载）——见 useDirectoryTree 的守卫说明。
       invalidateTree()
       if (!options?.silent) onChange(displayPickerPath(path, path, homeRef.current))
       try {
@@ -265,7 +242,6 @@ export function DirectoryPicker({
         const children: TreeNode[] = r.directories.map((d) => ({ name: d.name, path: d.path }))
         const baseName = path.replace(/\/+$/, '').split('/').filter(Boolean).pop() ?? path
         setTreeRoot({ name: baseName || '/', path, children })
-        // 目录树拿到了：此前若有 home 读取失败，现在已经被用户手动导航绕过。
         setHomeError(null)
       } catch (err) {
         if (activeTreeNavigation(token, navigation.current))
@@ -274,20 +250,15 @@ export function DirectoryPicker({
         if (activeTreeNavigation(token, navigation.current)) setNavLoading(false)
       }
     },
-    // setTreeRoot 来自 useDirectoryTree（useState setter 直通，运行时稳定）。
     [onChange, invalidateTree, setTreeRoot],
   )
 
-  // 首次自动导航到 start/home：只加载文件树，不回填宿主值（见 navigate 的 silent）
   useEffect(() => {
     const initial = start || home
     if (!initial || root) return
     void navigate(initial, { silent: true })
   }, [start, home, root, navigate])
 
-  // 输入变化 → 防抖搜索（防抖收敛到 useDebouncedValue，与 FileBrowser/SessionList
-  // 同一实现；清空/与当前路径一致的立即收起分支也走防抖值——终端状态一致，
-  // 仅收起延迟至多一个防抖窗口）。
   const typedInput = cleanPickerInput(value)
   const [debouncedTyped] = useDebouncedValue(typedInput, 200)
   useEffect(() => {
@@ -327,7 +298,6 @@ export function DirectoryPicker({
         else next.add(path)
         return next
       })
-      // 首次展开且未加载子目录 → 懒加载
       const node = findNode(treeRoot, path)
       if (node && node.children === undefined && !loadingPaths.has(path)) {
         await loadChildren(path)
@@ -360,12 +330,7 @@ export function DirectoryPicker({
   )
 
   const handleInputKey = (e: React.KeyboardEvent) => {
-    // IME 组合中不拦截也**不透传**：回车确认候选词/ESC 取消候选由输入法处理，
-    // 不判定会把未确认的候选当最终输入（回车选中建议或按半截输入导航）。
     if (isImeComposing(e)) return
-    // 语义键判定单点在 comboboxKeyAction；非语义键透传给宿主。Enter 无高亮时
-    // 回落首项、Escape 只关建议不重置高亮，这些层级消费语义与 ModelSelector
-    // 各自演化（修过死键 bug），不得数平。
     const action = comboboxKeyAction(e)
     if (action === 'next' || action === 'prev') {
       e.preventDefault()
@@ -373,10 +338,6 @@ export function DirectoryPicker({
       return
     }
     if (action === 'commit') {
-      // 有可消费的建议 → 选择该建议；否则透传给宿主（onKeyDown 契约的
-      // 「未处理键透传」——AddProjectDialog/RelocateProjectDialog 以 Enter 提交表单）。
-      // 此前无建议时恒 preventDefault + navigate 并 return：宿主的 Enter 分支是死代码，
-      // 输入完整路径后按回车不会提交。
       if (suggestionsOpen && currentItems.length > 0) {
         const s = currentItems[activeSuggestion] ?? currentItems[0]
         if (s) {
@@ -389,8 +350,6 @@ export function DirectoryPicker({
       return
     }
     if (action === 'dismiss') {
-      // 建议列表打开 → 只关建议（层级消费，不透传）；未打开 → 透传给宿主
-      // （此前无条件 return：宿主写的 Escape 关闭对话框从不执行，用户按 Esc 关不掉弹窗）。
       if (suggestionsOpen) {
         e.preventDefault()
         setSuggestionsOpen(false)
@@ -402,11 +361,6 @@ export function DirectoryPicker({
     onKeyDown?.(e)
   }
 
-  // 点击外部 / Escape 关闭建议（useDismiss 统一实现，建议展开时才挂监听。
-  // 此前这份手写与 ToolToggle/ModelSelector 的同款漂移：空依赖常挂 mousedown
-  // ——建议未展开也在监听，且没有 Escape 路径。Escape 在输入框聚焦时先被
-  // handleInputKey 层级消费（preventDefault + 关建议），这里的 document 级
-  // 监听只补「焦点不在输入框上」的路径，幂等不冲突。）
   useDismiss(pathAreaRef, { open: suggestionsOpen, onClose: () => setSuggestionsOpen(false) })
 
   return (
@@ -484,15 +438,11 @@ export function DirectoryPicker({
       <div className={browser}>
         {navLoading ? <div className={state}>加载中…</div> : null}
         {!navLoading && (navError || (homeError && !treeRoot)) ? (
-          // 根目录读取失败：给出原因 + 重试（「读取失败」四个字既不说明原因也
-          // 无法自救），占位本体收敛在 LoadErrorNotice 的 stacked 变体。
           <div className={errorOverlay} data-testid="directory-picker-error">
             <LoadErrorNotice
               message={navError ?? homeError ?? ''}
               stacked
               onRetry={() => {
-                // home 拉失败时 root 仍为空，沿用原来的 navigate(root) 只会空转；
-                // 这种情况重试要先重新拉 home（随后的首次自动导航会接上）。
                 if (homeError) void loadHome()
                 else void navigate(root, { silent: true })
               }}

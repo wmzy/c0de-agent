@@ -38,10 +38,6 @@ describe('grepTool', () => {
     }
   })
 
-  // 回归：walkForFiles 用 name.slice(name.lastIndexOf('.')) 取扩展名——无扩展名
-  // 文件（Dockerfile/Makefile/README/LICENSE）lastIndexOf 返回 -1，slice(-1)
-  // 取到名字最后一个字符而非 ''，ext === '' 分支成死代码，此类文件被静默跳过，
-  // grep 报「无结果」误导模型。TEXT_EXTENSIONS 无相关条目即证明不是白名单问题。
   it('searches extensionless files (Dockerfile/Makefile/README)', async () => {
     await writeFile(join(workDir, 'Dockerfile'), 'FROM node:22\nRUN echo dockerfile-marker\n')
     await writeFile(join(workDir, 'Makefile'), 'build:\n\techo makefile-marker\n')
@@ -99,8 +95,6 @@ describe('grepTool', () => {
     }
   })
 
-  // 回归：CRLF 文件的每行经 split('\n') 仍携带尾 \r——`^...$` / `\w+$` 等
-  // 锚定到行尾的正则在 \r 上匹配失败，命中行静默归零、grep 报「无结果」。
   it('CRLF 文件的 ^...$ 锚定匹配不因行尾 \\r 失败', async () => {
     await writeFile(join(workDir, 'a.ts'), 'const foo = 1\r\nconst bar = 2\r\n')
     const result = await grepTool.execute({ pattern: '^const foo = 1$' }, ctx)
@@ -111,9 +105,6 @@ describe('grepTool', () => {
     }
   })
 
-  // 回归：maxResults <= 0 时「matches.length >= max」在首个匹配后立即成立，
-  // 返回 1 条且 truncated:true——既违反「最多 0 条」语义，又误导模型结果集已满。
-  // 与 read 的 offset/limit 同型：数值参数未校验 → 静默错误结果。
   it('rejects maxResults < 1 instead of returning a bogus single match', async () => {
     await writeFile(join(workDir, 'a.ts'), 'match\nmatch\nmatch\n')
     const zero = await grepTool.execute({ pattern: 'match', maxResults: 0 }, ctx)
@@ -125,11 +116,8 @@ describe('grepTool', () => {
     expect(neg._tag).toBe('error')
   })
 
-  // 回归（同型扩展）：maxResults=1e999 → Infinity 使「matches.length >= max」
-  // 恒 false，上限静默失效、返回全部结果；小数同理无上限语义。显式报错供自纠。
   it('rejects non-integer maxResults instead of silently disabling the cap', async () => {
     await writeFile(join(workDir, 'a.ts'), 'match\nmatch\nmatch\nmatch\nmatch\n')
-    // JSON 里模型可写 1e999，JSON.parse 后即 Number.POSITIVE_INFINITY。
     const inf = await grepTool.execute(
       { pattern: 'match', maxResults: Number.POSITIVE_INFINITY },
       ctx,
@@ -164,8 +152,6 @@ describe('grepTool', () => {
     expect(grepTool.permission).toBe('auto')
   })
 
-  // 回归：path 参数此前未过 safeResolve（read/write/edit 同口径），绝对路径或
-  // ../ 可逃逸 cwd——permission:auto 下静默读取工作目录外文件内容（如 ~/.ssh）。
   it('rejects a relative path that escapes the working directory', async () => {
     const outside = join(
       tmpdir(),
@@ -199,13 +185,8 @@ describe('grepTool', () => {
     }
   })
 
-  // 回归：单文件读取失败会中断整个搜索——悬空符号链接（仓库常见）或权限
-  // 不可读的文件让 readFile 抛错，冒泡后整个 grep 变成 error：一个好文件都
-  // 搜不到，模型误以为仓库里没有匹配。与 walkForFiles 对 readdir 失败的
-  // 容错（.catch(() => null) 跳过）同口径，单文件失败应只跳过该文件。
   it('skips unreadable files instead of failing the whole search', async () => {
     await writeFile(join(workDir, 'good.ts'), 'const needle = 1\n')
-    // 悬空符号链接：readFile 抛 ENOENT
     await symlink(join(workDir, 'missing-target.ts'), join(workDir, 'dangling.ts'))
 
     const result = await grepTool.execute({ pattern: 'needle' }, ctx)
@@ -216,14 +197,11 @@ describe('grepTool', () => {
     }
   })
 
-  // 回归：文件大小上限在 readFile 之后才判定——声明语义是「跳过 >1MB 文件」，
-  // 实际先把整个文件读进内存再 skip（仓库里一个大文件就能让 grep 读取数 GB）。
-  // 可观测后果：超限且不可读的文件本应按大小跳过，却因先读而 EACCES 失败。
   it('skips oversized files without reading them first', async () => {
     await writeFile(join(workDir, 'good.ts'), 'const needle = 1\n')
     const big = join(workDir, 'big.ts')
     await writeFile(big, 'x'.repeat(1024 * 1024 + 1))
-    await chmod(big, 0o000) // 超限 + 不可读：修复前 readFile 先抛 EACCES
+    await chmod(big, 0o000)
 
     const result = await grepTool.execute({ pattern: 'needle' }, ctx)
     expect(result._tag).toBe('success')

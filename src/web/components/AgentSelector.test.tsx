@@ -31,9 +31,6 @@ describe('AgentSelector', () => {
     expect(onChange).toHaveBeenCalledWith('plan')
   })
 
-  // 回归：GET /api/agents 失败（服务重启窗口 / 500 / 断连）时，此前会渲染出一个
-  // 零 option 的空下拉——与「一个 agent 都没有」完全同形：用户看不到当前 agent
-  // （后端其实仍以它执行），无法切换，页面上没有原因也没有重试。
   it('清单读取失败时给出原因与重试，不再渲染空下拉', async () => {
     const onRetry = vi.fn()
     render(

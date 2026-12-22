@@ -51,7 +51,6 @@ const headerTitle = css`
   margin: 0;
 `
 
-/** 看板定位说明：项目级 vs 会话内待办的边界（产品定位，P2）。 */
 const headerHint = css`
   ${ellipsisCss}
   flex: 1;
@@ -67,24 +66,6 @@ const configBtn = css`
   font-size: 12px;
 `
 
-/**
- * 看板列横向滚动容器。
- *
- * `tabindex="0"` + role/aria-label 是键盘可达性的关键，不是可选装饰：
- * 列宽固定 280px（KanbanColumn 的 width/min-width），5 列 + 4 个 12px 间距
- * + 24px 内边距 = 1472px。窄于此的视口都会溢出——实测 1280px 溢出 192px、
- * 1440px 溢出 20px、390px 手机上溢出 1082px。列数随用户「看板设置」增删，
- * 溢出量还会随自定义列数继续放大。
- *
- * 原先容器不可聚焦，浏览器不会为它做滚动对齐：Tab 把焦点送进第 5 列的
- * 「+ 新建卡片」按钮后，该按钮实测落在 right=1453（1280px 视口外 173px），
- * 而 boardArea.scrollLeft 恒为 0——键盘用户聚焦了一个完全看不见的控件，
- * 读屏用户听到「新建卡片」却不知它在屏幕外。聚焦容器使其成为滚动祖先，
- * 浏览器默认的「聚焦即滚入视口」才能生效。
- *
- * 焦点环用 :focus-visible：鼠标点容器不显示描边，键盘 Tab 过去才显示。
- * outline-offset: -2px 让描边画在容器内缘，不被 overflow 裁掉。
- */
 const boardArea = css`
   display: flex;
   gap: 12px;
@@ -99,17 +80,6 @@ const boardArea = css`
   }
 `
 
-/**
- * 溢出提示：仅在看板横向装不下时出现的一条说明。
- *
- * 5 列固定 280px 宽 = 1472px 底线，1280px 及以下视口必然溢出。原先除了
- * 一条会自动隐没的系统滚动条外没有任何提示：手机（390px）上系统滚动条
- * 通常整体隐藏，用户看到的是「已取消」列被齐腰切断，看不出右边还有内容，
- * 也就不知道可以横滑。
- *
- * 用 JS 测量 scrollWidth > clientWidth 后才渲染——纯 CSS 表达不了
- * 「内容溢出且我处在滚动起点」，这两者都只有实尺才知道。
- */
 const scrollHint = css`
   flex-shrink: 0;
   padding: 6px 16px 0;
@@ -126,17 +96,10 @@ const loading = css`
   font-size: 14px;
 `
 
-/**
- * 读失败态（标题 + 原因 + 重试三段式）收敛到 _shared/errorState 的 <LoadError>。
- *
- * 旧样式是一行 danger 色纯文本居中占满高度，连标题都塞在同一行里，
- * 读不出「哪坏了 / 为什么 / 怎么办」。errorFill 补充整块撑满（垂直居中）。
- */
 const errorFill = css`
   height: 100%;
 `
 
-/** 导入/导出的行内错误条（看板已加载时的局部失败，与整页读失败态区分）。 */
 const ioErrorBar = css`
   padding: 6px 12px;
   color: var(--haze-color-danger);
@@ -148,22 +111,6 @@ type KanbanViewProps = {
   projectId: string
 }
 
-/**
- * 观察横向溢出：内容宽度是否超过容器可见宽度。
- *
- * 返回回调 ref 而非 ref 对象：看板容器在 query 落地前并不存在（加载中/失败态
- * 走的是提前 return 的另一棵树），useEffect([]) 在那之前就跑完，ref.current
- * 为 null 且没有 deps 可等它重来。回调 ref 在节点挂载的那一刻接管，之后由
- * 观察器接管后续变化。
- *
- * 两个触发源都会改变答案，缺一不可：
- * - 容器宽度：窗口缩放。这不触发任何 React 重渲染，只有 ResizeObserver 拦得住。
- * - 内容宽度：列的增删（query 数据到位、「看板设置」改列）。新增的子节点不会被
- *   已有的 ResizeObserver 接管，用 MutationObserver 补上增删的观测。
- *
- * 回退到 1px 容差：亚像素的 flex 舍入会让 scrollWidth 比 clientWidth 大零点几，
- * 那不是可滚动内容，不该弹提示。
- */
 function useOverflowX() {
   const [overflowing, setOverflowing] = useState(false)
   const teardownRef = useRef<(() => void) | null>(null)
@@ -197,19 +144,6 @@ function useOverflowX() {
   return { ref, overflowing }
 }
 
-/**
- * 焦点进入某列时把该列横向滚入视口。
- *
- * 依赖浏览器默认的「聚焦即滚入视口」在此不成立，已实测：即使容器带 tabIndex=0，
- * 1280px 下 Tab 到第 5 列的「+ 新建卡片」后 boardArea.scrollLeft 仍为 0，
- * 按钮落在 right=1453（视口外 173px）。容器同时声明 overflow-y:hidden，
- * Chromium 的顺序焦点滚动只沿「在该轴可滚动」的祖先链上溯，x 轴可滚的祖先
- * 仍要经过这个 y 轴被禁用的节点，行为不可依赖。自己算，不赌引擎。
- *
- * 用 scrollIntoView 的 block:'nearest' + inline:'nearest'：只做最小位移，
- * 已经可见的列不会因为被聚焦而横向跳动。仅在焦点目标位于容器内部时处理，
- * 避免外层页面的焦点事件也来搅动看板。
- */
 function handleBoardFocus(e: React.FocusEvent<HTMLDivElement>) {
   const board = e.currentTarget
   const target = e.target
@@ -217,34 +151,16 @@ function handleBoardFocus(e: React.FocusEvent<HTMLDivElement>) {
   target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 
-/** 看板主视图：加载 board、管理 DndContext 拖拽、卡片编辑/配置弹窗。 */
 export function KanbanView({ projectId }: KanbanViewProps) {
   const qc = useQueryClient()
   const [editingCard, setEditingCard] = useState<KanbanCard | null>(null)
   const [showConfig, setShowConfig] = useState(false)
   const [ioError, setIoError] = useState<string | null>(null)
-  // 导入整板是不可撤销的覆盖（替换列 + 标签 + 全部卡片）。此前只用原生 window.confirm：
-  // 系统框默认键/回车落点正是「确定」=立即覆盖，肌肉记忆按回车就丢掉手工维护的卡片，
-  // 且它无法样式化、与主题割裂、无分级强度。改用站内 DangerConfirmDialog（逐字确认「覆盖」
-  // + 明示影响面），与 RecycleBin 的彻底删除、SessionList 的权限迁移同一强度。
-  // 解析后的载荷在此暂存，确认前绝不落盘。
   const [pendingImport, setPendingImport] = useState<{ data: unknown; cardCount: number } | null>(
     null,
   )
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  // 指针拖拽 + 键盘拖拽两套传感器。
-  //
-  // 此前只注册 PointerSensor：卡片由 useSortable 渲染出 role="button"
-  // tabindex="0" aria-roledescription="sortable"（dnd-kit 的 attributes），
-  // 读屏会把它播报成可聚焦的按钮，但空格/方向键完全无效——键盘用户能聚焦
-  // 一张卡片却永远无法移动它，等于把拖拽功能整个排除在键盘之外。
-  // 实测：focus 卡片后按 Space，各列卡片顺序与 columnId 均无变化，
-  // 页面也没有任何拖拽操作提示。
-  //
-  // KeyboardSensor + sortableKeyboardCoordinates 是 dnd-kit 的标准组合：
-  // 空格/回车拾起，方向键移动，再次空格/回车放下，Esc 取消。落位仍走既有
-  // handleDragEnd（同一套 computeDropPosition），键盘与指针的落位语义一致。
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -263,17 +179,6 @@ export function KanbanView({ projectId }: KanbanViewProps) {
 
   const { ref: boardRef, overflowing } = useOverflowX()
 
-  // 卡片移动：乐观落位 + 失败回滚。
-  //
-  // 原实现只有 mutationFn + onSuccess(invalidate)——注释写着「乐观更新通过
-  // invalidate 实现」，但 invalidate 只是重取：拖拽松手后卡片要等 PATCH 往返
-  // 完才落位，慢网下表现为「拖了没反应」；失败则彻底静默。
-  // 实测拦截 PATCH 返回 500：卡片弹回原列，全程无任何提示，用户以为拖拽失效
-  // 而反复重拖。看板是用户手动维护的真相来源，「看起来移动了但其实没动」比
-  // 明确报错更危险。
-  //
-  // 乐观值必须与后端 moveCard 同语义（store.ts：position 缺省 = 目标列
-  // max(position) + GAP，否则原样采用），否则松手瞬间的顺序与服务端最终态不一致。
   const moveMutation = useMutation({
     mutationFn: ({
       cardId,
@@ -285,8 +190,6 @@ export function KanbanView({ projectId }: KanbanViewProps) {
       position?: number
     }) => kanbanAPI.updateCard(projectId, cardId, { columnId, position }),
     onMutate: async ({ cardId, columnId, position }) => {
-      // 先取消在途重取：否则并发的 invalidate 结果会在乐观更新之后落地，把
-      // 本地改动直接覆盖回旧值。
       await qc.cancelQueries({ queryKey: kanbanKey(projectId) })
       const previous = qc.getQueryData<KanbanBoardWithCards>(kanbanKey(projectId))
       if (previous) {
@@ -314,34 +217,17 @@ export function KanbanView({ projectId }: KanbanViewProps) {
     onSettled: () => qc.invalidateQueries({ queryKey: kanbanKey(projectId) }),
   })
 
-  // 快速新建卡片
   const addMutation = useMutation({
     mutationFn: ({ title, columnId }: { title: string; columnId: string }) =>
       kanbanAPI.addCard(projectId, { title, columnId }),
     onSuccess: () => qc.invalidateQueries({ queryKey: kanbanKey(projectId) }),
   })
 
-  /** 快速新建：调用方的 Promise 失败即代表失败（保留草稿 + 就地提示）。
-   *  错误只在输入框旁边显示一次——顶部 ioError 条留给导入/导出，避免同一失败出现两遍。 */
   const handleQuickAdd = (title: string, columnId: string) =>
     addMutation.mutateAsync({ title, columnId }).then(() => undefined)
 
-  // ── DnD handlers ────────────────────────────────────────
+  const handleDragOver = (_e: DragOverEvent) => {}
 
-  /**
-   * dragover: 当卡片拖到不同列上方（还未释放）时，实时预览移动。
-   * 这样即使最后 drop 到空白列区域也能正确落位。
-   */
-  const handleDragOver = (_e: DragOverEvent) => {
-    // 仅在 dragEnd 时提交，这里不做乐观更新避免频繁 mutation
-  }
-
-  /**
-   * dragEnd: 根据释放位置计算目标 columnId 和 position。
-   * dnd-kit 的 over.id 可能是另一个卡片（落到其槽位）或一个列（空白区）。
-   * 落位计算走 drop-position.ts 的纯函数——与拖拽预览（verticalListSortingStrategy）
-   * 同语义：落点顺序必须等于松手前用户看到的顺序。
-   */
   const handleDragEnd = (e: DragEndEvent) => {
     const { active, over } = e
     if (!over || active.id === over.id) return
@@ -350,27 +236,23 @@ export function KanbanView({ projectId }: KanbanViewProps) {
     const activeCard = board.cards.find((c) => c.id === active.id)
     if (!activeCard) return
 
-    // over.id 可能是卡片 id 或列 id
     const overId = String(over.id)
     const overCard = board.cards.find((c) => c.id === overId)
     const targetColumnId = overCard ? overCard.columnId : overId
 
-    // 落在卡片上 → 按目标列卡片（position 升序）算落位；落在列空白 → position
-    // 省略，由服务端追加到列尾。
     let position: number | undefined
     if (overCard) {
       const columnCards = board.cards
         .filter((c) => c.columnId === overCard.columnId)
         .sort((a, b) => a.position - b.position)
       const dropPosition = computeDropPosition(columnCards, activeCard.id, overCard.id)
-      if (dropPosition === null) return // 落点与当前位置等价：无位移
+      if (dropPosition === null) return
       position = dropPosition
     }
 
     moveMutation.mutate({ cardId: activeCard.id, columnId: targetColumnId, position })
   }
 
-  /** 导出整板为 JSON 文件（项目删除会永久级联删除看板——导出是唯一备份途径）。 */
   const handleExport = async () => {
     setIoError(null)
     try {
@@ -381,8 +263,6 @@ export function KanbanView({ projectId }: KanbanViewProps) {
     }
   }
 
-  /** 导入整板：替换当前列+标签+卡片。解析后先暂存载荷，交由 DangerConfirmDialog
-   *  逐字确认（不可撤销），明示「当前板将被覆盖」——防用户拿着旧备份导入后丢失新增卡片。 */
   const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -398,7 +278,6 @@ export function KanbanView({ projectId }: KanbanViewProps) {
     }
   }
 
-  /** 确认覆盖：DangerConfirmDialog 逐字确认后才执行，失败原因留在弹窗内。 */
   const confirmImport = async () => {
     const pending = pendingImport
     if (!pending) return
@@ -420,16 +299,7 @@ export function KanbanView({ projectId }: KanbanViewProps) {
     )
   }
 
-  // 读失败必须可自救。此前这里是一行纯文本「看板加载失败」：没有原因、
-  // 没有重试入口，用户只能手动刷新整个页面；更要命的是它和 RecycleBin
-  // 之前的空态一样，把「拉不到」说成了「没有」——而看板恰恰是用户手动
-  // 维护的数据源，误判成空会让人以为卡片丢了。
-  // 实测注入 /api/kanban 500、retry(2) 耗尽后：页面稳定停在
-  // 「看板加载失败」，全页仅 8 个按钮、无任何「重试」，error message 被丢弃。
-  // 与 RecycleBin 读失败态对齐：展示后端 message（APIError 是结构体而非
-  // Error 子类，必须结构化取 message，否则渲染成 [object Object]）+ 重试按钮。
   if (isError || !board) {
-    // isError 为 false 而 board 缺失时 error 可为 null：保持 null 走「无法读取看板数据」。
     const message = error ? messageOf(error) : null
     return (
       <div className={view}>
@@ -449,8 +319,6 @@ export function KanbanView({ projectId }: KanbanViewProps) {
   return (
     <div className={view} data-testid="kanban-view">
       <div className={header}>
-        {/* 看板页没有侧栏（sidebar 仅在会话页），所以这里的标题就是全页唯一
-         *  的一级标题：此前是 span，axe page-has-heading-one 在本页命中。 */}
         <h1 className={headerTitle}>📋 看板</h1>
         <span
           className={headerHint}

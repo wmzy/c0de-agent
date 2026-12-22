@@ -55,8 +55,6 @@ describe('executeToolCalls', () => {
   })
 
   it('并行分支单调用抛错 → 该调用带自身 id 的 error result，其余调用不受影响', async () => {
-    // 权限检查器在 executor 的 try/catch 之外，check 抛错会沿并行分支拒绝——
-    // 回归：拒绝分支必须携带 tc.id（曾丢成 'unknown'，下游按 id 配对落库时静默丢失）
     const throwingPermission: PermissionChecker = {
       check: async (_tool, input) => {
         if ((input as { path?: string }).path === 'TRIGGER') {

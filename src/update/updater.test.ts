@@ -55,7 +55,6 @@ describe('performHotUpdate', () => {
       snapshotPath: tmpPath(),
     })
     expect(r._tag).toBe('spawn_failed')
-    // install 已执行
     expect(installFn).toHaveBeenCalled()
   })
 
@@ -77,7 +76,6 @@ describe('performHotUpdate', () => {
       spawnNewInstanceFn: spawnFn,
       snapshotPath: '/tmp/snap.json',
     })
-    // [path, ...argv]
     expect(spawnFn).toHaveBeenCalledWith(
       '/tmp/snap.json',
       ['serve', '--restore', '/tmp/snap.json'],
@@ -143,8 +141,6 @@ describe('cleanupSnapshot', () => {
 
       await cleanupSnapshot(snapshotPath)
 
-      // 修复前：rm(join(path, '..'), { recursive, force }) 把整个父目录连带
-      // 同目录下的无关文件一起删除——调用方传入自有路径时是灾难性数据丢失。
       expect(existsSync(dir)).toBe(true)
       expect(existsSync(sibling)).toBe(true)
       expect(existsSync(snapshotPath)).toBe(false)
@@ -186,15 +182,11 @@ describe('waitForProgramChange', () => {
       const baseline = new Map([[file, { size: before.size, mtimeMs: before.mtimeMs }]])
       const controller = new AbortController()
 
-      // 启动后改写文件 → changed() 命中 → resolve（正常终结路径，不触发 abort）
       const waitPromise = waitForProgramChange(60_000, baseline, controller.signal, 10)
       await new Promise((r) => setTimeout(r, 30))
       await writeFile(file, 'v2-longer', 'utf8')
       await waitPromise
 
-      // 修复前：{ once: true } 只在「真的触发 abort」时自动摘除——正常 resolve
-      // 的调用在信号上残留监听器，长生命周期信号复用场景下累积到第 11 个即
-      // 触发 Node MaxListenersExceededWarning，闭包也随信号长期滞留。
       expect(getEventListeners(controller.signal, 'abort').length).toBe(0)
     } finally {
       await rm(dir, { recursive: true, force: true })

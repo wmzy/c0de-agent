@@ -1,6 +1,3 @@
-// Core package: agent loop, prompt building, config, context management,
-// steering, slash commands, and compaction bridge.
-
 export {
   abortAgent,
   createAgent,

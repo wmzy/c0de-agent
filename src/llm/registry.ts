@@ -9,16 +9,6 @@ type RouteEntry = ReturnType<typeof openAICompatRoute> & {
   models: Record<string, ModelCapabilities>
 }
 
-/**
- * Atomic, replaceable snapshot of every route + role binding.
- *
- * `Registry.table` is the single mutable field on a registry; `rebuildRegistry`
- * swaps it in one reference assignment, so a `resolveRoute` /
- * `resolveModelByRole` call firing at any moment observes a fully
- * self-consistent table — either the complete previous set or the complete
- * new set — never the half-cleared / half-registered intermediate that
- * clear()-then-register would expose to a concurrent reader.
- */
 type RouteTable = {
   routes: Map<string, RouteEntry>
   roles: Map<string, { provider: string; model: string }>
@@ -59,14 +49,6 @@ type ResolveResult = {
   capabilities: ModelCapabilities
 }
 
-/**
- * Default capabilities for models not explicitly declared in the route's models map.
- *
- * Modern models overwhelmingly support ≥128k context windows; the previous 8192
- * default caused false-positive compaction deadlocks on any provider that
- * didn't declare per-model capabilities. 128k is a conservative floor that
- * matches the most common modern context window.
- */
 const DEFAULT_MODEL_CAPABILITIES: ModelCapabilities = {
   contextWindow: 128_000,
   maxOutput: 8192,
@@ -77,16 +59,6 @@ const DEFAULT_MODEL_CAPABILITIES: ModelCapabilities = {
   costPer1kOutput: 0,
 }
 
-/**
- * Merge sparse per-model overrides from config (ModelOverride) into full
- * ModelCapabilities by filling gaps with DEFAULT_MODEL_CAPABILITIES.
- * contextWindow is the one gap that consults the bundled catalog first (via
- * `route`, the provider the models are declared under): a model declared with
- * only a price used to keep the 128k floor although the catalog knows its real
- * window — while costUsdForCall already priced that very override from the
- * catalog. Strips `enabled` (a UI-only concern) — the registry tracks all
- * models regardless of selector visibility.
- */
 function overrideToCapabilities(
   overrides: Record<string, ModelOverride>,
   route: ProviderRef = {},
@@ -106,10 +78,6 @@ function overrideToCapabilities(
   return result
 }
 
-/**
- * Resolve a (provider, modelId) pair into a route + typed model.
- * Throws NoRoute when the provider is unknown.
- */
 const resolveRoute = (registry: Registry, provider: string, modelId: string): ResolveResult => {
   const route = registry.table.routes.get(provider)
   if (route === undefined) {
@@ -120,9 +88,6 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
       model: modelId,
     })
   }
-  // 未在配置里声明能力的模型：先查打包目录（models.dev 生成，含 contextWindow），
-  // 命中即用真实窗口；都查不到才回退保守下限。此前一律 128k 会让小窗口模型
-  // 压缩触发过晚（改由 loop 的 overflow 恢复兜底），而目录里大多是已知值。
   const capabilities =
     route.models[modelId] ??
     catalogCapabilities({ providerId: provider, baseURL: route.baseURL }, modelId)
@@ -136,8 +101,6 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
   }
 }
 
-/** 目录兜底能力：仅 contextWindow 取目录值，其余字段沿用默认。route 是模型
- *  声明/解析所用的 provider 归属（name/baseURL），目录按同一口径找 provider 桶。 */
 function catalogCapabilities(route: ProviderRef, modelId: string): ModelCapabilities {
   let contextWindow = DEFAULT_MODEL_CAPABILITIES.contextWindow
   try {
@@ -145,13 +108,10 @@ function catalogCapabilities(route: ProviderRef, modelId: string): ModelCapabili
     if (typeof entry?.contextWindow === 'number' && entry.contextWindow > 0) {
       contextWindow = entry.contextWindow
     }
-  } catch {
-    // 目录查询 best-effort：失败保持默认
-  }
+  } catch {}
   return { ...DEFAULT_MODEL_CAPABILITIES, contextWindow }
 }
 
-/** Resolve the (provider, model) configured for a given role. */
 const resolveModelByRole = (
   registry: Registry,
   role: ModelRole,
@@ -173,24 +133,10 @@ const resolveModelByRole = (
   return entry
 }
 
-/** Bind a role to a (provider, model) pair. */
 const setRole = (registry: Registry, role: ModelRole, provider: string, model: string): void => {
   registry.table.roles.set(role._tag, { provider, model })
 }
 
-/**
- * Atomically rebuild the registry's routes + roles.
- *
- * `builder` populates a *detached* next registry via the normal
- * `registerProvider` / `setRole` API; only after it returns is the live
- * `table` pointer swapped in a single reference assignment. A reader that runs
- * at any point during the build therefore sees the previous complete table,
- * and the moment `rebuildRegistry` returns it sees the new complete table —
- * never the partial intermediate the builder is still filling.
- *
- * Prefer this over clear()-then-register whenever the registry is shared with
- * live request handlers (e.g. config hot-reload).
- */
 const rebuildRegistry = (registry: Registry, builder: (next: Registry) => void): void => {
   const next = createRegistry()
   builder(next)

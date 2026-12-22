@@ -38,7 +38,6 @@ describe('层级注入：AGENTS.md / CLAUDE.md', () => {
     write('apps/web/AGENTS.md', '# web agents')
     const bundle = discoverContextFiles(join(root, 'apps', 'web'))
     expect(bundle.files.map((f) => f.content)).toEqual(['# web agents', '# root agents'])
-    // 层级文件不给子 agent
     expect(bundle.files.every((f) => !f.forSubagents)).toBe(true)
   })
 
@@ -140,7 +139,6 @@ describe('@import 展开', () => {
     const file = join(root, 'docs', 'many.md')
     mkdirSync(join(root, 'docs'), { recursive: true })
     writeFileSync(file, out)
-    // 不断言精确次数（实现细节），只断言不抛错且行数不变（行尾 \n 会多一个空元素）
     const expanded = expandAtImports(out, file)
     expect(expanded.trimEnd().split('\n')).toHaveLength(300)
   })

@@ -1,4 +1,3 @@
-// src/plugins/registry.ts
 import type { HookRunner, Plugin, PluginRecord, PluginRegistry } from './types.js'
 
 function createPluginRegistry(hookRunner: HookRunner): PluginRegistry {

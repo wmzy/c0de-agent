@@ -1,8 +1,3 @@
-// LSP 客户端：spawn 服务器进程 + Content-Length 帧编解码 + JSON-RPC id 路由
-// + 文档全文同步（textDocumentSync=1）+ 诊断缓存与新鲜度判定。
-// pending 管理复用 shared/jsonrpc-pending；帧思路同 dap/protocol.ts，但 LSP
-// 是 header 帧且通知/服务器→客户端请求语义不同，此处独立实现。
-
 import { spawn as childSpawn } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { basename } from 'node:path'
@@ -25,20 +20,15 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 30_000
 const INITIALIZE_TIMEOUT_MS = 20_000
 const SHUTDOWN_TIMEOUT_MS = 3_000
 const EXIT_GRACE_MS = 1_000
-/** 诊断新鲜度：version 未回显的服务器（typescript-language-server）采信前
- *  的静默窗口——窗口内无新 publish 且至少收到过一个新 publish。 */
 const DIAGNOSTICS_SETTLE_MS = 300
 const DIAGNOSTICS_POLL_MS = 25
-/** 单帧 body 上限（同 DAP 口径）：Content-Length 是未受信输入，防无限缓冲。 */
 const MAX_FRAME_BYTES = 64 * 1024 * 1024
 const HEADER_END = Buffer.from('\r\n\r\n')
 
-/** 服务器进程抽象（真实实现为 child_process spawn；测试可注入）。 */
 type LspProcess = {
   pid?: number
   write: (data: string) => void
   onData: (handler: (chunk: string | Buffer) => void) => void
-  /** 可多次注册；进程退出（含被 kill）时全部触发。 */
   onClose: (handler: () => void) => void
   kill: () => void
 }
@@ -49,7 +39,6 @@ type LspSpawn = (
   opts: { cwd: string; label: string; env: Record<string, string> },
 ) => LspProcess
 
-/** 真实 spawn：stderr 逐行进 logger.warn（服务器崩溃原因可见），stdout 归客户端。 */
 const defaultSpawn: LspSpawn = (binary, args, opts) => {
   const child = childSpawn(binary, args, {
     cwd: opts.cwd,
@@ -80,9 +69,7 @@ const defaultSpawn: LspSpawn = (binary, args, opts) => {
     kill: () => {
       try {
         child.kill('SIGKILL')
-      } catch {
-        // 已退出：kill 抛错按已死处理
-      }
+      } catch {}
     },
   }
 }
@@ -100,7 +87,6 @@ type CachedDiagnostics = {
   uri: string
   version: number | null
   diagnostics: LspDiagnostic[]
-  /** 全局 publish 序号（判「本次变更之后是否有新 publish」）。 */
   seq: number
   receivedAt: number
 }
@@ -108,19 +94,15 @@ type CachedDiagnostics = {
 type OpenDoc = {
   version: number
   syncedText: string
-  /** 发送最近一次 didOpen/didChange 时的全局 publish 序号。 */
   baselineSeq: number
 }
 
 type LspClientOptions = {
   server: LspServerDef
-  /** 可执行文件绝对路径（servers.resolveBinary 的产物；测试可直接传 node 路径）。 */
   binary: string
   workspaceRoot: string
   spawn?: LspSpawn
-  /** 追加到 process.env 的环境变量（测试控制假服务器行为）。 */
   env?: Record<string, string>
-  /** 每次出站消息触发（manager 用它重置 idle 定时器）。 */
   onActivity?: () => void
 }
 
@@ -136,7 +118,6 @@ function createLspClient(opts: LspClientOptions) {
   const pending = createPendingRequests('LSP')
   const diagnosticsCache = new Map<string, CachedDiagnostics>()
   const openDocs = new Map<string, OpenDoc>()
-  /** waitForDiagnostics 的取消钩子（dispose 时全部以 stale 收尾，不留悬挂 interval）。 */
   const waiterStops = new Set<() => void>()
 
   let nextId = 1
@@ -152,8 +133,6 @@ function createLspClient(opts: LspClientOptions) {
     pending.failAll(`LSP server "${server.name}" exited unexpectedly`)
     for (const stop of waiterStops) stop()
   })
-
-  // ── 帧编码 / 解码 ──
 
   const send = (msg: LspJsonRpcMessage): void => {
     const json = JSON.stringify(msg)
@@ -178,8 +157,6 @@ function createLspClient(opts: LspClientOptions) {
       return
     }
     if (msg.id !== undefined) {
-      // 本客户端发出的 id 恒为 number；字符串 id（服务器自发请求的回包）找不到
-      // pending，settle 静默忽略。
       pending.settle(Number(msg.id), (p) => {
         if (msg.error) {
           const data = msg.error.data === undefined ? '' : ` ${JSON.stringify(msg.error.data)}`
@@ -208,7 +185,6 @@ function createLspClient(opts: LspClientOptions) {
       )
       return
     }
-    // client/registerCapability、window/*、$/progress 相关请求一律静默回空结果。
     respond(id, null)
   }
 
@@ -229,7 +205,6 @@ function createLspClient(opts: LspClientOptions) {
       })
       return
     }
-    // exit / $/progress / window/* / telemetry 等：无需处理。
   }
 
   proc.onData((chunk) => {
@@ -262,8 +237,6 @@ function createLspClient(opts: LspClientOptions) {
     }
   })
 
-  // ── 请求 / 通知 ──
-
   const sendRequest = (
     method: string,
     params?: unknown,
@@ -282,8 +255,6 @@ function createLspClient(opts: LspClientOptions) {
     timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
   ): Promise<unknown> => {
     if (dead || disposed) {
-      // 返回 rejection（而非同步 throw）：调用方统一走 await/.catch，
-      // expect(...).rejects 断言形态也成立。
       return Promise.reject(new Error(`LSP server "${server.name}" is no longer running`))
     }
     return sendRequest(method, params, timeoutMs)
@@ -292,8 +263,6 @@ function createLspClient(opts: LspClientOptions) {
   const notify = (method: string, params?: unknown): void => {
     send({ jsonrpc: '2.0', method, ...(params !== undefined ? { params } : {}) })
   }
-
-  // ── 初始化握手 ──
 
   const initialize = (): Promise<{ capabilities?: Record<string, unknown> }> =>
     request(
@@ -323,8 +292,6 @@ function createLspClient(opts: LspClientOptions) {
       }
       return (result ?? {}) as { capabilities?: Record<string, unknown> }
     })
-
-  // ── 文档同步（全文） ──
 
   const uriFor = (absPath: string): string => pathToFileUri(absPath)
 
@@ -372,8 +339,6 @@ function createLspClient(opts: LspClientOptions) {
     return { uri, version: (openDocs.get(uri) as OpenDoc).version }
   }
 
-  // ── 诊断新鲜度 ──
-
   const diagnosticsFor = (uri: string): LspDiagnostic[] =>
     diagnosticsCache.get(uri)?.diagnostics ?? []
 
@@ -398,13 +363,10 @@ function createLspClient(opts: LspClientOptions) {
       const timer = setInterval(() => {
         const entry = diagnosticsCache.get(uri)
         if (entry) {
-          // 路径 1：服务器回显 version 且恰等于当前版本 → 立即采信。
           if (entry.version === afterVersion) {
             finish({ diagnostics: entry.diagnostics, stale: false })
             return
           }
-          // 路径 2：version 未回显 → 本次变更之后收到过 publish，且静默窗口
-          // 内无更新（typescript-language-server 分多次 publish 诊断）。
           if (
             entry.version === null &&
             entry.seq > baseline &&
@@ -419,8 +381,6 @@ function createLspClient(opts: LspClientOptions) {
     })
   }
 
-  // ── 生命周期 ──
-
   const dispose = async (): Promise<void> => {
     if (disposed) return
     disposed = true
@@ -428,9 +388,7 @@ function createLspClient(opts: LspClientOptions) {
     if (!dead) {
       try {
         await sendRequest('shutdown', undefined, SHUTDOWN_TIMEOUT_MS)
-      } catch {
-        // 服务器已退出/不响应 shutdown：直接走 kill。
-      }
+      } catch {}
       notify('exit')
       await new Promise<void>((resolve) => {
         const killer = setTimeout(() => {
@@ -464,7 +422,6 @@ function createLspClient(opts: LspClientOptions) {
   }
 }
 
-/** settings 按 dotted section 取值（workspace/configuration 应答）；无则 null。 */
 function lookupSetting(
   settings: Record<string, unknown> | undefined,
   section: string | undefined,
@@ -480,12 +437,6 @@ function lookupSetting(
   return value ?? null
 }
 
-/**
- * definition/typeDefinition/references 返回形状归一（入参按 unknown 收——
- * 响应来自不受信的服务器进程）：Location | Location[] | LocationLink[] →
- * Location[]（LocationLink 取 targetSelectionRange ?? targetRange）。
- * null/未知形状 → []。
- */
 function normalizeLocations(result: unknown): LspLocation[] {
   if (!result || typeof result !== 'object') return []
   const raw = Array.isArray(result) ? result : [result]

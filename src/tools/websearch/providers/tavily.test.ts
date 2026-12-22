@@ -1,8 +1,3 @@
-/**
- * websearch Tavily AI 搜索后端测试。
- *
- * 来源：oh-my-pi（providers/tavily），裁剪适配 c0de-agent。
- */
 import { describe, expect, it, vi } from 'vitest'
 import { buildRequestBody, tavilyProvider } from './tavily.js'
 
@@ -59,7 +54,6 @@ describe('tavilyProvider', () => {
       { title: 'React', url: 'https://react.dev', snippet: 'A JS library' },
       { title: 'Docs', url: 'https://react.dev/learn', snippet: 'Learn' },
     ])
-    // 校验请求构造
     const [url, init] = vi.mocked(f).mock.calls[0] ?? []
     expect(url).toBe('https://api.tavily.com/search')
     expect(init?.method).toBe('POST')

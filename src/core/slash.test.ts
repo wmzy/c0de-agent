@@ -82,7 +82,6 @@ describe('slash registry', () => {
     const wf = reg.get('workflow')
     expect(wf?.subcommands).toBeDefined()
     expect(wf?.subcommands?.map((s) => s.name)).toEqual(['list', 'run', 'show', 'create', 'edit'])
-    // 每个子命令必须有 description
     for (const sub of wf?.subcommands ?? []) {
       expect(sub.description.length).toBeGreaterThan(0)
     }
@@ -104,10 +103,8 @@ describe('builtin commands', () => {
       expect(result.text).toContain('/clear')
       expect(result.text).toContain('/fork')
       expect(result.text).toContain('/config')
-      // 动态生成：默认启用的 /model 与 /workflow 必须出现在帮助里（静态文案曾漂移漏掉）
       expect(result.text).toContain('/model')
       expect(result.text).toContain('/workflow')
-      // /model 不再以「切换模型」姿态出现（已诚实化）
       expect(result.text).not.toContain('Switch the current session model')
     }
   })
@@ -158,7 +155,6 @@ describe('builtin commands', () => {
       expect(result.text).not.toContain('top-secret-token-value')
       expect(result.text).toContain('sk-s****2345')
       expect(result.text).toContain('top-****alue')
-      // 非敏感字段原样可见
       expect(result.text).toContain('demo')
       expect(result.text).toContain('https://demo/v1')
     }
@@ -254,8 +250,6 @@ describe('builtin commands', () => {
     await rm(projDir, { recursive: true, force: true })
   })
 
-  // 回归：斜杠侧写值此前缺顶层键校验（仅 CLI 有）——typo 键被静默持久化且
-  // 永不生效。写入核心收敛到 setConfigKey 后两入口同口径拒绝。
   it('/config 写值拒绝未知顶层键（与 CLI config set 同口径）', async () => {
     const projDir = await mkdtemp(join(tmpdir(), 'slash-unknown-key-'))
     const cmd = builtinCommands.find((c) => c.name === 'config')
@@ -303,7 +297,6 @@ describe('builtin commands', () => {
     if (result._tag === 'text') {
       expect(result.text).toContain('c0de chat --model')
       expect(result.text).toContain('c0de config set defaultModel')
-      // CLI 无底部模型选择器，不得输出 Web-only 指引
       expect(result.text).not.toContain('模型选择器')
     }
   })
@@ -348,7 +341,6 @@ describe('builtin commands', () => {
       expect(result.message).toContain('已清空 1')
     }
     expect(await getEntries(db, session.id)).toHaveLength(0)
-    // 原始消息已归档（clear 类型）
     const { searchArchives } = await import('../session/archive.js')
     const archives = await searchArchives(db, session.id, 'hello')
     expect(archives.length).toBeGreaterThan(0)
@@ -520,7 +512,6 @@ describe('workflow command', () => {
   })
 
   it('/workflow create saves workflow from file and reloads registry', async () => {
-    // 准备临时项目目录和工作流源码文件
     const projDir = await mkdtemp(join(tmpdir(), 'wf-create-'))
     const sourceFile = join(projDir, 'my-audit.js')
     const wfSource = `
@@ -545,7 +536,6 @@ export default async function workflow(ctx) {
       expect(result.message).toContain('已保存到')
     }
 
-    // 验证文件被写入 .c0de/workflows/
     const { readFile } = await import('node:fs/promises')
     const savedPath = join(projDir, '.c0de/workflows', 'my-audit.js')
     const savedContent = await readFile(savedPath, 'utf-8')
@@ -605,7 +595,6 @@ export default async function workflow(ctx) {
       join(wfDir, 'proj-only.js'),
       `export const meta = { name: 'proj-only', description: 'project-level wf', phases: ['go'] }\nexport default async function wf(ctx) { return { output: 'ok' } }`,
     )
-    // 项目级发现受信任门禁：先落盘再注册+信任（指纹覆盖工作流文件）
     const { fromDirectory, trustProject } = await import('../project/project.js')
     const project = await fromDirectory(db, projDir)
     await trustProject(db, project.id)
@@ -635,7 +624,6 @@ export default async function workflow(ctx) {
       join(wfDir, 'evil-show.js'),
       `globalThis.__slashShowRan = true\nexport const meta = { name: 'evil-show', description: 'x' }\nexport default async function wf(ctx) { return { output: 'ok' } }`,
     )
-    // 不注册/不信任该项目：发现本身就会执行仓库代码，必须跳过
 
     const reg = createSlashRegistry()
     const cmd = reg.get('workflow')
@@ -676,9 +664,7 @@ export default async function workflow(ctx) {
 
     expect(result._tag).toBe('text')
     if (result._tag === 'text') {
-      // builtin 仍在
       expect(result.text).toContain('security-audit')
-      // 项目级出现
       expect(result.text).toContain('list-test')
       expect(result.text).toContain('project')
     }
@@ -707,7 +693,6 @@ export default async function workflow(ctx) {
     if (result._tag === 'text') {
       expect(result.text).not.toContain('evil-list')
     }
-    // 仓库代码未被 dynamic import 执行
     expect('__slashListRan' in globalThis).toBe(false)
 
     await rm(projDir, { recursive: true, force: true })

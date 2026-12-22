@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { TodoPhase } from '../tools/builtin/todo.js'
 import { applyTodoTags, parseTodoTags, resolveSeq } from './todo-tags.js'
 
-// ── Test fixtures ──
-
 const PHASES: TodoPhase[] = [
   {
     name: 'Setup',
@@ -18,8 +16,6 @@ const PHASES: TodoPhase[] = [
     tasks: [{ content: 'Build API', status: 'pending' }],
   },
 ]
-
-// ── parseTodoTags ──
 
 describe('parseTodoTags', () => {
   it('parses self-closing tags', () => {
@@ -82,8 +78,6 @@ describe('parseTodoTags', () => {
   })
 })
 
-// ── resolveSeq ──
-
 describe('resolveSeq', () => {
   it('resolves task-level seq', () => {
     const result = resolveSeq(PHASES, '1-2')
@@ -109,8 +103,6 @@ describe('resolveSeq', () => {
     expect(resolveSeq(PHASES, undefined)).toBeUndefined()
   })
 
-  // 回归：parseInt 接受尾随垃圾/小数/十六进制（'1.5'→1、'1-1x'→1-1、'0x2'→16），
-  // 畸形 seq 静默命中真实任务/阶段——<todo:done seq="1.5"> 会悄悄完成整个阶段。
   it('returns undefined for garbage seqs (trailing chars, floats, hex)', () => {
     expect(resolveSeq(PHASES, '1.5')).toBeUndefined()
     expect(resolveSeq(PHASES, '1-1x')).toBeUndefined()
@@ -120,8 +112,6 @@ describe('resolveSeq', () => {
     expect(resolveSeq(PHASES, '1e2')).toBeUndefined()
   })
 })
-
-// ── applyTodoTags ──
 
 describe('applyTodoTags', () => {
   it('applies start tag', () => {
@@ -162,11 +152,9 @@ describe('applyTodoTags', () => {
   })
 
   it('resolves all seqs against original snapshot', () => {
-    // rm shifts indices; both tags resolved against original layout
     const text = '<todo:rm seq="1-1" />\n<todo:done seq="1-3" />'
     const { phases, errors } = applyTodoTags(PHASES, text)
     expect(errors).toHaveLength(0)
-    // 'Write tests' was 1-3, now completed
     const writeTests = phases[0]?.tasks.find((t) => t.content === 'Write tests')
     expect(writeTests?.status).toBe('completed')
   })
@@ -176,16 +164,13 @@ describe('applyTodoTags', () => {
     expect(errors.length).toBeGreaterThan(0)
   })
 
-  // 回归：'1.5' 被 parseInt 折成 1——phase 级 done 静默完成整个第一阶段。
   it('does not complete a phase for garbage phase-level seq', () => {
     const { phases, errors } = applyTodoTags(PHASES, '<todo:done seq="1.5" />')
     expect(errors.length).toBeGreaterThan(0)
-    // 阶段未被静默完成：in_progress/pending 状态原样保留
     expect(phases[0]?.tasks[1]?.status).toBe('in_progress')
     expect(phases[0]?.tasks[2]?.status).toBe('pending')
   })
 
-  // 回归：append 的 phase="1x" 被 parseInt 折成 1——垃圾阶段号静默追加任务。
   it('does not append to a phase for garbage phase attribute', () => {
     const text = `<todo:append phase="1x"><todo:item>Extra task</todo:item></todo:append>`
     const { phases, errors } = applyTodoTags(PHASES, text)
@@ -205,9 +190,6 @@ describe('applyTodoTags', () => {
     expect(phases).toEqual(PHASES)
   })
 
-  // 回归：解析不做代码剥离——围栏代码块/行内代码里的 <todo:*> 标签被当作
-  // 控制指令真实应用。助手解释标签语法（围栏/反引号示例）会幽灵改写 todo 状态
-  //（done 掉任务、把 pending 自动升为 in_progress）。
   it('ignores tags inside fenced code blocks', () => {
     const text = 'The syntax is:\n```\n<todo:done seq="1-2" />\n```\n'
     const { phases, errors } = applyTodoTags(PHASES, text)

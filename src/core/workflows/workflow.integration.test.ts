@@ -28,8 +28,6 @@ const originalHome = process.env.HOME
 
 beforeEach(async () => {
   tmpDir = await mkdtemp(join(tmpdir(), 'wf-int-'))
-  // 隔离 HOME：createAndPopulateRegistry 现在会读取 ~/.c0de/workflows（全局发现），
-  // 指向临时空目录以保证 builtin source 断言确定性和可重复。
   process.env.HOME = tmpDir
 })
 afterEach(async () => {
@@ -43,7 +41,6 @@ afterEach(async () => {
 
 describe('workflow end-to-end', () => {
   it('discovers and registers a custom .c0de/workflows/*.js workflow', async () => {
-    // 写入自定义工作流
     const wfSource = `
 export const meta = {
   name: 'echo-test',
@@ -61,12 +58,10 @@ export default async function workflow(ctx) {
     await mkdir(join(tmpDir, '.c0de/workflows'), { recursive: true })
     await writeFile(join(tmpDir, '.c0de/workflows', 'echo-test.js'), wfSource, 'utf-8')
 
-    // 创建注册表（projectTrusted 显式放行项目级发现）
     const registry = await createAndPopulateRegistry(tmpDir, { projectTrusted: true })
     expect(registry.has('echo-test')).toBe(true)
-    expect(registry.has('security-audit')).toBe(true) // 内置也在
+    expect(registry.has('security-audit')).toBe(true)
 
-    // 构建 mock deps
     const db = dbHandle
     const deps: AgentDependencies = {
       db,
@@ -93,8 +88,6 @@ export default async function workflow(ctx) {
       parent: mockParent,
     })
 
-    // 工作流会尝试调用 runSubAgent，但因为 llmRegistry 是 mock，会走到 error 分支
-    // 这是预期的 — 测试验证的是工作流编排逻辑，不是 LLM 调用
     expect(result._tag).toBe('text')
     if (result._tag === 'text') {
       expect(result.text).toContain('echo:')

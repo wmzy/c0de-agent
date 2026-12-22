@@ -8,17 +8,12 @@ import { errorMessage } from '../../shared/utils/string.js'
 import { apiError } from '../middleware/error.js'
 import type { ServerContext } from '../types.js'
 
-/** models.dev API URL，可通过环境变量覆盖。 */
 const MODELS_DEV_URL = process.env.C0DE_MODELS_URL || 'https://models.dev/api.json'
 
-/** 缓存 TTL：5 分钟。 */
 const CACHE_TTL_MS = 5 * 60 * 1000
 
-/** 内存缓存。 */
 let memCache: { data: CatalogData; fetchedAt: number } | null = null
 
-/** models.dev 完整目录数据的内部结构（仅取需要的字段，键名为 models.dev 原始
- *  snake_case；前端列表项形状见 shared/types/catalog.ts）。 */
 type CatalogData = Record<string, CatalogProviderInternal>
 
 type CatalogProviderInternal = {
@@ -43,9 +38,6 @@ type CatalogModelInternal = {
   cost?: { input?: number; output?: number }
 }
 
-/** 磁盘缓存目录：全局配置根（~/.c0de，C0DE_CONFIG_DIR 可重定向）下的 cache
- *  子目录——与 plugins loader 等配置面同口径；此前用 process.cwd()/.c0de/cache
- *  会把缓存散落到任意启动目录（只读 cwd 下还会写失败）。 */
 function getCacheDir(): string {
   return join(resolveGlobalConfigDir(), 'cache')
 }
@@ -54,16 +46,13 @@ function getCachePath(): string {
   return join(getCacheDir(), 'models-dev.json')
 }
 
-/** 清除内存 + 磁盘缓存（主要用于测试）。 */
 function clearCatalogCache(): void {
   memCache = null
   const p = getCachePath()
   if (existsSync(p)) {
     try {
       unlinkSync(p)
-    } catch {
-      // 忽略删除失败
-    }
+    } catch {}
   }
 }
 
@@ -72,20 +61,11 @@ function readDiskCache(): { data: CatalogData; fetchedAt: number } | null {
 }
 
 function writeDiskCache(data: CatalogData, fetchedAt: number): void {
-  // 缓存是尽力而为：目录只读/权限不足等写入失败必须吞掉——此前裸抛会把
-  // 已成功的网络抓取整体打挂成 502（fetchCatalog 不 try/catch 此调用）。
-  // 读写形状收敛到 shared/utils/json-file.ts，此处只保留吞错策略。
   try {
     writeJsonFileSafe(getCachePath(), { data, fetchedAt }, { pretty: true })
-  } catch {
-    // 忽略写缓存失败
-  }
+  } catch {}
 }
 
-/**
- * 获取 models.dev 目录数据（带缓存）。
- * 优先用内存缓存，其次磁盘缓存，最后发起网络请求。
- */
 async function fetchCatalog(force = false): Promise<{ data: CatalogData; fetchedAt: number }> {
   const now = Date.now()
   if (!force && memCache && now - memCache.fetchedAt < CACHE_TTL_MS) {
@@ -112,7 +92,6 @@ async function fetchCatalog(force = false): Promise<{ data: CatalogData; fetched
     writeDiskCache(data, fetchedAt)
     return { data, fetchedAt }
   } catch (err) {
-    // 网络失败时回退到磁盘缓存（即使过期）
     if (disk) {
       memCache = disk
       return disk
@@ -121,7 +100,6 @@ async function fetchCatalog(force = false): Promise<{ data: CatalogData; fetched
   }
 }
 
-/** 把内部 Provider 结构转为前端需要的精简列表项。 */
 function toProviderListItem(id: string, p: CatalogProviderInternal): CatalogProvider {
   return {
     id,
@@ -134,7 +112,6 @@ function toProviderListItem(id: string, p: CatalogProviderInternal): CatalogProv
   }
 }
 
-/** 把内部 Model 结构转为前端需要的精简列表项。 */
 function toModelItem(m: CatalogModelInternal): CatalogModel {
   return {
     id: m.id,
@@ -151,8 +128,6 @@ function toModelItem(m: CatalogModelInternal): CatalogModel {
   }
 }
 
-/** 目录抓取失败的统一 502 响应（上游网络错误透传 message；动词区分：
- *  列表/查询 fetch，强制刷新 refresh）。 */
 function catalogErrorResponse(c: Context, err: unknown, action: 'fetch' | 'refresh'): Response {
   return apiError(
     c,
@@ -166,7 +141,6 @@ function createCatalogRoute(ctx: ServerContext): Hono {
   const app = new Hono()
   void ctx
 
-  // 列出所有 providers（精简）
   app.get('/providers', async (c) => {
     try {
       const { data } = await fetchCatalog()
@@ -179,7 +153,6 @@ function createCatalogRoute(ctx: ServerContext): Hono {
     }
   })
 
-  // 获取指定 provider 的模型列表
   app.get('/providers/:id/models', async (c) => {
     const id = c.req.param('id')
     try {
@@ -198,7 +171,6 @@ function createCatalogRoute(ctx: ServerContext): Hono {
     }
   })
 
-  // 搜索 providers 和 models
   app.get('/search', async (c) => {
     const q = c.req.query('q')
     if (!q) return apiError(c, 400, 'BAD_REQUEST', 'Query parameter q is required')
@@ -226,7 +198,6 @@ function createCatalogRoute(ctx: ServerContext): Hono {
     }
   })
 
-  // 刷新缓存
   app.post('/refresh', async (c) => {
     try {
       await fetchCatalog(true)

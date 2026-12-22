@@ -40,7 +40,6 @@ describe('discoverWorkflows', () => {
     await writeWorkflow(join(tmpDir, '.c0de/workflows'), 'broken', 'this is not valid JS export')
     await writeWorkflow(join(tmpDir, '.c0de/workflows'), 'good', VALID_WORKFLOW)
     const entries = await discoverWorkflows(tmpDir)
-    // broken 文件（无 meta/default 导出）应跳过，good 应正常加载
     const names = entries.map((e) => e.meta.name)
     expect(names).toContain('test-wf')
     expect(names).not.toContain('broken')
@@ -85,7 +84,6 @@ export const meta = { name: 'no-default', description: 'x' }
 })
 
 describe('discoverGlobalWorkflows', () => {
-  // 全局发现读取 os.homedir() → process.env.HOME（POSIX），用临时 HOME 隔离测试。
   const originalHome = process.env.HOME
   let globalHomeDir: string
 
@@ -175,7 +173,6 @@ export default async function workflow(ctx) {
       expect(result.meta.description).toBe('saved workflow')
       expect(result.filePath).toBe(join(tmpDir, '.c0de/workflows', 'my-wf.js'))
     }
-    // 保存后能被 discoverWorkflows 发现
     const entries = await discoverWorkflows(tmpDir)
     expect(entries.some((e) => e.meta.name === 'my-wf')).toBe(true)
   })

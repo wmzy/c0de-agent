@@ -54,7 +54,6 @@ describe('tool registry', () => {
       factoryCalled = true
       return makeTool('lazy')
     })
-    // Factory not called until getTool
     expect(factoryCalled).toBe(false)
     const tool = getTool(reg, 'lazy', { config: {}, cwd: '/tmp' })
     expect(factoryCalled).toBe(true)
@@ -83,7 +82,7 @@ describe('tool registry', () => {
     const reg = createToolRegistry()
     registerTool(reg, makeTool('eager1'))
     registerToolFactory(reg, 'lazy1', () => makeTool('lazy1'))
-    registerToolFactory(reg, 'lazy2', () => null) // unavailable
+    registerToolFactory(reg, 'lazy2', () => null)
 
     const tools = listTools(reg, { config: {}, cwd: '/tmp' })
     const names = tools.map((t) => t.name).sort()

@@ -1,8 +1,3 @@
-// src/web/components/DangerConfirmDialog.tsx
-// P2-6：永久不可逆操作的统一确认弹层——红字说明 + 输入确认词才能启用确认按钮。
-// 替代 window.confirm（原生框信息量不足、无分级确认强度，肌肉记忆易误点）。
-// 软删除/可恢复操作不应使用本组件，保留轻量确认即可。
-
 import { css } from '@linaria/core'
 import { type ReactNode, useState } from 'react'
 import { confirmBtn, confirmDangerBtn } from '@/components/confirmDialogStyles.js'
@@ -49,14 +44,10 @@ type DangerConfirmDialogProps = {
   open: boolean
   title: string
   description: ReactNode
-  /** 用户必须逐字输入该词才能启用确认按钮（通常为项目名/会话标题）。
-   *  空串/全空白时退回到按钮文案：空词会让门禁第一帧就通过（见下方注释）。 */
   confirmWord: string
   confirmLabel?: string
   busy?: boolean
-  /** 操作失败原因（如后端 409）。渲染在弹层正文里，role=alert 播报。 */
   error?: string | null
-  /** M4：额外逃生动作（如「导出看板并删除」），渲染在取消与确认按钮之间。 */
   secondaryAction?: { label: string; onClick: () => void; busy?: boolean; disabled?: boolean }
   onConfirm: () => void
   onClose: () => void
@@ -75,20 +66,7 @@ export function DangerConfirmDialog({
   onClose,
 }: DangerConfirmDialogProps) {
   const [typed, setTyped] = useState('')
-  // 空确认词会让这道门禁形同虚设：matched 是 typed === confirmWord，而 typed 初值
-  // 就是空串，于是标题为空的会话（POST /api/sessions 允许空 title）在回收站里
-  // 「彻底删除」时，弹层第一帧渲染的就是「输入「」以确认：」+ 已可点的红色按钮，
-  // 一次点击即永久删除，逐字确认这层强度完全不存在。空项目名的看板同理。
-  // 兜底用按钮文案（「彻底删除」/「清空回收站」）：仍然是一句用户看得见、打得出的
-  // 词，门禁保持有效，而不是让调用点的一处空字段把不可恢复操作变成零确认。
   const word = confirmWord.trim() || confirmLabel
-  // 每次打开（以及确认词变化）都从空输入重新开始：调用点常把本组件常驻挂载、
-  // 只切 open（WorkflowsPanel / UpdateBanner），typed 会跨关闭保留——用户第一次
-  // 认真输入过确认词、按 Esc 后悔，重开时输入框里还留着上一次的词，matched 在
-  // 第一帧就成立，红色确认键零确认即可按下，逐字确认这道门禁等于形同虚设。
-  //
-  // 渲染期归一（而非 effect）：effect 要等这一帧画完，重开的头一帧仍会显示
-  // 预填的词与已可点的确认键。
   const [openedFor, setOpenedFor] = useState<{ open: boolean; word: string } | null>(null)
   if (open && (openedFor?.open !== true || openedFor.word !== word)) {
     setOpenedFor({ open: true, word })
@@ -97,13 +75,6 @@ export function DangerConfirmDialog({
     setOpenedFor(null)
   }
   const matched = typed === word
-  // 请求在飞时不给关闭的出口：Esc / 点背景 / ✕ / 取消都走这里。失败原因只渲染
-  // 在这块面板里（role=alert），中途关掉它就等于把失败原因一起关掉——实测
-  // 删除项目时按 Esc，服务端随后 500，用户看到的是「点了删除，什么也没发生」。
-  //
-  // 次级动作（「导出看板并删除」）在飞时同样要锁：它落地后会接着执行确认动作本身
-  // （回调里的 deleteMut.mutate），期间按 Esc/取消只是看着取消了——导出返回后
-  // 项目与看板照样被永久删除。次级按钮自己的 disabled 挡不住弹层这扇门。
   const locked = busy || secondaryAction?.busy === true
   const dismiss = useDialogDismiss(onClose, locked)
   return (

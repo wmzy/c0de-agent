@@ -20,8 +20,6 @@ function rowToSnapshot(row: typeof fileSnapshots.$inferSelect): FileSnapshot {
   }
 }
 
-/** 每个文件路径只保留最高 version 的快照：同路径旧版本是陈旧副本，
- *  注入上下文（injectSnapshots）与过期比对（refreshStaleSnapshots）都只用最新版。 */
 function latestSnapshotsByPath(snaps: FileSnapshot[]): Map<string, FileSnapshot> {
   const latest = new Map<string, FileSnapshot>()
   for (const s of snaps) {
@@ -31,11 +29,6 @@ function latestSnapshotsByPath(snaps: FileSnapshot[]): Map<string, FileSnapshot>
   return latest
 }
 
-/** Create or update a file snapshot. Always creates a new version. Returns the snapshot id.
- *  未传 mtimeMs 时从同文件已有最新行透传（而非置空）：compaction/squash 等从
- *  工具结果重建快照的调用点拿不到磁盘 mtime，透传旧值可避免每次压缩后热文件
- *  被误判过期而多一轮冗余重读（自愈无害但浪费；旧值 ≤ 内容实际新鲜度，
- *  绝不会掩盖磁盘真实变更）。 */
 async function upsertFileSnapshot(
   handle: DB,
   sessionId: string,
@@ -54,8 +47,6 @@ async function upsertFileSnapshot(
     .limit(1)
 
   const version = (existing?.version ?? 0) + 1
-  // mtimeMs 是浮点（stat 返回微秒精度），bigint 列不接受小数；取整存储。
-  // 调用方未显式提供时继承已有行的 mtimeMs（见函数头注释）。
   const effectiveMtimeMs = mtimeMs ?? (existing?.mtimeMs != null ? Number(existing.mtimeMs) : null)
   const [row] = await handle.db
     .insert(fileSnapshots)
@@ -73,7 +64,6 @@ async function upsertFileSnapshot(
   return row.id
 }
 
-/** Get all snapshots for a session. */
 async function getFileSnapshots(handle: DB, sessionId: string): Promise<FileSnapshot[]> {
   const rows = await handle.db
     .select()
@@ -82,7 +72,6 @@ async function getFileSnapshots(handle: DB, sessionId: string): Promise<FileSnap
   return rows.map(rowToSnapshot)
 }
 
-/** Get the latest snapshot for a specific file, or null. */
 async function getLatestFileSnapshot(
   handle: DB,
   sessionId: string,
@@ -97,7 +86,6 @@ async function getLatestFileSnapshot(
   return row ? rowToSnapshot(row) : null
 }
 
-/** Quick check: return cached file content if a snapshot exists, else null. */
 async function checkFileSnapshot(
   handle: DB,
   sessionId: string,
@@ -107,10 +95,6 @@ async function checkFileSnapshot(
   return snapshot?.content ?? null
 }
 
-/** 把源会话每个文件的最新快照复制到目标会话（fork 分支用，P1-4）。
- *  C3：beforeMs 提供时只复制创建时间 ≤ 分支点的快照版本——从较早消息点 fork 时，
- *  分支点之后更新的快照反映的是「未来」文件状态，复制会污染分支上下文；
- *  无合格版本的文件夹跳过（宁可缺快照由磁盘重读，也不注入错误内容）。 */
 async function copyFileSnapshots(
   handle: DB,
   fromSessionId: string,

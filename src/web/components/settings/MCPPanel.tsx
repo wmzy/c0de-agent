@@ -28,18 +28,10 @@ const mcpNotice = css`
 
 interface MCPPanelProps {
   mcpServers: MCPServerConfig[]
-  /** 函数式更新：Settings 在 setDraft 内对最新 draft.mcpServers 执行 updater。 */
   onMcpServersChange: (updater: (servers: MCPServerConfig[]) => MCPServerConfig[]) => void
 }
 
-/** MCP 服务器配置：增删改，按 transport 切换 command/args 与 url 字段。 */
 function MCPPanel({ mcpServers, onMcpServersChange }: MCPPanelProps) {
-  // 删除是唯一会整行丢弃已填内容的操作：command/args/url 一次点错就没了，
-  // 而本页其它破坏性操作（撤销设备、关闭认证、删除工作流）都有二审。
-  // 先暂存待删行，确认后再动草稿。待删行必须存**行对象引用**而非下标：
-  // 确认弹窗打开期间列表仍可变（「+添加服务器」可点、draft 可被 JSON 编辑器/
-  // 配置重载整段替换或重排），下标会指到别的行（删错行 + 弹窗标题错名）；
-  // 而 name 是可编辑字段且可空/重名，也不能当行身份。
   const [pendingRemove, setPendingRemove] = useState<MCPServerConfig | null>(null)
 
   const addMcpServer = () => {
@@ -69,7 +61,6 @@ function MCPPanel({ mcpServers, onMcpServersChange }: MCPPanelProps) {
         此处增删改保存后需重启 c0de serve 才生效。
       </span>
       {mcpServers.map((server, index) => (
-        // 受控表单列表用 index 作 key，避免输入 name 即重挂载失焦（同 providers 行）
         // biome-ignore lint/suspicious/noArrayIndexKey: 受控表单列表，name 输入会改 key 导致重挂载失焦
         <div key={index} className={mcpRow} data-testid="mcp-row">
           <SyncedInput
@@ -119,10 +110,6 @@ function MCPPanel({ mcpServers, onMcpServersChange }: MCPPanelProps) {
       <Button onClick={addMcpServer} data-testid="mcp-add" variant="outline">
         + 添加服务器
       </Button>
-      {/* 条件渲染挂载：react-use-control 的 open 布尔值仅是初始值，
-       * prop 变化不同步内部状态——必须以挂载/卸载驱动显隐（与 SecurityPanel 同款）。
-       * includes 守卫：draft 被整段替换后引用的行对象已不存在，弹窗随之消失，
-       * 而不是按过期的行身份继续删。 */}
       {pendingRemove !== null && mcpServers.includes(pendingRemove) && (
         <ConfirmDialog
           open

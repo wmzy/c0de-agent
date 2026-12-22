@@ -15,10 +15,6 @@ interface FallbackPanelProps {
   onFallbackChange: (patch: Partial<Config['fallback']>) => void
 }
 
-/** 故障回退配置：启用开关、最大重试次数与重试间隔。
- *  已接入主对话/压缩/标题生成的全部 LLM 调用：
- *  启用后按此处的重试参数执行，并在主 provider 失败时依次回退到声明了同一模型的
- *  其他 provider（未声明模型的 provider 不会被回退，避免无效调用）。 */
 function FallbackPanel({ fallback, onFallbackChange }: FallbackPanelProps) {
   return (
     <div className={section}>

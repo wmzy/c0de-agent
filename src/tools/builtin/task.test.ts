@@ -16,8 +16,6 @@ describe('taskTool', () => {
   it('has the correct tool definition', () => {
     expect(taskTool.name).toBe('task')
     expect(taskTool.permission).toBe('auto')
-    // 单任务（prompt）与批量（context+tasks）二选一由 anyOf 表达：
-    // 顶层 required:['prompt'] 会让批量形态恒校验失败，不能并存。
     expect(taskTool.parameters.anyOf).toEqual([
       { required: ['prompt'] },
       { required: ['context', 'tasks'] },
@@ -25,9 +23,6 @@ describe('taskTool', () => {
     expect(taskTool.parameters.required).toBeUndefined()
   })
 
-  // 复现：anyOf 分支 `{required:[...]}` 未声明 type，而校验器把结构关键字绑定在
-  // 同层 type 上 → 二选一守卫形同虚设：`{}`/`{subagent_type}`/`{context}` 全部
-  // 通过 schema 校验，缺 prompt 的调用只在 execute 的运行时兜底才报错。
   it('schema 二选一守卫真的生效（缺 prompt/context 的入参被校验拒绝）', () => {
     expect(validateInput(taskTool.parameters, {}).valid).toBe(false)
     expect(validateInput(taskTool.parameters, { subagent_type: 'coder' }).valid).toBe(false)
@@ -199,7 +194,6 @@ describe('taskTool 批量派发的并发契约', () => {
       },
       { ...ctxWith(), runSubAgents },
     )
-    // 一次性交出全部请求：逐个 await 会把 N 个子 agent 的墙钟时间线性叠加
     expect(runSubAgents).toHaveBeenCalledTimes(1)
     expect(runSubAgents.mock.calls[0]?.[0]).toHaveLength(3)
     expect(runSubAgents.mock.calls[0]?.[0]?.[0]).toMatchObject({
@@ -253,8 +247,6 @@ describe('taskTool 批量派发的并发契约', () => {
     if (result._tag === 'error') {
       expect(result.error).toContain('boom')
       expect(result.error).toContain('done A')
-      // 逐子任务终态：前端据此画工作流图。缺了它，失败会把成功的子任务也画成失败
-      // （实测 3 个里 2 成 1 败，图上 3 个全红），与上面这段「Completed」文本矛盾。
       expect(result.metadata?.subtasks).toEqual([
         { index: 0, status: 'completed' },
         { index: 1, status: 'failed' },

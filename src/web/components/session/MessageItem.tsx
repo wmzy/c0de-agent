@@ -30,19 +30,16 @@ const content = css`
   padding-top: 2px;
 `
 
-/** 连续 tool 组：flex column + gap，确保展开后块间有间距不重叠 */
 const groupContent = css`
   display: flex;
   flex-direction: column;
   gap: 2px;
 `
 
-/** 连续 tool 组行：stretch 让 PartDecoration 竖线贯通全组高度 */
 const toolGroupRow = css`
   align-items: stretch;
 `
 
-/** 可 shake 但未选中：淡琥珀色高亮，可点击 */
 const shakeable = css`
   border-radius: 6px;
   cursor: pointer;
@@ -55,7 +52,6 @@ const shakeable = css`
   }
 `
 
-/** 可 shake 且已选中：强琥珀色高亮 */
 const shakeSelected = css`
   border-radius: 6px;
   cursor: pointer;
@@ -87,7 +83,6 @@ const shakeRow = css`
   position: relative;
 `
 
-/** shake 可点击块：div+role 版本，重置默认样式，仅保留可交互语义 */
 const shakeButton = css`
   background: transparent;
   border: 0;
@@ -100,11 +95,6 @@ const shakeButton = css`
   cursor: pointer;
 `
 
-/**
- * 找到与渲染块匹配的 shake 区域。
- * - tool 块：按 toolCallId 匹配（跨消息合并后仍可靠）
- * - text/thinking 块：按 partIndex 匹配（messageId 已在调用前过滤）
- */
 function matchShakeRegions(block: RenderBlock, msgRegions: ShakeRegionView[]): ShakeRegionView[] {
   if (block.type === 'tool') {
     return msgRegions.filter((r) => r.kind === 'toolResult' && r.toolCallId === block.id)
@@ -117,10 +107,6 @@ function matchShakeRegions(block: RenderBlock, msgRegions: ShakeRegionView[]): S
 
 type ToolRenderBlock = Extract<RenderBlock, { type: 'tool' }>
 
-/**
- * 把连续的 tool 块合并为一组，用于共享装饰列的紧凑渲染。
- * 非 tool 块各自成组（单元素数组）。
- */
 function groupConsecutiveTools(blocks: RenderBlock[]): RenderBlock[][] {
   const result: RenderBlock[][] = []
   let i = 0
@@ -156,15 +142,12 @@ export const MessageItem = memo(function MessageItem({
   const blocks = normalizeParts(message)
   const msgRegions = shake?.enabled ? (shake.regionsByMessage.get(message.id) ?? []) : []
 
-  // shake 模式需逐块高亮，不分组；正常模式合并连续 tool 以紧凑显示
   const groups = shake?.enabled ? blocks.map((b) => [b]) : groupConsecutiveTools(blocks)
 
   return (
     <div className={wrap} data-testid="message" data-role={message.role} data-msg-id={message.id}>
       {groups.map((group) => {
-        // 连续 tool 组：共享装饰列 + 紧凑堆叠
         if (group.length > 1 && group.every((b) => b.type === 'tool')) {
-          // 上方 every 已保证全为 tool 块，filter 仅用于把联合类型收窄为 ToolRenderBlock
           const toolGroup = group.filter((b): b is ToolRenderBlock => b.type === 'tool')
           const [head] = toolGroup
           if (!head) return null
@@ -182,7 +165,6 @@ export const MessageItem = memo(function MessageItem({
 
         const [block] = group
         if (!block) return null
-        // shake 高亮：先计算，以便传递 forceExpand 给折叠块
         const blockRegions = msgRegions.length > 0 ? matchShakeRegions(block, msgRegions) : []
         const shakeActive = blockRegions.length > 0
         const forceExpand = shakeActive
@@ -241,29 +223,14 @@ export const MessageItem = memo(function MessageItem({
             key={blockKey}
             role="button"
             tabIndex={0}
-            // 选中态此前只落在 data 属性与样式上，读屏完全无从判断这块是否已加入
-            // shake 范围——aria-pressed 把它播报出来，与同仓其它切换组一致。
             aria-pressed={allSelected}
             onClick={(e) => {
-              // 内嵌交互元素（复制按钮/路径链接/工具折叠头）自身处理点击，不触发 shake
-              // 选中切换。`[role="button"]` 必须算进来：ToolBlock 折叠头是 div+role
-              // （HTML 禁止嵌套 button），只认 button/a 时点一下折叠头会顺手反选该
-              // shake 区域——用户以为只是展开工具块。
-              //
-              // 判据必须与 currentTarget 比对而不是「是否命中」：真实点击落在块内的
-              // 普通内容（正文 div）上时，closest 沿祖先链会命中包装层自身的
-              // role="button"，按「命中即返回」会把主交互（点块内任意空白处切换选中）
-              // 一并吃掉——happy-dom 用例传不到，只有真实浏览器点得出来。
               const target = e.target as HTMLElement | null
               const nested = target?.closest?.('button, a, [role="button"]')
               if (nested && nested !== e.currentTarget) return
               toggleRegions()
             }}
             onKeyDown={(e) => {
-              // 与 ToolBlock 头部同款：块内真 <button>（复制/展开收起/思考过程/路径
-              // 链接/工具折叠头）冒泡上来的 Enter/Space 必须放行，否则 preventDefault
-              // 吃掉按钮自身激活——复制、展开、打开文件全部失灵，Enter 只换来一次
-              // 静默的 shake 选中切换。
               if (e.target !== e.currentTarget) return
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()

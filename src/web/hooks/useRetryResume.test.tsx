@@ -1,7 +1,3 @@
-// 重试 / 恢复对话都要先 await 两次网络往返（/messages、/sessions/:id）才调用
-// chat.retry 置流式态。这段窗口里按钮仍可点——双提交会起第二条 SSE 流
-// （服务端 409 或工具重复执行）。此文件锁住「同一时刻只有一次重发在途」。
-
 import { QueryClient } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
@@ -11,7 +7,6 @@ import { sessionAPI } from '@/services/session.js'
 
 vi.mock('@/services/session.js', () => ({
   sessionAPI: { messages: vi.fn(), get: vi.fn() },
-  // 键 helper 与真实模块同形（失效路径断言用不到，但 import 必须可解析）
   sessionMetaKey: (id: string) => ['session', id, 'meta'],
   sessionMessagesKey: (id: string) => ['session', id, 'messages'],
   sessionsRootKey: () => ['sessions'],
@@ -140,9 +135,6 @@ describe('useRetryResume 重发防重入', () => {
   })
 })
 
-// 恢复入口是会话被中断后唯一的续接手段。请求失败时若入口先被消费掉，用户既看不到
-// 原因也无法再点一次——此前 reject 直接穿透 `void handleResume()` 成为 unhandled
-// rejection，页面零反馈。
 describe('useRetryResume 失败反馈', () => {
   it('重载消息失败时保留恢复入口，并给出失败原因', async () => {
     vi.mocked(sessionAPI.messages).mockRejectedValue(
@@ -156,7 +148,6 @@ describe('useRetryResume 失败反馈', () => {
 
     expect(view.result.current.resendError).toContain('恢复对话失败')
     expect(view.result.current.resendError).toContain('会话不存在')
-    // 恢复入口未被消费：横幅与「恢复对话」按钮仍在，用户可以再试一次。
     expect(onResumeStart).not.toHaveBeenCalled()
     expect(chat.clearInterrupted).not.toHaveBeenCalled()
     expect(chat.reset).not.toHaveBeenCalled()
@@ -205,8 +196,6 @@ describe('useRetryResume 失败反馈', () => {
     expect(view.result.current.resendError).toBeNull()
   })
 
-  // ChatSession 在会话之间被路由复用，useState 不随 sessionId 重置：上一条会话
-  // 「恢复对话失败：…」的红条会原样挂在下一条会话顶上，而那条会话什么都没恢复过。
   it('切换会话时清掉上一条会话的失败原因', async () => {
     const chat = fakeChat()
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -248,10 +237,6 @@ describe('useRetryResume 失败反馈', () => {
   })
 })
 
-// ChatSession 在会话间被路由复用，useRetryResume 实例连同共享 chat/qc 跨会话存活。
-// 重发要先 await /messages、/sessions/:id 才驱动 chat——窗口里切到 B 后 B 已被
-// reset，A 的续体必须整体放弃：reset/retry 会把 A 的状态与流写进 B 的时间线，
-// 迟到的失败也不能把红条挂到 B 顶上（B 什么都没发过）。
 describe('useRetryResume 切会话后的在途重发', () => {
   function renderWithSessionId(initial: string) {
     const chat = fakeChat()
@@ -311,7 +296,6 @@ describe('useRetryResume 切会话后的在途重发', () => {
     act(() => {
       pending = result.current.handleRetryLast()
     })
-    // 先让 /messages 的续体跑完（此时仍在 s1）：retryPrompt 发起 /sessions/:id 后挂起
     await act(async () => {
       await Promise.resolve()
     })

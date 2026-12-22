@@ -20,7 +20,6 @@ import { btnDanger } from '@/styles/tokens.js'
 import { messageOfOr } from '@/utils/errors.js'
 import { formatDate } from '@/utils/format.js'
 
-/** 设备行：名称占满剩余宽度，id 前缀与创建日期是次要元信息。 */
 const deviceRow = css`
   display: flex;
   align-items: center;
@@ -44,16 +43,9 @@ interface SecurityPanelProps {
   permission: Config['permission']
   onSecurityChange: (patch: Partial<Config['security']>) => void
   onPermissionChange: (patch: Partial<Config['permission']>) => void
-  /** 当前设置页作用域。security 是服务端全局参数（项目作用域写入会被后端拒绝/加载时剥离），
-   *  项目作用域下安全字段禁用并提示切换「全局」。 */
   securityScope?: 'global' | 'project'
 }
 
-/**
- * 已授权设备管理（P2-16 配套）：列出/撤销设备。撤销唯一设备将退出本页面（token 失效）。
- */
-
-/** 设备列表读失败：给出后端原因 + 重试（ListErrorBox 同口径）。 */
 function DeviceListError({
   error,
   refetching,
@@ -83,10 +75,6 @@ function DevicesSection() {
     staleTime: 30_000,
     retry: false,
   })
-  // 撤销失败原因。此前 revoke 只有 onSuccess，且 onConfirm 里 mutate 后立刻
-  // 关弹窗：请求失败时列表不变、页面零提示——用户以为设备已撤销（弹窗里刚
-  // 承诺「立即失去访问权限」），而那台设备其实仍持有访问权，是与语义相反的
-  // 假成功。与 ProjectIndicator.deleteError / WorkflowsPanel.removeError 同口径。
   const [revokeError, setRevokeError] = useState<string | null>(null)
   const revoke = useMutation({
     mutationFn: (id: string) => authAPI.revokeDevice(id),
@@ -98,15 +86,9 @@ function DevicesSection() {
   })
   const devices = data?.devices ?? []
 
-  // 撤销设备二审：确认前暂存目标（替代 window.confirm——原生框无法
-  // 强调「唯一设备撤销后需 c0de auth reset 重新注册」的恢复路径）。
   const [revokeTarget, setRevokeTarget] = useState<{ id: string; name: string } | null>(null)
 
   if (isLoading) return <p className={hint}>加载已授权设备…</p>
-  // 读失败不能只说一句猜测：用户此刻正要做的是「撤销一台丢失的设备」，此前这里
-  // 只渲染「获取已授权设备失败（认证可能未启用）」——后端的真实原因（500/超时/无权）
-  // 被丢掉，没有任何重试入口，而且那句话还可能是不成立的断言（认证明明开着，用户
-  // 就站在「已授权设备」这一段里）。与 WorkflowsPanel / UsagePanel 同口径：原因 + 重试。
   if (isError) return <DeviceListError error={error} refetching={isFetching} onRetry={refetch} />
   if (devices.length === 0) return <p className={hint}>暂无已授权设备</p>
 
@@ -135,14 +117,11 @@ function DevicesSection() {
           </div>
         ))}
       </div>
-      {/* 条件渲染挂载：react-use-control 的 open 布尔值仅是初始值，
-       * prop 变化不同步内部状态——必须以挂载/卸载驱动显隐。 */}
       {revokeTarget !== null && (
         <ConfirmDialog
           open
           onClose={() => setRevokeTarget(null)}
           onConfirm={() => {
-            // 撤销立即生效（服务端热加载）；撤销后本页 token 可能立即失效
             if (revokeTarget) revoke.mutate(revokeTarget.id)
             setRevokeTarget(null)
           }}
@@ -159,7 +138,6 @@ function DevicesSection() {
   )
 }
 
-/** 安全与权限配置：Bearer Token 认证、CORS 来源、已授权设备、以及启动时的默认授权模式。 */
 function SecurityPanel({
   security,
   permission,
@@ -167,10 +145,7 @@ function SecurityPanel({
   onPermissionChange,
   securityScope = 'global',
 }: SecurityPanelProps) {
-  // security 是服务端全局参数：项目作用域下禁用编辑（后端会拒绝项目作用域 security 写入），
-  // 仅展示当前生效值（来自全局作用域合并视图）。
   const securityLocked = securityScope === 'project'
-  // 关闭认证二审（替代 window.confirm）：高风险操作，确认前暂存意图。
   const [confirmDisableAuth, setConfirmDisableAuth] = useState(false)
   return (
     <>
@@ -192,7 +167,6 @@ function SecurityPanel({
                 onSecurityChange({ authEnabled: true })
                 return
               }
-              // 关闭认证是高风险操作（服务绑 0.0.0.0，所有 API 将无鉴权），fail-closed 确认。
               setConfirmDisableAuth(true)
             }}
           />

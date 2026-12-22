@@ -1,5 +1,3 @@
-// src/server/terminal/pty-manager.test.ts
-
 import { userInfo } from 'node:os'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { argvToCommand, detectShell, PTYManager, truncateTitle } from './pty-manager.js'
@@ -29,7 +27,6 @@ describe('PTYManager', () => {
     const info = mgr.create({ cwd: '/tmp', title: 'restored', id: 'pty_restored_1' })
     expect(info.id).toBe('pty_restored_1')
     expect(mgr.get('pty_restored_1')).toBeDefined()
-    // 重复 create 同 id 返回既有条目，不泄漏/覆盖进程
     const again = mgr.create({ cwd: '/other', id: 'pty_restored_1' })
     expect(again.pid).toBe(info.pid)
     expect(mgr.list()).toHaveLength(1)
@@ -65,7 +62,6 @@ describe('PTYManager', () => {
     const huge = mgr.create({ cwd: '/tmp', cols: 100_000, rows: 90_000 })
     expect(huge.cols).toBeLessThanOrEqual(1000)
     expect(huge.rows).toBeLessThanOrEqual(500)
-    // resize 同口径钳制
     mgr.resize(huge.id, 999_999, -1)
     expect(mgr.get(huge.id)?.cols).toBeLessThanOrEqual(1000)
     expect(mgr.get(huge.id)?.rows).toBe(1)
@@ -86,8 +82,6 @@ describe('PTYManager', () => {
 })
 
 describe('detectShell', () => {
-  // detectShell 优先级链：process.env.SHELL → userInfo().shell → /bin/bash。
-  // 回归 bug：SHELL 未导出到环境时，server 错误回退到 /bin/bash。
   const savedShell = process.env.SHELL
 
   afterEach(() => {
@@ -139,17 +133,13 @@ describe('truncateTitle', () => {
     expect(truncateTitle('  a\nb  ')).toBe('a b')
   })
 
-  // 回归：省略号本身未计入上限——slice(0, MAX_TITLE_LEN) + '…' 产出
-  // MAX_TITLE_LEN + 1 字符，违反「标题最多 MAX_TITLE_LEN 字符」的自述契约。
   it('超长标题截断后不超过 MAX_TITLE_LEN（省略号计入预算）', () => {
     const out = truncateTitle('x'.repeat(500))
     expect(out.length).toBeLessThanOrEqual(100)
     expect(out.endsWith('…')).toBe(true)
   })
 
-  // 回归：截断点落在代理对中间时产出孤立代理码元，经序列化损坏为 U+FFFD。
   it('截断不在代理对中间切开 emoji', () => {
-    // 98 x + 😀(2 码元) + zzz = 103 码元；截断点 99 恰好拆开代理对
     const out = truncateTitle(`${'x'.repeat(98)}😀zzz`)
     expect(out).toBe(`${'x'.repeat(98)}…`)
   })

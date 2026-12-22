@@ -1,5 +1,3 @@
-// src/server/index.ts
-
 export type { ActiveRun, AgentManager } from './agent-manager.js'
 export { createAgentManager } from './agent-manager.js'
 export { createApp } from './app.js'

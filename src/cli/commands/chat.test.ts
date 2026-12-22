@@ -23,7 +23,6 @@ afterEach(async () => {
 
 const config = testConfig()
 
-// chatStream 产出 StreamChunk；'text' 经 loop 转为 AgentEvent 'text_delta'
 async function* mockStream(
   _ctx: ProviderContext,
   _req: ChatRequest,
@@ -33,8 +32,6 @@ async function* mockStream(
   yield { _tag: 'done' }
 }
 
-// ctx.waterLevel 由 dispatch 经 deps.resolvePermission 产出（与放行同源的
-// 权限水位横幅，P1-1）；测试配置无 -y/--allow 且 defaultMode=default → 安全档文案。
 const WATER_LEVEL =
   '只读工具自动放行，写/执行工具将被拒绝（非交互）。加 -y 全量放行或 --allow <工具> 定向放行'
 
@@ -69,7 +66,6 @@ describe('runChatCommand', () => {
     })
     const parsed = JSON.parse(lines.join(''))
     expect(parsed.text).toBe('answer')
-    // P2-5：一次性问答会话提示走 stderr，不污染 JSON stdout
     expect(errs.join('')).toContain('c0de sessions list')
   })
 
@@ -104,7 +100,6 @@ describe('runChatCommand', () => {
       })
       expect(lines.join('')).toContain('可用命令')
       expect(lines.join('')).toContain('/model')
-      // 未走 LLM：chatStream 产物 answer 不应出现
       expect(lines.join('')).not.toContain('answer')
       expect(errs.join('')).toBe('')
     })
@@ -180,7 +175,6 @@ describe('runChatCommand', () => {
           stdout: (s: string) => lines.push(s),
           stderr: () => {},
         })
-        // 此前 CLI 回退仅内置注册表，用户级工作流完全不可见
         expect(lines.join('')).toContain('cli-user-wf')
         expect(lines.join('')).toContain('(user)')
       } finally {

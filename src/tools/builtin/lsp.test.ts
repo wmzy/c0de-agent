@@ -1,8 +1,3 @@
-// lsp / lsp_rename 工具测试：symbol 定位规则（词边界/子串/#N/大小写）、
-// 无服务器与缺二进制错误、经假语言服务器（src/lsp/fixtures/fake-server.mjs，
-// 装进工作区 node_modules/.bin/typescript-language-server）的端到端各 action、
-// rename 预览/落盘。全部离线；C0DE_CONFIG_DIR 重定向隔离用户全局配置。
-
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -34,7 +29,6 @@ const SRC_CONTENT = [
   '}',
 ].join('\n')
 
-/** 工作区：package.json 根标记 + src/a.ts + node_modules/.bin 假 language server。 */
 async function makeWorkspace(): Promise<string> {
   const root = await mkdtemp(join(tmpBase, 'ws-'))
   await writeFile(join(root, 'package.json'), '{}')
@@ -57,7 +51,6 @@ function ctxFor(cwd: string) {
 }
 
 beforeAll(async () => {
-  // 隔离全局配置：resolveServers 只见内置默认表。
   process.env.C0DE_CONFIG_DIR = await mkdtemp(join(tmpBase, 'cfg-'))
 })
 
@@ -80,7 +73,6 @@ describe('symbol spec parsing', () => {
     const line = 'const foo = fooBar + foobar2'
     expect(findSymbolMatchIndexes(line, 'foo')).toEqual([6])
     expect(findSymbolMatchIndexes(line, 'fooBar')).toEqual([12])
-    // 非裸标识符（含 . / # 等）退化为子串匹配。
     expect(findSymbolMatchIndexes(line, 'foo.b')).toEqual([])
     expect(findSymbolMatchIndexes('a foo.b c', 'foo.b')).toEqual([2])
   })
@@ -90,7 +82,6 @@ describe('symbol spec parsing', () => {
     await writeFile(file, 'let Foo = 1; let Foo = 2\n')
     expect(await resolveSymbolPosition(file, 1, 'Foo')).toEqual({ line0: 0, character0: 4 })
     expect(await resolveSymbolPosition(file, 1, 'Foo#2')).toEqual({ line0: 0, character0: 17 })
-    // 精确大小写无命中 → 大小写不敏感放宽。
     expect(await resolveSymbolPosition(file, 1, 'foo')).toEqual({ line0: 0, character0: 4 })
   })
 
@@ -173,7 +164,6 @@ describe('lsp tool end-to-end (fake language server)', () => {
       ctxFor(ws),
     )) as { _tag: string; output: string }
     expect(result._tag).toBe('success')
-    // 假服务器 definition 回 LocationLink：targetSelectionRange line2 char4 → 1-based 3:5。
     expect(result.output).toContain('[typescript-language-server] 1 location(s)')
     expect(result.output).toContain('src/a.ts:3:5')
     expect(result.output).toMatch(/2 \| const foo = fooBar \+ 1/)
@@ -186,7 +176,6 @@ describe('lsp tool end-to-end (fake language server)', () => {
       ctxFor(ws),
     )) as { _tag: string; output: string }
     expect(result._tag).toBe('success')
-    // 假服务器第一次 references 回 []（触发重试），第二次回 line3 char2 → 4:3。
     expect(result.output).toContain('1 reference(s)')
     expect(result.output).toContain('src/a.ts:4:3')
   })
@@ -229,13 +218,11 @@ describe('lsp tool end-to-end (fake language server)', () => {
     expect(result.output).toContain('fake error')
     expect(result.output).toContain('warning:')
     expect(result.output).toContain('[fake] fake warning')
-    // error 在 warning 前（severity 排序）。
     expect(result.output.indexOf('fake error')).toBeLessThan(result.output.indexOf('fake warning'))
   })
 
   it('status lists servers with binary availability', async () => {
     const ws = await makeWorkspace()
-    // 清空 PATH：只有 .bin 里的假 tsserver 可用，其余服务器必然 missing。
     const emptyPathDir = join(tmpBase, 'empty-path')
     await mkdir(emptyPathDir, { recursive: true })
     const prev = process.env.PATH
@@ -277,7 +264,6 @@ describe('lsp_rename tool', () => {
     )) as { _tag: string; output: string }
     expect(result._tag).toBe('success')
     expect(result.output).toContain('1 edit(s) in 1 file(s)')
-    // 假服务器 rename：行首插入 newName。
     expect(await readFile(join(ws, 'src', 'a.ts'), 'utf8')).toBe(`qux${SRC_CONTENT}`)
     expect(result.output).toContain('re-synced language servers')
   })
@@ -296,7 +282,6 @@ describe('edit application', () => {
         newText: 'Y\nZ',
       },
     ]
-    // 行2 替换 bb..c 之间为 Y\nZ；行1 a[a]a → aXXa。
     expect(applyTextEditsToString(content, edits)).toBe('aXXa\nbY\nZcc\nddd')
   })
 

@@ -15,7 +15,6 @@ const mark = css`
   flex-shrink: 0;
 `
 
-/** wordmark 隐藏时保留读屏可及的品牌名（视觉上只剩图标）。 */
 const srOnly = css`
   position: absolute;
   width: 1px;
@@ -29,10 +28,6 @@ const srOnly = css`
   border: 0;
 `
 
-/** c0de-agent 品牌 logo：终端提示符 mark + wordmark。
- *  mark 用主题色变量自适应明暗主题；wordmark 跟随正文文本色。
- *  wordmark=false 时仅显示 mark（如顶栏，避免与项目切换器的项目名字样重复相邻），
- *  品牌名以 sr-only 文本保留给读屏。 */
 export function Logo({ wordmark = true }: { wordmark?: boolean }) {
   return (
     <span className={wrap}>

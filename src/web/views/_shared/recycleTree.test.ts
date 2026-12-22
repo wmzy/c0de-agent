@@ -2,7 +2,6 @@ import type { Session } from '@shared/types/message.js'
 import { describe, expect, it } from 'vitest'
 import { buildDeletedTreeIndex, countDeletedDescendants } from '@/views/_shared/recycleTree.js'
 
-/** 最小 Session 构造（只用到 id/parentId）。 */
 function s(id: string, parentId: string | null = null): Session {
   return {
     id,
@@ -37,8 +36,6 @@ describe('countDeletedDescendants', () => {
     expect(count([], 'root')).toBe(0)
   })
 
-  // 复现：parentId 成环（a↔b 互指）时朴素栈遍历在环上无限打转——本函数在
-  // RecycleBin 渲染期按行调用，死循环即标签页冻结。环上节点各计一次后终止。
   it('环数据（互指/自引用）不进入死循环', () => {
     const mutual = [s('a', 'b'), s('b', 'a')]
     expect(count(mutual, 'a')).toBe(1)
@@ -46,9 +43,7 @@ describe('countDeletedDescendants', () => {
     const selfRef = [s('self', 'self')]
     expect(count(selfRef, 'self')).toBe(0)
 
-    // 环挂在正常子树下：环上节点只计一次，子树其余后代照常计数
     const withCycle = [s('root'), s('x', 'root'), s('y', 'x'), s('x2', 'y'), s('y2', 'x2')]
-    // root → x → y → x2 → y2 → x2(已访问，终止)
     expect(count(withCycle, 'root')).toBe(4)
   })
 })

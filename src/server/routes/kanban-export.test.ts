@@ -1,6 +1,3 @@
-// src/server/routes/kanban-export.test.ts
-// P0 审查修复：看板导出/导入端点测试（项目删除会永久级联删除看板，导出是唯一备份途径）。
-
 import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type { DB } from '../../db/client.js'
@@ -30,7 +27,6 @@ async function setup() {
   return { app, db }
 }
 
-/** 经 REST 建一张卡片（同时 lazy 建板）。 */
 async function seedCard(app: ReturnType<typeof createKanbanRoute>) {
   const res = await app.request(`/${PROJECT_ID}/cards`, {
     method: 'POST',
@@ -74,7 +70,6 @@ describe('kanban export/import', () => {
     expect(cards).toHaveLength(1)
     expect(cards[0]?.title).toBe('Card A')
     expect(cards[0]?.priority).toBe('high')
-    // 内部字段（id/boardId/时间戳）不随导出
     expect(cards[0]?.id).toBeUndefined()
     expect(cards[0]?.boardId).toBeUndefined()
     expect(cards[0]?.createdAt).toBeUndefined()
@@ -86,7 +81,6 @@ describe('kanban export/import', () => {
     const exportRes = await app.request(`/${PROJECT_ID}/export`)
     const exported = (await exportRes.json()) as Record<string, unknown>
 
-    // 修改导出数据：加一列、改卡片标题，模拟备份恢复
     const modified = {
       ...exported,
       columns: [...(exported.columns as unknown[]), { id: 'backlog', name: '积压' }],
@@ -169,8 +163,6 @@ describe('kanban export/import', () => {
 })
 
 describe('kanban 项目作用域（变更操作不得越界）', () => {
-  /** 第二个项目（同库不同板）：store 以 projectId 构造，但变更操作按卡片 id 寻址——
-   *  REST 路径里的 projectId 必须真实约束作用域。 */
   const OTHER_PROJECT = 'kanban-other-project'
 
   async function setupTwoProjects() {
@@ -238,7 +230,6 @@ describe('kanban route guards', () => {
     expect(res.status).toBe(404)
     const body = (await res.json()) as { error?: { code?: string; message?: string } }
     expect(body.error?.code).toBe('PROJECT_NOT_FOUND')
-    // 不泄漏 SQL/FK 内部信息
     expect(JSON.stringify(body)).not.toContain('insert into')
   })
 
@@ -263,7 +254,6 @@ describe('kanban route guards', () => {
     const body = (await res.json()) as { error?: { code?: string; message?: string } }
     expect(body.error?.code).toBe('KANBAN_COLUMN_NOT_FOUND')
     expect(body.error?.message).toContain('可用列')
-    // 卡片未落库
     const boardRes = await app.request(`/${PROJECT_ID}`)
     const board = (await boardRes.json()) as { cards: unknown[] }
     expect(board.cards).toHaveLength(0)
@@ -318,7 +308,6 @@ describe('kanban route guards', () => {
     await softDeleteKanbanBoard(db, PROJECT_ID, null)
     await db.db.delete(projects).where(eq(projects.id, PROJECT_ID))
 
-    // 另一个项目已有看板 + 卡片
     await db.db.insert(projects).values({ id: 'target-project', worktree: '/tmp/target' })
     const targetSeed = await app.request('/target-project/cards', {
       method: 'POST',
@@ -337,7 +326,6 @@ describe('kanban route guards', () => {
     expect(body.ok).toBe(true)
     expect(body.merged?.mergedCards).toBe(1)
 
-    // 合并后目标板含两张卡片；源看板已不在回收站
     const boardRes = await app.request('/target-project')
     const board = (await boardRes.json()) as { cards: Array<{ title: string }> }
     expect(board.cards.map((c) => c.title).sort()).toEqual(['Card A', 'dst-card'])

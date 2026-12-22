@@ -1,5 +1,3 @@
-// token 文件原语（auth-token / cli-token 共用）的读写契约。
-
 import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

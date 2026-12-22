@@ -1,6 +1,3 @@
-// initPlugins 编排测试：config:resolve hook 链在插件激活后执行，产物随结果返回。
-// 插件文件走真实发现路径（tmp .c0de/plugins/<name>/index.js + dynamic import），
-// 不 mock loader——loadPlugin/activatePlugin 行为由 lifecycle.test/loader.test 覆盖。
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -47,7 +44,6 @@ describe('initPlugins config:resolve', () => {
       projectTrusted: true,
     })
     expect(result.config.theme).toBe('light')
-    // 原配置未被篡改（handler 展开新对象；插件看到的是激活时传入的引用）
     expect(DEFAULT_CONFIG.theme).toBe('system')
   })
 

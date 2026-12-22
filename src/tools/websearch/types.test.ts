@@ -1,10 +1,3 @@
-/**
- * websearch 工具类型与常量测试。
- *
- * 来源：oh-my-pi（packages/coding-agent/src/web/search/）多后端 strategy 架构，
- * 裁剪适配 c0de-agent 的 data+functions 范式。
- * 归并建议：本测试与 types.ts 同属 websearch 子包，无既有 skill-tests/integration 适用，故就地建文件。
- */
 import { describe, expect, it } from 'vitest'
 import { clampNumResults, DEFAULT_NUM_RESULTS, MAX_NUM_RESULTS, MIN_NUM_RESULTS } from './types.js'
 

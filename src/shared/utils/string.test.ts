@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorMessage, headChars, tailChars } from './string.js'
 
-/** 孤立代理码元：高代理后不跟低代理，或低代理前不是高代理。 */
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 describe('headChars', () => {
@@ -33,8 +32,6 @@ describe('errorMessage', () => {
   })
 
   it('stringifies non-Error throwables (字符串/数字/普通对象)', () => {
-    // LLMError 等普通对象抛出值不经此处特判：String() 兜底与各调用点
-    // 此前的手写三元一致（更细的按形态提取在调用点分层处理）。
     expect(errorMessage('raw string')).toBe('raw string')
     expect(errorMessage(42)).toBe('42')
     expect(errorMessage({ a: 1 })).toBe('[object Object]')
@@ -59,10 +56,8 @@ describe('tailChars', () => {
   })
 
   it('skips a leading lone low surrogate when the cut splits a pair', () => {
-    // 'a😀bc' 长度 5：n=3 → 切点 2 落在代理对(H@1,L@2)中间 → 右移到 3 → 'bc'
     expect(tailChars('a😀bc', 3)).toBe('bc')
     expect(LONE_SURROGATE_RE.test(tailChars('a😀bc', 3))).toBe(false)
-    // 无拆分时不右移：n=2 → 切点 3 在 L 之后 → 'bc' 原样
     expect(tailChars('a😀bc', 2)).toBe('bc')
   })
 })

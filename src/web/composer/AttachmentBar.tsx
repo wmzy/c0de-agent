@@ -63,7 +63,6 @@ const warning = css`
   color: var(--haze-color-danger, #e5484d);
 `
 
-/** L1：图片体积/成本提示——贴图直接计入 token，大图消耗显著，发送前明示。 */
 const sizeHint = css`
   width: 100%;
   font-size: 12px;
@@ -82,7 +81,6 @@ type Props = {
 
 function AttachmentBar(props: Props) {
   if (props.images.length === 0) return null
-  // base64 解码后近似字节数（每 4 字符 ≈ 3 字节）。
   const totalBytes = props.images.reduce(
     (sum, img) => sum + Math.floor((img.data.length * 3) / 4),
     0,

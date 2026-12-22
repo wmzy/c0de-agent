@@ -1,5 +1,3 @@
-// c0de sessions 命令测试：列出/删除会话（P3：清理 CLI 会话积累）。
-
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -116,14 +114,12 @@ describe('c0de sessions', () => {
   })
 
   it('restore --project 把孤儿会话归属到指定项目（P2 CLI rebind 出口）', async () => {
-    // 无归属的已删会话（模拟项目被删除后的孤儿）
     const s = await createSession(db, 'orphan', undefined, undefined, 'web')
     await runSessionsCommand({
       args: { options: {}, positionals: ['delete', s.id] },
       db,
       write: () => {},
     })
-    // 目标项目目录
     const projDir = mkdtempSync(join(tmpdir(), 'c0de-sessproj-'))
     try {
       const out: string[] = []
@@ -159,9 +155,6 @@ describe('c0de sessions', () => {
   })
 
   it('restore 子会话 --project 时连带还原的祖先一并归属到目标项目（P1 与 server 同口径收养）', async () => {
-    // 项目删除后的典型孤儿形态：父子会话均无归属、同批次软删除；恢复子会话时
-    // restoreSessionCore 连带还原父会话，收养逻辑必须把它一并归属到目标项目——
-    // 侧栏按根会话 projectId 过滤整棵树，根无归属则恢复结果在任何项目视图不可达。
     const parent = await createSession(db, 'parent', undefined, undefined, 'web')
     const child = await createSession(db, 'child', undefined, undefined, 'web', parent.id)
     await softDeleteSession(db, parent.id)
@@ -187,8 +180,6 @@ describe('c0de sessions', () => {
   })
 
   it('restore 已有归属的子会话时反查项目收养连带还原的祖先（session.projectId 落定项目）', async () => {
-    // 子会话已有归属、父会话是孤儿：删除父级联子，恢复子时连带还原的父仍无归属——
-    // 由 session.projectId 反查落定项目收养（server restore 路由同口径）。
     const projDir = mkdtempSync(join(tmpdir(), 'c0de-sessadopt2-'))
     try {
       const project = await fromDirectory(db, projDir)
@@ -214,9 +205,6 @@ describe('c0de sessions', () => {
   })
 
   it('restore 无归属且无法收养时如实提示连带还原的会话均无归属（含跨批次提示）', async () => {
-    // 父子分属不同删除批次（子先删、父后删）：恢复子会话连带还原跨批次父会话；
-    // 两者均无归属且无 --project/有效 worktreePath → 无 targetProject 可收养，
-    // 必须如实说「连带还原的会话均无归属」而非静默。
     const parent = await createSession(db, 'parent-x', undefined, undefined, 'web')
     const child = await createSession(db, 'child-x', undefined, undefined, 'web', parent.id)
     await softDeleteSession(db, child.id)
@@ -235,8 +223,6 @@ describe('c0de sessions', () => {
   })
 
   it('restore 提示删除批次不同的分支仍留在回收站（leftBehindDescendantCount）', async () => {
-    // 子会话先单独删除（批次 A）、父会话后删（批次 B）：恢复父会话时子会话因
-    // 批次不同滞留回收站，必须显式告知，否则保留期后被静默物理清除。
     const parent = await createSession(db, 'parent-y', undefined, undefined, 'web')
     const child = await createSession(db, 'child-y', undefined, undefined, 'web', parent.id)
     await softDeleteSession(db, child.id)
@@ -297,7 +283,6 @@ describe('c0de sessions', () => {
     const text = out.join('')
     expect(text).toContain('proj-trash')
     expect(text).not.toContain('other-trash')
-    // 仅该项目条目启动 60 天倒计时；他项目/孤儿条目不受 CLI 全局标记连带
     const [boundRow] = await db.db
       .select({ metadata: sessions.metadata })
       .from(sessions)

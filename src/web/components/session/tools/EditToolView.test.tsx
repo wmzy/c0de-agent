@@ -10,7 +10,6 @@ describe('EditToolView', () => {
       <EditToolView input={{ path: 'a.ts', oldText: 'old', newText: 'new' }} status="completed" />,
     )
     expect(screen.getByTestId('diff')).toBeInTheDocument()
-    // haze DiffViewer：行以 data-slot="line" 标识，类型由行内符号（+/-）判定。
     const rows = screen.getByTestId('diff').querySelectorAll('[data-slot="line"]')
     const removed = Array.from(rows).filter((r) =>
       r.querySelector('[data-slot="sign"]')?.textContent?.startsWith('-'),
@@ -33,10 +32,6 @@ describe('EditToolView', () => {
     expect(screen.getByTestId('tool-error')).toHaveTextContent('not found')
   })
 
-  // 回归：视图分支判定此前是 `'patch' in input`，执行器（edit.ts）是
-  // `'patch' in raw && typeof raw.patch === 'string'`——病态入参（非字符串 patch +
-  // oldText/newText）执行器按 diff 模式落盘，视图却被领进 hashline 分支不画 diff。
-  // 判定必须与执行器同口径。
   it('patch 非字符串时按 diff 模式渲染（与执行器同判定），不进 hashline 分支', () => {
     render(
       <EditToolView
@@ -61,15 +56,6 @@ describe('EditToolView', () => {
   })
 })
 
-/**
- * hashline 模式的编辑此前渲染成**空 diff**：视图只读 input.oldText/newText，而
- * hashline 模式（`{path, patch}`，模型在长会话里被引导优先使用，见 core/loop 的
- * 成功率自适应提示）压根没有这两个字段 → oldText='' / newText=''。一次真实落盘的
- * 编辑在时间线上是一块空白：用户看不出改了什么，误以为没改成。
- *
- * 修法：edit 工具把 applyPatch 的行级变更（metadata.hunks：被替换的原始行 + 写入的
- * 新行）随结果回传，视图据此拼出真实 diff。
- */
 describe('EditToolView hashline 模式', () => {
   const hunks = [
     { _tag: 'SWAP', start: 2, end: 2, removed: ['const x = 1'], added: ['const x = 2'] },
@@ -97,7 +83,6 @@ describe('EditToolView hashline 模式', () => {
     const added = Array.from(rows)
       .filter((r) => sign(r).startsWith('+'))
       .map(text)
-    // 行内还带行号，只断言内容（去掉行号前缀）
     expect(removed).toHaveLength(1)
     expect(removed[0]).toContain('const x = 1')
     expect(added).toHaveLength(1)

@@ -55,9 +55,6 @@ describe('globToRegex', () => {
     expect(re.test('src/a.js')).toBe(false)
   })
 
-  // 回归：** 恒译 .*（任意字符）导致段边界失守——a/**/b 命中 a/xb、
-  // **/b 命中 foob、a**b 命中 a/x/b、**.ts 命中 x/a.ts。双星号只在
-  // 「完整段 + /」时才跨目录；非段对齐的双星塌缩为单星（bash 口径）。
   it('** only crosses directories as a whole segment', () => {
     const nested = globToRegex('a/**/b')
     expect(nested.test('a/b')).toBe(true)
@@ -93,9 +90,6 @@ describe('globToRegex', () => {
     expect(re.test('ab.ts')).toBe(false)
   })
 
-  // 回归：花括号分支此前经 escapeRegex 转义——分支内的通配符被当作字面量，
-  // `{*.spec.ts,*.test.ts}` 转成 ^(?:\*\.spec\.ts|\*\.test\.ts)$ 恒不匹配，
-  // 模型静默拿到「零测试文件」的错误结论。
   it('treats wildcards inside brace alternatives as wildcards', () => {
     const re = globToRegex('{*.spec.ts,*.test.ts}')
     expect(re.test('foo.test.ts')).toBe(true)
@@ -110,9 +104,6 @@ describe('globToRegex', () => {
     expect(re.test('file-abc')).toBe(false)
   })
 
-  // 字符类取反：glob 标准语法 [!...] 意为「类内字符除外」。此前首字符 ! 被当作
-  // 字面量直接拼进正则，[!0-9] 语义反转为「! 或数字」——静默匹配应排除的文件、
-  // 漏掉应命中的文件。
   it('treats [!...] as negated character class', () => {
     const re = globToRegex('src/*[!0-9].ts')
     expect(re.test('src/a.ts')).toBe(true)
@@ -120,7 +111,6 @@ describe('globToRegex', () => {
     expect(re.test('src/0.ts')).toBe(false)
   })
 
-  // 字面 ^（bash 口径 ^ 无取反义）：此前裸透传进正则被 JS 解释为取反。
   it('treats leading ^ in class as literal (bash semantics)', () => {
     const re = globToRegex('src/[^a].ts')
     expect(re.test('src/^.ts')).toBe(true)
@@ -128,8 +118,6 @@ describe('globToRegex', () => {
     expect(re.test('src/b.ts')).toBe(false)
   })
 
-  // 非法/退化字符类此前让 new RegExp 抛 SyntaxError 击穿工具调用；
-  // 应降级为字面量匹配，绝不抛出。
   it('never throws on degenerate char classes', () => {
     const empty = globToRegex('[]')
     expect(empty.test('[]')).toBe(true)
@@ -137,22 +125,18 @@ describe('globToRegex', () => {
     const reversed = globToRegex('[z-a].ts')
     expect(reversed.test('[z-a].ts')).toBe(true)
     expect(reversed.test('b.ts')).toBe(false)
-    // 类首 ] 是字面量成员（bash 口径）
     const bracketMember = globToRegex('[]a]')
     expect(bracketMember.test(']')).toBe(true)
     expect(bracketMember.test('a')).toBe(true)
     expect(bracketMember.test('b')).toBe(false)
   })
 
-  // [!] 若按「取反后空类」翻译会退化为匹配任意字符（正则 [^] = 一切）；
-  // 应保持字面量 !。
   it('keeps lone [!] literal', () => {
     const re = globToRegex('[!]')
     expect(re.test('!')).toBe(true)
     expect(re.test('a')).toBe(false)
   })
 
-  // 空花括号分支此前生成 (?:a|) 正则——空分支匹配空串，模式命中一切文件。
   it('treats brace with empty alternative as literal', () => {
     const re = globToRegex('{a,}.ts')
     expect(re.test('{a,}.ts')).toBe(true)
@@ -160,10 +144,6 @@ describe('globToRegex', () => {
     expect(re.test('.ts')).toBe(false)
   })
 
-  // 复现：花括号嵌套时外层只截到「第一个 }」——inner 被切成 'a,{b,c'，内层
-  // 分支降级为字面量，产出 `(?:a|\{b,c)}` 这种正则：b/c 静默零命中（模型据此
-  // 得出「文件不存在」），还会匹配字面量 "{b,c"。bash 的 {a,{b,c}} 是合法嵌套，
-  // globFragment 本就递归处理分支（分支内通配符不转义），嵌套必须同样成立。
   it('supports nested brace alternation', () => {
     const re = globToRegex('{a,{b,c}}')
     expect(re.test('a')).toBe(true)
@@ -247,8 +227,6 @@ describe('globTool', () => {
     expect(globTool.permission).toBe('auto')
   })
 
-  // 回归：path 参数此前未过 safeResolve（read/write/edit 同口径），绝对路径或
-  // ../ 可逃逸 cwd——permission:auto 下静默枚举工作目录外文件（如 ~/.ssh）。
   it('rejects a relative path that escapes the working directory', async () => {
     const outside = join(
       tmpdir(),

@@ -45,11 +45,9 @@ const jsonOkBar = css`
 interface JsonConfigEditorProps {
   jsonText: string
   jsonError: string | null
-  /** 文本变更回调：实时解析由父组件完成（合法→同步 draft，非法→仅提示）。 */
   onChange: (text: string) => void
 }
 
-/** JSON 配置编辑器：textarea + 实时合法性提示条。 */
 function JsonConfigEditor({ jsonText, jsonError, onChange }: JsonConfigEditorProps) {
   return (
     <div className={jsonWrap}>

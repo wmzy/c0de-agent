@@ -17,7 +17,6 @@ describe('secret', () => {
     const plaintext = 'sk-very-secret-key-123'
     const enc = encryptSecret(plaintext)
     expect(enc).not.toContain(plaintext)
-    // base64 载荷也不应包含明文子串
     expect(enc).not.toContain('very-secret')
   })
 
@@ -25,7 +24,6 @@ describe('secret', () => {
     const a = encryptSecret('sk-same')
     const b = encryptSecret('sk-same')
     expect(a).not.toBe(b)
-    // 但都能解密回同一明文
     expect(decryptSecret(a)).toBe('sk-same')
     expect(decryptSecret(b)).toBe('sk-same')
   })

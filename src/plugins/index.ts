@@ -1,5 +1,3 @@
-// src/plugins/index.ts
-
 export {
   BUILTIN_PLUGINS,
   createToolAuditLogger,

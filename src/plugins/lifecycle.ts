@@ -1,5 +1,3 @@
-// src/plugins/lifecycle.ts
-
 import { getLogger } from '../core/logger.js'
 import type { Registry as LLMRegistry } from '../llm/registry.js'
 import { registerProvider as registerLLMProvider } from '../llm/registry.js'
@@ -40,8 +38,6 @@ function createPluginContext(
           apiKey: provider.apiKey,
         })
       } else {
-        // 静默丢弃会让插件作者拼错字段名时 provider 无声消失（与 loader 的
-        // 「坏插件告警并跳过」口径一致）。
         logger.warn(`[plugin] registerProvider 跳过无 baseURL 的 provider "${provider.name}"`)
       }
     },
@@ -72,8 +68,6 @@ async function activatePlugin(
   } catch (err) {
     record.status = 'error'
     record.error = errorMessage(err)
-    // 模块加载成功但 setup() 抛错时若不告警，插件静默失效且无任何提示——
-    // 与 loader 的 import 失败告警同前缀口径（initPlugins 不检查 status）。
     logger.warn(`[plugin] "${plugin.name}" setup() 失败：${record.error}`)
   }
 }
@@ -85,18 +79,14 @@ async function deactivatePlugin(registry: PluginRegistry, name: string): Promise
   for (const handler of record.disposeHandlers) {
     try {
       await handler()
-    } catch {
-      // Dispose errors are non-fatal
-    }
+    } catch {}
   }
   record.disposeHandlers = []
 
   if (record.plugin.dispose) {
     try {
       await record.plugin.dispose()
-    } catch {
-      // Non-fatal
-    }
+    } catch {}
   }
 
   record.status = 'inactive'

@@ -3,19 +3,8 @@ import type { Breakpoint, DAPConfig, DebugStartInput } from '../../dap/types.js'
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 import { fail, run } from './tool-result.js'
 
-/**
- * debug_* 工具（spec §21）：暴露调试器能力给 agent。
- *
- * 依赖反转（同 task 工具）：调试适配器的 spawn 由 host 通过
- * `ctx.debugSpawn` 注入，本包不依赖 child_process，也不依赖 core。
- * 无注入时 debug_start 返回 error。
- *
- * 模块级 manager 持有活跃会话；sessionId 由 debug_start 返回，agent
- * 将其传给后续工具。
- */
 const manager = createDebugSessionManager()
 
-// debug_start — 启动调试会话（权限 ask：启动调试器是重操作）
 const debugStartTool: ToolDef = {
   name: 'debug_start',
   description:
@@ -49,7 +38,6 @@ const debugStartTool: ToolDef = {
   },
 }
 
-// debug_breakpoint — 设置断点（auto）
 const debugBreakpointTool: ToolDef = {
   name: 'debug_breakpoint',
   description: 'Set a breakpoint at a file:line (optional condition).',
@@ -76,7 +64,6 @@ const debugBreakpointTool: ToolDef = {
   },
 }
 
-// debug_continue — 继续执行（auto）
 const debugContinueTool: ToolDef = {
   name: 'debug_continue',
   description: 'Continue execution of the given thread until the next stop.',
@@ -92,7 +79,6 @@ const debugContinueTool: ToolDef = {
   },
 }
 
-// debug_step — 单步 over/in/out（auto）
 const debugStepTool: ToolDef = {
   name: 'debug_step',
   description: 'Step execution: kind = "over" | "in" | "out".',
@@ -116,7 +102,6 @@ const debugStepTool: ToolDef = {
   },
 }
 
-// debug_stack — 调用栈（auto）
 const debugStackTool: ToolDef = {
   name: 'debug_stack',
   description: 'Get the stack trace of a thread. Returns StackFrame[].',
@@ -132,7 +117,6 @@ const debugStackTool: ToolDef = {
   },
 }
 
-// debug_vars — 查看变量（auto）
 const debugVarsTool: ToolDef = {
   name: 'debug_vars',
   description:
@@ -149,7 +133,6 @@ const debugVarsTool: ToolDef = {
   },
 }
 
-// debug_eval — 求值表达式（auto）
 const debugEvalTool: ToolDef = {
   name: 'debug_eval',
   description: 'Evaluate an expression in the context of a stack frame. Returns the result string.',
@@ -173,7 +156,6 @@ const debugEvalTool: ToolDef = {
   },
 }
 
-// debug_stop — 停止调试（auto）
 const debugStopTool: ToolDef = {
   name: 'debug_stop',
   description: 'Stop the debug session and disconnect the adapter.',

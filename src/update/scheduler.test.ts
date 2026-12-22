@@ -10,10 +10,6 @@ function result(hasUpdate: boolean, latest = '0.2.0'): UpdateCheckResult {
   }
 }
 
-/**
- * 用假 timer 驱动调度器；每个 it 自带 afterEach 恢复真实 timer + stop scheduler，
- * 防止悬挂的 interval 跨用例泄漏（spec §18.1 后台定期检查）。
- */
 describe('createUpdateScheduler', () => {
   afterEach(() => {
     vi.useRealTimers()
@@ -37,10 +33,8 @@ describe('createUpdateScheduler', () => {
     })
     vi.useFakeTimers()
     s.start()
-    // 还没到延迟
     await vi.advanceTimersByTimeAsync(4_999)
     expect(checkFn).not.toHaveBeenCalled()
-    // 触发首次
     await vi.advanceTimersByTimeAsync(1)
     await vi.waitFor(() => expect(checkFn).toHaveBeenCalledTimes(1))
     expect(s.getLastResult()?.hasUpdate).toBe(false)
@@ -83,11 +77,9 @@ describe('createUpdateScheduler', () => {
     const r = await s.checkNow()
     expect(r.hasUpdate).toBe(false)
     expect(s.getLastResult()?.hasUpdate).toBe(false)
-    // P3-8：错误缓存带 checkError 且保留真实当前版本（此前写死 0.0.0）
     expect(r.checkError).toBe(true)
     expect(r.currentVersion).not.toBe('0.0.0')
     expect(r.currentVersion).toBe(r.latestVersion)
-    // onUpdate 在异常路径不调用（只在成功检查后通知）
     expect(onUpdate).not.toHaveBeenCalled()
     s.stop()
   })
@@ -121,10 +113,6 @@ describe('createUpdateScheduler', () => {
     s.stop()
   })
 
-  // 回归：intervalMs 超 32 位上限（2^31-1）时 Node 的 setInterval 会把间隔
-  // 钳到 1ms——config 里写一个大间隔本意是「少检查」，实际却以每毫秒一次的
-  // 频率狂刷 npm registry（initialDelay 同理被钳到 1ms 立即开刷）。
-  // 间隔应钳制到可表示上限：2 秒内只有 initialDelay 触发的一次检查。
   it('clamps interval above the 32-bit ceiling instead of hammering every 1ms', async () => {
     const checkFn = vi.fn().mockResolvedValue(result(false))
     const s = createUpdateScheduler({ checkFn, intervalMs: 2 ** 31, initialDelayMs: 1_000 })
@@ -135,10 +123,6 @@ describe('createUpdateScheduler', () => {
     s.stop()
   })
 
-  // 回归（同型扩展）：上界已钳制，下界仍裸奔——intervalMs=0/负数/NaN 时
-  // setInterval 被 Node 钳到 1ms，比上界情形更糟：不是「少检查」而是每毫秒
-  // 狂刷 npm registry（config 里写 0 本意多半是「不检查」）。非法/非正间隔
-  // 必须回落默认间隔，而不是退化成 1ms 轮询。
   it('falls back to the default interval for non-positive/NaN intervals instead of hammering every 1ms', async () => {
     for (const intervalMs of [0, -5, Number.NaN]) {
       const checkFn = vi.fn().mockResolvedValue(result(false))
@@ -146,15 +130,12 @@ describe('createUpdateScheduler', () => {
       vi.useFakeTimers()
       s.start()
       await vi.advanceTimersByTimeAsync(5_000)
-      // 5 秒内只应有 initialDelay 触发的一次检查（默认间隔 1 小时）
       expect(checkFn, `intervalMs=${intervalMs}`).toHaveBeenCalledTimes(1)
       s.stop()
       vi.useRealTimers()
     }
   })
 
-  // 回归（同型扩展）：initialDelayMs 为负/NaN 时 setTimeout 被钳到 1ms——
-  // 「延迟启动」变「立即开刷」。非法值回落默认 10s 延迟。
   it('falls back to the default initial delay for negative/NaN values instead of firing after 1ms', async () => {
     for (const initialDelayMs of [-5, Number.NaN]) {
       const checkFn = vi.fn().mockResolvedValue(result(false))
@@ -163,7 +144,7 @@ describe('createUpdateScheduler', () => {
       s.start()
       await vi.advanceTimersByTimeAsync(1_000)
       expect(checkFn, `initialDelayMs=${initialDelayMs}`).not.toHaveBeenCalled()
-      await vi.advanceTimersByTimeAsync(10_000) // 默认 10s
+      await vi.advanceTimersByTimeAsync(10_000)
       expect(checkFn, `initialDelayMs=${initialDelayMs}`).toHaveBeenCalledTimes(1)
       s.stop()
       vi.useRealTimers()

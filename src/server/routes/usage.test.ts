@@ -26,7 +26,6 @@ async function setup() {
   return { app, db }
 }
 
-/** 直接向 usage_events 账本表写入调用记录（写路径单元已在 manageSegment 覆盖）。 */
 async function seedEvent(
   db: DB,
   opts: {
@@ -80,7 +79,6 @@ describe('usage route', () => {
       priceCatalogVersion: string
     }
     expect(body.totals).toMatchObject({ cost: 0.1, unknownCostCalls: 2, calls: 3 })
-    // H3：价目版本随响应下发
     expect(typeof body.priceCatalogVersion).toBe('string')
     expect(body.priceCatalogVersion.length).toBeGreaterThan(0)
   })
@@ -98,7 +96,6 @@ describe('usage route', () => {
   it('P1-4：currentMonth 由服务端下发（key + 聚合）', async () => {
     const { app, db } = await setup()
     await seedEvent(db, { projectId: 'A', input: 1000, output: 0, cost: 1 })
-    // 上月事件不进入本月口径
     const lastMonth = new Date()
     lastMonth.setMonth(lastMonth.getMonth() - 1)
     await seedEvent(db, {
@@ -125,7 +122,6 @@ describe('usage route', () => {
       unassigned: { cost: number; calls: number }
     }
     expect(body.unassigned).toMatchObject({ cost: 4, calls: 1 })
-    // 项目口径不携带 unassigned（与该项目无关）
     const proj = await app.request('/summary?projectId=A')
     const projBody = (await proj.json()) as { unassigned?: unknown }
     expect(projBody.unassigned).toBeUndefined()
@@ -133,7 +129,6 @@ describe('usage route', () => {
 
   it('backfill 幂等：重复执行不重复记账（callId 唯一约束）', async () => {
     const { app, db } = await setup()
-    // 模拟升级前旧数据：sessions.metadata.segments 含两条调用
     const now = Date.now()
     await db.db.insert(sessions).values({
       title: 'legacy',
@@ -211,10 +206,8 @@ describe('usage route', () => {
     })
     const first = await backfillUsageEventsOnce(db)
     expect(first).toBe(1)
-    // 二次调用不重复记账、不再扫描
     const second = await backfillUsageEventsOnce(db)
     expect(second).toBe(0)
-    // 新增带 call id 的会话也不会被 once 变体重复 backfill（迁移语义：仅升级首启一次）
     await db.db.insert(sessions).values({
       title: 'post-migration',
       metadata: {

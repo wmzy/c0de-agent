@@ -31,7 +31,6 @@ const usageFrom = (input: UsageInput): Usage => {
   return { ...input, totalTokens: total }
 }
 
-/** Visible (non-reasoning) output tokens: max(0, output - reasoning). */
 const visibleOutputTokens = (u: Usage): number => {
   const out = u.outputTokens ?? 0
   const reasoning = u.reasoningTokens ?? 0

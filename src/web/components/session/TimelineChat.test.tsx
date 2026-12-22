@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TimelineRow } from '@/components/session/utils/timeline.js'
 
-// mock MessageItem 为占位（含 latency 透传验证）
 vi.mock('./MessageItem.js', () => ({
   MessageItem: ({ message, latency }: { message: Message; latency?: number }) => (
     <div data-testid={`pretty-msg-${message.id}`}>
@@ -13,7 +12,6 @@ vi.mock('./MessageItem.js', () => ({
     </div>
   ),
 }))
-// mock SegmentFooter / SegmentBreak 为占位
 vi.mock('../LLMDetail.js', () => ({
   SegmentFooter: ({ segment }: { segment: { id: string } }) => (
     <div data-testid={`footer-${segment.id}`}>footer:{segment.id}</div>
@@ -118,7 +116,6 @@ describe('TimelineChat', () => {
     expect(screen.queryByTestId('pretty-msg-e')).toBeNull()
   })
 
-  // 每行的 JSON 开关只靠 { } / ✦ 字形区分当前视图，读屏两者都读不出来。
   it('行内 JSON 开关的 aria-pressed 跟随当前视图翻转', () => {
     const rows: TimelineRow[] = [{ kind: 'message', message: mkMessage('m1', 'hi'), ts: 1 }]
     render(<TimelineChat rows={rows} showAllJson={false} />)

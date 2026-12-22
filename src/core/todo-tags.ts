@@ -1,7 +1,3 @@
-// todo-tags: parse <todo:*> tags from assistant text and apply them to todo phases.
-// Acts as a format-conversion layer on top of todo.ts's applyParams state machine.
-// Tags are NOT stripped from the text — they remain visible to the user.
-
 import { stripMarkdownCode } from '../shared/utils/markdown-code.js'
 import {
   applyParams,
@@ -11,11 +7,6 @@ import {
   type TodoPhase,
 } from '../tools/builtin/todo.js'
 
-// =============================================================================
-// Types
-// =============================================================================
-
-/** A parsed todo tag, before seq resolution. */
 type ParsedTodoTag =
   | { op: 'init'; phases: { name: string; items: string[] }[] }
   | { op: 'start'; seq: string | undefined }
@@ -25,23 +16,14 @@ type ParsedTodoTag =
   | { op: 'append'; phaseSeq: number; items: string[] }
   | { op: 'view' }
 
-/** Result of applying todo tags to phases. */
 type ApplyTodoTagsResult = {
   phases: TodoPhase[]
   errors: string[]
   hasView: boolean
 }
 
-// =============================================================================
-// Tag parser
-// =============================================================================
-
-/** Unified regex matching self-closing and container todo tags.
- *  Group 1 = tag name, Group 2 = attributes, Group 3 = inner content (undefined for self-closing).
- *  Backreference \1 ensures container close tag matches open tag. */
 const TAG_RE = /<todo:(\w+)([^>]*?)(?:\/>|>([\s\S]*?)<\/todo:\1>)/g
 
-/** Parse <todo:item> tags from inner content. */
 function parseItems(inner: string): string[] {
   const items: string[] = []
   const itemRe = /<todo:item>([\s\S]*?)<\/todo:item>/g
@@ -51,14 +33,12 @@ function parseItems(inner: string): string[] {
   return items
 }
 
-/** Parse <todo:phase> blocks from init inner content. */
 function parseInitInner(inner: string): { name: string; items: string[] }[] {
   const phases: { name: string; items: string[] }[] = []
   const phaseRe = /<todo:phase\s+name="([^"]+)">([\s\S]*?)<\/todo:phase>/g
   for (const m of inner.matchAll(phaseRe)) {
     phases.push({ name: (m[1] ?? '').trim(), items: parseItems(m[2] ?? '') })
   }
-  // Flat items without phase wrapper → default phase
   if (phases.length === 0) {
     const flat = parseItems(inner)
     if (flat.length > 0) phases.push({ name: 'Tasks', items: flat })
@@ -66,10 +46,6 @@ function parseInitInner(inner: string): { name: string; items: string[] }[] {
   return phases
 }
 
-/** Parse all todo tags from text, preserving document order.
- *  Prose 感知：先剥离围栏代码块与行内代码——助手解释标签语法时的
- *  ```/`` 示例不得触发真实状态变更（幽灵 done/start）。与 workflowz
- *  关键词检测共用 markdown.ts 的剥离。 */
 export function parseTodoTags(text: string): ParsedTodoTag[] {
   const tags: ParsedTodoTag[] = []
   for (const m of stripMarkdownCode(text).matchAll(TAG_RE)) {
@@ -77,7 +53,6 @@ export function parseTodoTags(text: string): ParsedTodoTag[] {
     const attrs = m[2] ?? ''
     const inner = m[3]
 
-    // Skip structural tags parsed as part of init/append
     if (op === 'phase' || op === 'item') continue
 
     switch (op) {
@@ -101,24 +76,11 @@ export function parseTodoTags(text: string): ParsedTodoTag[] {
       case 'view':
         tags.push({ op: 'view' })
         break
-      // Unknown tag names are silently ignored
     }
   }
   return tags
 }
 
-// =============================================================================
-// Seq resolver
-// =============================================================================
-
-/** Resolve a seq string ("1-2" or "1") to a phase and/or task.
- *  Returns undefined if out of bounds or unparseable. */
-
-/**
- * 严格解析 seq 段：仅接受十进制非负整数整体。
- * parseInt 会静默接受尾随垃圾/小数前缀/十六进制（'1.5'→1、'1x'→1、'0x2'→16），
- * 畸形 seq 静默命中真实任务/阶段——统一先全串校验再转数值。
- */
 function parseSeqNumber(s: string): number {
   return /^\d+$/.test(s) ? Number(s) : Number.NaN
 }
@@ -149,11 +111,6 @@ export function resolveSeq(
   return { phase, task }
 }
 
-// =============================================================================
-// Tag → TodoInput converter
-// =============================================================================
-
-/** Convert a parsed tag to a TodoInput, resolving seq against the given phases snapshot. */
 function tagToTodoInput(
   phases: TodoPhase[],
   tag: ParsedTodoTag,
@@ -202,19 +159,10 @@ function tagToTodoInput(
   }
 }
 
-// =============================================================================
-// Main entry: applyTodoTags
-// =============================================================================
-
-/** Parse todo tags from text, resolve all seqs against the original snapshot,
- *  then apply sequentially. Tags are applied in document order.
- *  Does NOT mutate the input phases (clones first). */
 export function applyTodoTags(phases: TodoPhase[], text: string): ApplyTodoTagsResult {
   const tags = parseTodoTags(text)
   if (tags.length === 0) return { phases, errors: [], hasView: false }
 
-  // Pre-resolve all seqs against the original snapshot (LLM writes all tags
-  // based on one view; rm shifting must not corrupt later references).
   const inputs: TodoInput[] = []
   const errors: string[] = []
   let hasView = false
@@ -229,7 +177,6 @@ export function applyTodoTags(phases: TodoPhase[], text: string): ApplyTodoTagsR
     else if (input) inputs.push(input)
   }
 
-  // Apply sequentially on a clone
   let current = clonePhases(phases)
   for (const input of inputs) {
     const result = applyParams(current, input)

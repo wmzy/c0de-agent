@@ -1,7 +1,3 @@
-// 记忆管线的 LLM 单发调用（提取/整合共用）：chatStream 非流式收集 + toolChoice
-// required，逼模型以唯一工具调用产出结构化结果。参照 core/compact.ts 的
-// summarizer 形态（registry + fallbackChatOptions），但按工具调用而非纯文本收口。
-
 import { chatStream, usageOfChunk, usageRecord } from '../llm/provider.js'
 import { DEFAULT_MODEL_CAPABILITIES, type Registry, resolveRoute } from '../llm/registry.js'
 import { fallbackChatOptions } from '../llm/routing.js'
@@ -14,17 +10,11 @@ import type {
   ModelCapabilities,
 } from '../shared/types/llm.js'
 
-/** 管线可见的 Config 子集：模型解析 + 回退链都从这里取。 */
 export type MemoryLlmConfig = Pick<
   Config,
   'providers' | 'fallback' | 'memory' | 'defaultProvider' | 'defaultModel'
 >
 
-/** 模型覆写解析（单源）：raw 形如 { provider, model } 且两者均为非空字符串
- *  才算有效覆写，否则返回 undefined（回退策略由调用方组合——advisor 回退
- *  defaultProvider/defaultModel，memory settings 保持未设置键）。空串/半配置
- *  一律视为未设置：此前 advisor 拒空串、memory settings 不拒、llm-call 无
- *  校验直接透传，三处口径漂移，统一收敛到本函数。 */
 export function resolveModelOverride(
   raw: unknown,
 ): { provider: string; model: string } | undefined {
@@ -35,8 +25,6 @@ export function resolveModelOverride(
   return { provider: candidate.provider, model: candidate.model }
 }
 
-/** 模型选择：memory.sharpshooter.model 覆写（经 resolveModelOverride 校验），
- *  否则回退 defaultProvider/defaultModel。 */
 export function resolveMemoryModel(config: MemoryLlmConfig): { provider: string; model: string } {
   return (
     resolveModelOverride(config.memory?.sharpshooter?.model) ?? {
@@ -46,7 +34,6 @@ export function resolveMemoryModel(config: MemoryLlmConfig): { provider: string;
   )
 }
 
-/** 一次工具调用结果：全部 tool call（含解析后的 arguments）+ 结束原因。 */
 export interface MemoryToolCall {
   name: string
   arguments: unknown
@@ -57,15 +44,8 @@ export interface MemoryToolCallResult {
   finishReason?: FinishReason
 }
 
-/** 侧调用默认截止时间：memory/advisor 是纯旁路，provider 挂死不能永久占住
- *  串行 runner（inFlight 链不清理会阻塞后续所有提取/审查）。 */
 const SIDE_CALL_TIMEOUT_MS = 60_000
 
-/** 单发「必须工具调用」的 LLM 请求；流中 error chunk 直接抛（管线无静默降级）。
- *  model 显式指定时优先（advisor 审查模型与 memory 覆写解耦），否则按
- *  memory.sharpshooter.model → default 解析。
- *  onUsage：调用结束后把 usage 报给记账监听器（budget/成本面板可见）；
- *  deadlineMs：缺省 60s，显式 0 = 不设截止（测试/特殊调用）。 */
 export async function callToolRequired(opts: {
   registry: Registry
   config: MemoryLlmConfig
@@ -99,7 +79,6 @@ export async function callToolRequired(opts: {
     model,
     ...fallbackChatOptions(opts.config, provider, model),
   })
-  // tool_call_end 只带 id + 参数串，名字在 tool_call_start——先记名再在 end 配对。
   const names = new Map<string, string>()
   const toolCalls: MemoryToolCall[] = []
   let finishReason: FinishReason | undefined
@@ -133,15 +112,12 @@ export async function callToolRequired(opts: {
         break
     }
   }
-  // 归属实际服务路由：记忆调用带 fallbackChatOptions 回退链，fallback 目标服务的调用归该目标
   if (usage && opts.onUsage) opts.onUsage(usageRecord(usage, { provider, model }))
   return { toolCalls, finishReason }
 }
 
-/** 依赖注入用的调用签名（测试传 fake，不真打 provider）。 */
 export type MemoryLlmCall = typeof callToolRequired
 
-/** 解析模型能力；路由不可解析（provider 未配置）时回退保守默认。 */
 export function resolveModelCaps(
   registry: Registry,
   provider: string,
@@ -154,7 +130,6 @@ export function resolveModelCaps(
   }
 }
 
-/** 路由是否可解析（provider 已配置）。不可解析 = 管线跳过本趟（no_model）。 */
 export function routeAvailable(registry: Registry, provider: string, model: string): boolean {
   try {
     resolveRoute(registry, provider, model)

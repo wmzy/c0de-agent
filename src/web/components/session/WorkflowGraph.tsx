@@ -1,18 +1,14 @@
 import { css } from '@linaria/core'
 import { ellipsisCss } from '@/styles/shared.js'
 
-/** 工作流节点状态。 */
 export type WorkflowNodeStatus = 'pending' | 'running' | 'completed' | 'failed'
 
-/** 工作流图中的一个节点（子 agent 任务）。 */
 export type WorkflowNode = {
   id: string
   agentType: string
   label: string
   status: WorkflowNodeStatus
 }
-
-// ── 布局 ──
 
 const graphWrap = css`
   display: flex;
@@ -85,8 +81,6 @@ const nodeMeta = css`
   gap: 4px;
 `
 
-// ── Phase 进度条 ──
-
 const phaseBar = css`
   display: flex;
   align-items: center;
@@ -121,8 +115,6 @@ const phaseArrow = css`
   color: var(--haze-color-text-secondary);
   font-size: 11px;
 `
-
-// ── 状态样式 ──
 
 const statusColors: Record<WorkflowNodeStatus, { border: string; dot: string; text: string }> = {
   pending: {
@@ -183,7 +175,6 @@ const dotPulse = css`
   }
 `
 
-/** 状态指示点（带脉冲动画 for running）。 */
 function StatusDot({ status }: { status: WorkflowNodeStatus }) {
   const color = statusColors[status]
   return (
@@ -217,16 +208,6 @@ function PhaseBar({ phases, currentPhase }: { phases: string[]; currentPhase?: s
   )
 }
 
-/**
- * 工作流图可视化组件。
- *
- * 轻量级 CSS 树形布局（无外部依赖）：
- *  - 根节点（主 agent / dispatch 类型）在顶部
- *  - 子节点（批量任务）在下方水平排列，用左侧竖线连接
- *  - 每个节点显示 agentType、label、状态指示点
- *
- * 用于 TaskToolView（task 工具渲染）和未来可能的独立工作流面板。
- */
 export function WorkflowGraph({
   nodes,
   rootLabel,
@@ -246,7 +227,6 @@ export function WorkflowGraph({
 
   return (
     <div className={graphWrap} data-testid="workflow-graph">
-      {/* 根节点 */}
       <div
         className={rootNode}
         style={{
@@ -259,13 +239,10 @@ export function WorkflowGraph({
         <span style={{ fontSize: 11, opacity: 0.7 }}>dispatcher</span>
       </div>
 
-      {/* Phase 进度条 */}
       {phases && phases.length > 0 && <PhaseBar phases={phases} currentPhase={currentPhase} />}
 
-      {/* 连接线 */}
       {nodes.length > 0 && <div className={connector} />}
 
-      {/* 子节点分支 */}
       {nodes.length > 0 && (
         <div className={branchLine}>
           {nodes.map((node) => {
@@ -296,7 +273,6 @@ export function WorkflowGraph({
   )
 }
 
-/** 构建工作流节点列表的工具函数（供外部组件调用）。 */
 export function buildWorkflowNodes(
   tasks: Array<{ assignment?: string; description?: string; role?: string }>,
   agentType: string,

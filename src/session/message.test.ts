@@ -76,9 +76,6 @@ describe('message operations', () => {
   })
 
   it('appends with a strictly increasing timestamp inside the session', async () => {
-    // 会话内已有条目的时间戳可能晚于当前时刻（跨机导入、时钟偏移、快照恢复）：
-    // 后续 append 若直接用 DB now()，新消息会排到已有消息之前——时间线顺序错乱，
-    // LLM 上下文里「新问题」出现在「旧回复」之前。
     const future = Date.now() + 60_000
     await insertEntry(handle, {
       id: generateId(),
@@ -127,7 +124,6 @@ describe('畸形条目解码（旧版本/导入/手改库的形状漂移）', ()
       sessionId: session.id,
       tag: 'message',
       role: 'bogus-role',
-      // jsonb：写入非法形状（字符串而非 parts 数组）
       content: 'not-an-array' as never,
       tokenCount: 0,
     })
@@ -175,7 +171,6 @@ describe('畸形条目解码（旧版本/导入/手改库的形状漂移）', ()
     })
     const messages = await getMessages(handle, session.id)
     expect(messages[0]?.content).toEqual([{ _tag: 'text', text: 'ok' }])
-    // token 估算走的就是解码结果：不再因非字符串 text 抛错。
     expect(estimateMessageTokens(messages[0]?.content ?? [])).toBeGreaterThan(0)
   })
 })

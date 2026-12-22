@@ -1,5 +1,3 @@
-// src/web/components/Terminal.tsx
-
 import { css } from '@linaria/core'
 import { headChars } from '@shared/utils/string.js'
 import { FitAddon } from '@xterm/addon-fit'
@@ -14,48 +12,25 @@ import {
 import { trackCommandInput } from '@/components/terminal-input.js'
 
 interface TerminalProps {
-  /** WebSocket 连接（由 useTerminal hook 管理）。 */
   ws: WebSocket | null
-  /** 终端可见时为 true（隐藏时暂停 fit 计算）。 */
   visible: boolean
-  /** 终端尺寸变化时通知后端（cols, rows）。 */
   onResize?: (cols: number, rows: number) => void
-  /** 终端 Add to Chat 回调（选区或命令块引用）。 */
   onAddToChat?: (label: string, content: string) => void
-  /**
-   * 服务端控制帧回调（PTY 退出 / 挂载被拒）。终态只有在这里才能被识别——
-   * useTerminal 只做重连节奏，不解析输出流里的控制消息。
-   */
   onControl?: (control: TerminalControlMessage) => void
 }
 
-/** 命令块：一个用户命令及其输出的行范围。 */
 interface CommandBlock {
-  /** 终端绝对行号（baseY + cursorY），稳定标识。 */
   startRow: number
-  /** 命令文本（用户输入）。 */
   command: string
 }
 
-/**
- * 常见 shell prompt 正则，按可靠性从高到低排序。
- * 匹配成功即视为该行为命令块的起始（prompt + 命令在同一行）。
- */
 const PROMPT_PATTERNS: RegExp[] = [
-  // 1. 标准 bash/zsh: user@host:path$ / user@host:path#
   /^\S+@[\w.-]+:[^\r\n$#]*[$#]\s/,
-  // 2. oh-my-zsh robbyrussell: ➜  dirname
   /^➜\s/,
-  // 3. starship / p10k / 其他: ❯ ▶ ➤ ≫ »
   /^[❯▶➤≫»]\s/,
-  // 4. 裸 $ % # 开头（最宽松，命令输出中也可能误匹配）
   /^[$%#]\s/,
 ]
 
-/**
- * 扫描终端 buffer，用 prompt 正则重建命令块。
- * 用于页面刷新 / WS 重连后恢复历史命令块识别。
- */
 function rebuildBlocksFromBuffer(term: XTerm): CommandBlock[] {
   const buffer = term.buffer.active
   const blocks: CommandBlock[] = []
@@ -111,38 +86,20 @@ const blockHighlightStyle = css`
   pointer-events: none;
 `
 
-/**
- * xterm.js 终端渲染组件。
- *
- * 职责：
- * - 创建 xterm.js 实例并挂载到容器 DOM
- * - WS onmessage → xterm.write（终端输出）
- * - xterm.onData → WS.send（用户输入）
- * - 容器 resize → FitAddon.proposeDimensions → 通知后端 resize
- *
- * WS 生命周期由父组件（useTerminal）管理；本组件只负责数据桥接和渲染。
- * ws 为 null / 已退出时的状态提示由父级（TerminalPanel 的 pane 状态条）承担。
- */
 export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: TerminalProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
   const onResizeRef = useRef(onResize)
   onResizeRef.current = onResize
-  /** 当前是否可见（fit 守卫用）。与 onResizeRef 同款：effect 依赖保持空数组，
-   *  避免每次父组件渲染都重建回调、连带重跑下面的 ws 桥接 effect。 */
   const visibleRef = useRef(visible)
   visibleRef.current = visible
 
-  // 命令块追踪状态
   const blocksRef = useRef<CommandBlock[]>([])
   const currentInputRef = useRef('')
   const wasAlternateRef = useRef(false)
-  /** OSC 133 shell 集成是否可用（后端注入成功时由 handler 设为 true）。 */
   const hasOsc133Ref = useRef(false)
-  // 选区 + 块悬停状态
   const [selection, setSelection] = useState<string | null>(null)
-  // 选区结束位置（容器内像素 y），用于按钮跟随选区定位
   const [selectionTop, setSelectionTop] = useState<number | null>(null)
   const [hoverBlock, setHoverBlock] = useState<{
     top: number
@@ -150,35 +107,19 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     block: CommandBlock
   } | null>(null)
 
-  /** 执行 fit 并通知后端尺寸变化。 */
   const doFit = useCallback(() => {
     const fit = fitRef.current
     const term = termRef.current
     if (!fit || !term) return
-    // 隐藏时一律不 fit（本文件顶部接口注释里就是这么写的，实现此前没有守卫）。
-    //
-    // 收起终端面板、切到别的标签页都会让本容器所在的子树 display:none，而
-    // ResizeObserver 在元素不再渲染时会带着 0x0 触发一次。FitAddon 量的是父元素的
-    // **计算样式**（height:100% 在未渲染子树里被解析成 100），于是算出一个个位数的
-    // cols/rows；doFit 紧接着把这份垃圾尺寸 PUT 给后端，**活着的 PTY 真的被
-    // resize 成 8x5**——隐藏期间那个进程打印的每一行都按那个宽度硬换行，
-    // 永久留在 scrollback 里（重新可见时 fit 会把 PTY 改回来，但已经错乱的输出
-    // 与重复的 prompt 重绘留在屏幕上）。
-    //
-    // 容器不可见时也拿不到尺寸：rect 为 0 同样跳过，等到 visible 副作用
-    // （visible 变 true 时的 rAF fit）或容器真正拿到尺寸后的 ResizeObserver 再算。
     if (!visibleRef.current) return
     const rect = containerRef.current?.getBoundingClientRect()
     if (!rect || rect.width <= 0 || rect.height <= 0) return
     try {
       fit.fit()
       onResizeRef.current?.(term.cols, term.rows)
-    } catch {
-      // 容器可能还未布局
-    }
+    } catch {}
   }, [])
 
-  // 初始化 xterm.js 实例（只创建一次）
   useEffect(() => {
     if (!containerRef.current) return
 
@@ -217,8 +158,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     term.loadAddon(new WebLinksAddon())
     term.open(containerRef.current)
 
-    // OSC 133 prompt 标记：shell 集成在每次 prompt 显示前发送 \x1b]133;A\x07
-    // 捕获后精确记录命令块起始行。标记嵌入 PTY 输出流 → scrollback 回放时自动重建。
     const oscDisposable = term.parser.registerOscHandler(133, (data: string) => {
       if (data.startsWith('A')) {
         hasOsc133Ref.current = true
@@ -234,7 +173,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     termRef.current = term
     fitRef.current = fit
 
-    // 选区变化追踪
     term.onSelectionChange(() => {
       const sel = term.getSelection()
       if (sel && sel.length > 0) {
@@ -245,7 +183,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
       }
     })
 
-    // 延迟一帧让 DOM 布局完成后再 fit
     requestAnimationFrame(() => doFit())
 
     return () => {
@@ -256,18 +193,13 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     }
   }, [doFit])
 
-  // 桥接 WebSocket ↔ xterm
   useEffect(() => {
     const term = termRef.current
     if (!term) return
 
     if (!ws) return
 
-    // WS 数据 → xterm
     const processData = (data: string) => {
-      // 控制帧判定严格限定服务端规范形状（terminal-control.ts）——此前
-      // `startsWith('{') && includes('"type"')` 的内容嗅探会把含 type 字段的
-      // 终端输出（curl/jq/程序自打印 JSON）整条吞掉，凭空显示假的退出/错误提示。
       const control = parseTerminalControlMessage(data)
       if (control?.type === 'exit') {
         term.write(`\r\n\x1b[33m[Process exited with code ${control.exitCode}]\x1b[0m\r\n`)
@@ -287,62 +219,49 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
       processData(data)
     }
 
-    // xterm 输入 → WS + 命令块追踪
     const onTermData = (data: string) => {
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(data)
       }
-      // 命令块追踪：跳过 alternate buffer（vim/less/top 等全屏程序）
       const isAlt = term.buffer.active.type === 'alternate'
       if (isAlt) {
         wasAlternateRef.current = true
         currentInputRef.current = ''
         return
       }
-      // 从 alternate 切回 normal 时清空输入缓存
       if (wasAlternateRef.current) {
         wasAlternateRef.current = false
         currentInputRef.current = ''
       }
-      // 输入跟踪经纯函数：DEL/退格删除光标前字符、方向键等转义序列整体跳过——
-      // 此前逐字符累积把 DEL 当可打印字符拼进命令、转义序列片段（↑ 的 "[A"）
-      // 混入命令文本，Add to Chat 的命令标签带控制垃圾且编辑后的命令失真。
       const tracked = trackCommandInput(currentInputRef.current, data)
       currentInputRef.current = tracked.text
       for (const command of tracked.commands) {
         if (hasOsc133Ref.current) {
-          // OSC 133 已在 prompt 开始时创建了 block → 更新 command 文本
           const lastBlock = blocksRef.current[blocksRef.current.length - 1]
           if (lastBlock) {
             lastBlock.command = command
           }
         } else {
-          // 无 OSC 133 → onData 自己创建 block（与原有逻辑一致）
           const absRow = term.buffer.active.baseY + term.buffer.active.cursorY
           blocksRef.current.push({
             startRow: absRow,
             command,
           })
-          // 修剪被 scrollback 裁掉的旧块
           const maxRow = term.buffer.active.length
           blocksRef.current = blocksRef.current.filter((b) => b.startRow <= maxRow)
         }
       }
     }
 
-    // 先清空早期缓冲（scrollback），再切换到正式 onmessage 处理器。
-    // connect() 设置的 ws.onmessage 缓冲在此 effect 运行时被消费。
     const earlyData = (ws as WebSocket & { __earlyData?: string[] }).__earlyData
     if (earlyData) {
       for (const data of earlyData) {
         processData(data)
       }
       earlyData.length = 0
-      // scrollback 写入后，延迟一帧等 xterm buffer 落盘
       requestAnimationFrame(() => {
         const t = termRef.current
         if (t?.buffer.active.type !== 'normal') return
-        // OSC 133 可用时跳过正则重建——scrollback 中的标记已通过 handler 重建 blocks
         if (!hasOsc133Ref.current) {
           blocksRef.current = rebuildBlocksFromBuffer(t)
         }
@@ -353,8 +272,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     ws.addEventListener('message', onMessage)
     const disposable = term.onData(onTermData)
 
-    // scrollback 由后端在 WS attach 时自动回放，前端无需发送 Ctrl+L。
-    // 仅触发 resize 同步 PTY 尺寸。
     requestAnimationFrame(() => doFit())
 
     return () => {
@@ -363,22 +280,17 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     }
   }, [ws, doFit, onControl])
 
-  // 终端（重）连接或变为可见时自动获取焦点。
-  // 切换项目回来后 WS 重连，新 xterm 实例默认无焦点 → 用户无法输入。
   useEffect(() => {
     if (!visible || !ws || !termRef.current) return
     termRef.current.focus()
   }, [visible, ws])
 
-  // 可见性变化时重新 fit
   useEffect(() => {
     if (!visible) return
-    // 延迟一帧让布局完成
     const timer = requestAnimationFrame(() => doFit())
     return () => cancelAnimationFrame(timer)
   }, [visible, doFit])
 
-  // 监听容器 resize
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
@@ -388,10 +300,8 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     return () => observer.disconnect()
   }, [doFit])
 
-  /** 鼠标悬停时计算命令块高亮。 */
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      // 有选区时不显示块高亮
       if (selection) {
         if (hoverBlock) setHoverBlock(null)
         return
@@ -399,7 +309,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
       const term = termRef.current
       const container = containerRef.current
       if (!term || !container) return
-      // 仅 normal buffer 追踪块
       if (term.buffer.active.type === 'alternate') {
         if (hoverBlock) setHoverBlock(null)
         return
@@ -409,7 +318,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
       const row = Math.floor((e.clientY - rect.top) / cellHeight)
       const absRow = term.buffer.active.baseY + row
 
-      // 查找 absRow 所在的块
       const blocks = blocksRef.current
       let foundIdx = -1
       for (let i = 0; i < blocks.length; i++) {
@@ -421,7 +329,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
           break
         }
       }
-      // 最后一个空命令块是当前 prompt 输入区，没有实际命令内容 → 不高亮
       if (foundIdx === blocks.length - 1 && blocks[foundIdx]?.command === '') {
         foundIdx = -1
       }
@@ -429,7 +336,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
         if (hoverBlock) setHoverBlock(null)
         return
       }
-      // 计算块在视口内的像素范围
       const block = blocks[foundIdx]
       if (!block) {
         if (hoverBlock) setHoverBlock(null)
@@ -450,12 +356,10 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     [selection, hoverBlock],
   )
 
-  /** 鼠标离开时清除块高亮。 */
   const handleMouseLeave = useCallback(() => {
     if (hoverBlock) setHoverBlock(null)
   }, [hoverBlock])
 
-  /** 选区结束时记录鼠标所在行，用于按钮跟随选区定位。 */
   const handleMouseUp = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const term = termRef.current
     const container = containerRef.current
@@ -471,7 +375,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     setSelectionTop(row * cellHeight)
   }, [])
 
-  /** 从终端 buffer 提取命令块文本。 */
   const extractBlockText = useCallback((block: CommandBlock): string => {
     const term = termRef.current
     if (!term) return block.command
@@ -487,11 +390,9 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
     return lines.join('\n').replace(/\n+$/, '')
   }, [])
 
-  /** Add to Chat 按钮点击。 */
   const handleAddToChat = useCallback(() => {
     if (selection) {
       onAddToChat?.('🖥 终端选区', selection)
-      // 引用后清除选区
       termRef.current?.clearSelection()
       setSelection(null)
     } else if (hoverBlock) {
@@ -506,7 +407,6 @@ export function Terminal({ ws, visible, onResize, onAddToChat, onControl }: Term
 
   const showAddToChat = onAddToChat && (selection || hoverBlock)
 
-  // 按钮跟随选区/命令块定位到右侧
   const containerH = containerRef.current?.clientHeight ?? 0
   const BTN_H = 28
   const rawTop = selection && selectionTop != null ? selectionTop : hoverBlock ? hoverBlock.top : 4

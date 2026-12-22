@@ -5,7 +5,6 @@ import { FileSelectionContext } from '@/contexts/FileSelectionContext.js'
 
 afterEach(cleanup)
 
-// 用假 Provider 包裹，捕获 openFile 调用
 function withSelection(ui: React.ReactNode, openFile = vi.fn()) {
   render(
     <FileSelectionContext.Provider value={{ selectedFile: null, openFile, closeFile: () => {} }}>
@@ -29,7 +28,6 @@ describe('FilePathLink', () => {
 
   it('hover 展示预览提示（Tooltip）', async () => {
     withSelection(<FilePathLink path="src/a.ts" />)
-    // mouseenter 不冒泡：派发到 Tooltip 的 trigger 元素。
     fireEvent.mouseEnter(
       screen.getByText('src/a.ts').closest('[data-slot="trigger"]') as HTMLElement,
     )

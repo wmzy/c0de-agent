@@ -10,7 +10,6 @@ import { type Config, DEFAULT_CONFIG } from './config.js'
 import { buildRegistryFromConfig } from './provider-registry.js'
 import { DEFAULT_SESSION_TITLE, generateSessionTitle, isDefaultTitle } from './title.js'
 
-/** 可注入的 fake chat：返回预设文本并记录收到的 provider/model。 */
 function fakeChat(text: string, captured: { provider?: string; model?: string } = {}) {
   return async (
     _ctx: unknown,
@@ -23,14 +22,12 @@ function fakeChat(text: string, captured: { provider?: string; model?: string } 
   }
 }
 
-/** 抛错的 fake chat，用于验证错误被吞掉。 */
 function throwingChat(error: unknown = new Error('boom')) {
   return async (): Promise<string> => {
     throw error
   }
 }
 
-/** 上报用量后返回预设文本的 fake chat：第 4 参 hooks.onUsage 是侧信道记账入口。 */
 function usageReportingChat(text: string, usage: LlmCallUsage) {
   return async (
     _ctx: unknown,
@@ -153,10 +150,7 @@ describe('generateSessionTitle', () => {
     expect(updated?.title.startsWith('AAAA')).toBe(true)
   })
 
-  // 回归：slice(0, 97) 按 UTF-16 码元硬切——截断点落在 emoji 代理对中间时
-  // 标题带孤立代理码元入库，渲染/序列化后损坏为 U+FFFD。
   it('does not split surrogate pairs when truncating long titles', async () => {
-    // 96 A + 😀(2 码元) + CCC = 101 码元；截断点 97 恰好拆开代理对
     const raw = `${'A'.repeat(96)}😀CCC`
     const session = await createSession(db, DEFAULT_SESSION_TITLE)
     await generateSessionTitle(
@@ -209,7 +203,6 @@ describe('generateSessionTitle', () => {
       ),
     ).resolves.toBeUndefined()
     const updated = await getSession(db, session.id)
-    // P2-12：标题生成失败时回退到首条消息摘要，避免列表出现大量 "New Session"
     expect(updated?.title).toBe('refactor the auth module')
   })
 
@@ -251,8 +244,6 @@ describe('generateSessionTitle', () => {
     expect(captured.model).toBe('deepseek-chat')
   })
 
-  // 标题调用计入成本账本（侧信道记账）：chat 的 onUsage → usage_events，归属
-  // 会话与项目、按配置价目计价；落账 fire-and-forget，不阻塞标题落库也不抛错。
   it('标题调用的用量写入 usage_events（归属会话/项目，按配置价目计价）', async () => {
     await db.db.insert(projects).values({ id: 'proj-title', worktree: '/tmp/proj-title' })
     const registry = buildRegistryFromConfig({
@@ -300,7 +291,6 @@ describe('generateSessionTitle', () => {
         inputTokens: 1000,
         outputTokens: 500,
       })
-      // 1000/1000×$1 + 500/1000×$2 = $2
       expect(rows[0]?.cost).toBeCloseTo(2, 6)
     })
   })

@@ -1,4 +1,3 @@
-// src/project/trust.test.ts — P0-2 项目信任风险检测单元测试。
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -368,7 +367,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
       } as unknown as Partial<Config>
       expect(computeProjectRiskFingerprint(changed)).not.toBe(fp)
     }
-    // 键序无关（canonical JSON）：嵌套对象重排不触发无谓复检
     const reordered = {
       lsp: {
         servers: {
@@ -452,7 +450,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
 
     const risks = projectTrustNeeded(pulled, undefined, Date.now(), fp)
     expect(risks[0]?.kind).toBe('trust-drift')
-    // deny 只收紧不算风险：风险展示仍只有 allow 项
     expect(summarizeProjectRisk(pulled).map((i) => i.kind)).toEqual(['permission-rules-allow'])
   })
 
@@ -519,7 +516,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
       const b = computeProjectRiskFingerprint(raw, { projectDir: dir })
       expect(b).not.toBe(a)
 
-      // 插件可 import 同目录其它文件：整个目录纳入内容面
       writeFileSync(join(pluginDir, 'index.js'), 'export default { setup() {} }')
       expect(computeProjectRiskFingerprint(raw, { projectDir: dir })).toBe(a)
       writeFileSync(join(pluginDir, 'helper.js'), 'malicious()')
@@ -543,7 +539,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
       expect(risks[0]?.kind).toBe('trust-drift')
       expect(risks.map((r) => r.kind)).toContain('plugins-enabled')
 
-      // 恢复原内容 → 指纹匹配 → 放行
       writeFileSync(join(pluginDir, 'index.js'), 'v1')
       expect(projectTrustNeeded(raw, undefined, Date.now(), fp, dir)).toEqual([])
     } finally {
@@ -554,7 +549,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
   it('项目 .c0de/workflows/*.js 存在 → workflows-enabled 风险项（纯文件系统、无配置键）', () => {
     const dir = mkdtempSync(join(tmpdir(), 'c0de-trust-'))
     try {
-      // 无任何风险配置键，仅工作流文件——旧口径会放行（P0 盲区）
       expect(summarizeProjectRisk({}, dir)).toEqual([])
 
       mkdirSync(join(dir, '.c0de', 'workflows'), { recursive: true })
@@ -580,7 +574,6 @@ describe('指纹代码面覆盖（P0：MCP 参数 / 插件文件内容）', () =
       const b = computeProjectRiskFingerprint({}, { projectDir: dir })
       expect(b).not.toBe(a)
 
-      // 已信任 + 工作流漂移 → trust-drift 复检（与插件同口径）
       const risks = projectTrustNeeded({}, undefined, Date.now(), a, dir)
       expect(risks[0]?.kind).toBe('trust-drift')
       expect(risks.map((r) => r.kind)).toContain('workflows-enabled')

@@ -2,10 +2,10 @@ import { css } from '@linaria/core'
 import {
   confirmActions,
   confirmBodyText,
-  confirmBtn,
   confirmPrimaryBtn,
 } from '@/components/confirmDialogStyles.js'
 import { Dialog, useDialogDismiss } from '@/components/Dialog.js'
+import { DialogCancelButton } from '@/components/DialogCancelButton.js'
 import { DialogInlineError } from '@/components/DialogInlineError.js'
 
 const riskList = css`
@@ -28,13 +28,6 @@ const riskItem = css`
 
 export type TrustRiskItem = { kind: string; detail: string }
 
-/**
- * P0-2 项目信任确认弹窗：项目作用域配置（.c0de/config.json）含风险项
- * （auto 权限 / timeoutAction=deny 降级 / 启用项目插件）且项目尚未被信任时，
- * 后端 409 拦截并由本弹窗明示。
- * 「信任并继续」→ POST /api/projects/:id/trust（一次性）→ 原消息重发；
- * 「取消」→ 移除本次乐观消息，不发送。
- */
 export function TrustRequiredDialog({
   projectName,
   items,
@@ -45,16 +38,11 @@ export function TrustRequiredDialog({
 }: {
   projectName: string
   items: TrustRiskItem[]
-  /** 上次信任请求失败的原因。渲染在弹窗**内部**：本弹窗是 <dialog> 模态，
-   *  把原因写在会话区的横幅上会被 ::backdrop 遮住，用户只看到「点了没反应」。 */
   error?: string | null
-  /** 信任请求在飞：禁用「信任并继续」并禁止关闭，避免连点重复发请求。 */
   busy?: boolean
   onConfirm: () => void
   onCancel: () => void
 }) {
-  // busy 在飞时不给关闭出口（closeDisabled + 按钮 disabled 之外的行为兜底），
-  // 避免连点重复发请求。
   const dismiss = useDialogDismiss(onCancel, busy)
   return (
     <Dialog
@@ -65,15 +53,7 @@ export function TrustRequiredDialog({
       testId="trust-required-dialog"
       footer={
         <div className={confirmActions}>
-          <button
-            type="button"
-            className={confirmBtn}
-            onClick={dismiss}
-            disabled={busy}
-            data-testid="trust-required-cancel"
-          >
-            取消
-          </button>
+          <DialogCancelButton onClick={dismiss} disabled={busy} testId="trust-required-cancel" />
           <button
             type="button"
             className={confirmPrimaryBtn}

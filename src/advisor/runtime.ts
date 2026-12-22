@@ -1,12 +1,3 @@
-// Advisor 影子审查运行时（最小版）：core/loop 在每个 tool round 持久化后
-// fire-and-forget 调 onTurnEnd，这里渲染增量 → 单发 LLM（advise 工具，
-// toolChoice required）→ emission-guard 准入 → 每条准入 note 调 onNote
-// （组装点通常桥 injectSteering，把 note 在下一 turn 边界合入主 agent）。
-//
-// 铁律：advisor 是纯旁路——任何错误只 logger.warn 吞掉，绝不影响主循环；
-// 审查经共享串行 runner（memory/wiring，同 sharpshooter 提取链）串行化
-// （不叠请求、顺序确定），保证 emission-guard 的 update 计数与 LLM 返回顺序一致。
-
 import { getLogger } from '../core/logger.js'
 import type { AdvisorRuntime } from '../core/types.js'
 import type { Registry } from '../llm/registry.js'
@@ -22,8 +13,6 @@ import type { AdvisorNote, AdvisorSeverity } from './types.js'
 
 const logger = getLogger('advisor.runtime')
 
-/** advise 工具（omp advise-tool 同款 schema）：note 必填、severity 缺省 nit。
- *  toolChoice required 逼模型以结构化工具调用产出，不靠解析自由文本。 */
 const ADVISE_TOOL: ChatTool = {
   name: 'advise',
   description:
@@ -46,14 +35,10 @@ const ADVISE_TOOL: ChatTool = {
   },
 }
 
-/** 审查单发的输出上限：advise note 是短句，无需大预算。 */
 const ADVISOR_MAX_TOKENS = 1024
 
-/** getNotes 累积上限（诊断/测试视角）：FIFO 界定，防止长会话无界增长。 */
 const MAX_RETAINED_NOTES = 200
 
-/** 审查系统提示（omp advisor system.md 的最小化）：角色 + 准入规则 + 分级
- *  标准。预算数字写进提示词让模型自律，闸门在代码里兜底（见 emission-guard）。 */
 function advisorSystemPrompt(settings: AdvisorSettings): string {
   return [
     "You are the advisor: a shadow reviewer watching a coding agent's session transcript.",
@@ -80,8 +65,6 @@ function advisorSystemPrompt(settings: AdvisorSettings): string {
   ].join('\n')
 }
 
-/** 解析 advise 工具参数：note 非字符串/空白返回 null；severity 缺省或
- *  非法（模型偶发输出枚举外字符串）一律回退 nit。 */
 function parseAdviseArgs(args: unknown): AdvisorNote | null {
   if (typeof args !== 'object' || args === null) return null
   const record = args as { note?: unknown; severity?: unknown }
@@ -91,32 +74,19 @@ function parseAdviseArgs(args: unknown): AdvisorNote | null {
   return { note: record.note, severity }
 }
 
-/** createAdvisorRuntime 的 opts（组装点注入；测试注入 llmCall/now）。 */
 export interface AdvisorRuntimeOptions {
-  /** 准入 note 的唯一出口：runtime 对每条经闸门的 note 调用一次。组装点
-   *  通常桥 injectSteering（severity 决定打断还是下一边界合入）。 */
   onNote: (note: AdvisorNote) => void
-  /** 活 registry 获取器（server 传 live registry 感知配置热更）；缺省按
-   *  config 自建一次（CLI 短命进程足够，同 sharpshooter 口径）。 */
   getRegistry?: () => Registry
-  /** 依赖注入：审查的 LLM 单发调用（测试 fake，不真打 provider）。 */
   llmCall?: MemoryLlmCall
-  /** 审查调用的用量回调（侧信道记账，见 core/side-usage）。 */
   onUsage?: LlmUsageListener
-  /** 时钟（测试注入）；用于审查耗时的 debug 日志。 */
   now?: () => number
 }
 
 export type AdvisorRuntimeHandle = AdvisorRuntime & {
-  /** 停止接受新审查（会话/运行时销毁边界调用；本实现恒存在）。 */
   dispose: () => void
-  /** 已准入 note 的只读副本（诊断/测试视角；FIFO 上限 200 条）。 */
   getNotes: () => AdvisorNote[]
 }
 
-/** 创建 advisor 运行时。onTurnEnd 同步返回（fire-and-forget）；内部串行
- *  链保证同一时刻至多一趟在途审查。dispose 后不再接新审查（在途一趟的
- *  结果仍会走完 onNote——组装点负责 dispose 时同步摘除注入桥）。 */
 export function createAdvisorRuntime(
   config: Config,
   opts: AdvisorRuntimeOptions,
@@ -135,8 +105,6 @@ export function createAdvisorRuntime(
 
   const llmCall: MemoryLlmCall = opts.llmCall ?? callToolRequired
 
-  // 审查串行链：同会话连发 turn 不叠请求，顺序确定（保证 emission-guard
-  // 的 update 计数与 LLM 返回顺序一致）。
   const reviewRunner = createSerialRunner()
   let disposed = false
 
@@ -161,8 +129,6 @@ export function createAdvisorRuntime(
       model: settings.model,
       ...(opts.onUsage ? { onUsage: opts.onUsage } : {}),
     })
-    // beginUpdate 必须在串行链内（而非 onTurnEnd）：update 计数与预算槽
-    // 的推进顺序和 LLM 实际完成顺序一致，冷却/预算才有确定语义。
     guard.beginUpdate()
     for (const call of result.toolCalls) {
       if (call.name !== 'advise') continue
@@ -186,8 +152,6 @@ export function createAdvisorRuntime(
       try {
         const delta = renderer.render(input.sessionId, input.messages)
         if (!delta) return
-        // 串行化在途审查（同 sharpshooter 提取链）：失败只记日志——审查是
-        // 纯旁路，绝不影响主循环。
         reviewRunner.submit(
           () =>
             reviewOnce({
@@ -211,8 +175,6 @@ export function createAdvisorRuntime(
   }
 }
 
-/** 把准入 note 渲染成注入主对话的 steering 文本（omp advise-tool 的
- *  <advisory> XML 口径：guidance 属性告诉主模型「权衡采纳，不要盲从」）。 */
 export function renderAdvisoryNote(note: AdvisorNote): string {
   return `<advisory severity="${note.severity}" guidance="weigh this note; do not blindly obey">${note.note}</advisory>`
 }

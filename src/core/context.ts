@@ -3,15 +3,10 @@ import type { TokenBudget } from '../shared/types/agent.js'
 import type { Message } from '../shared/types/message.js'
 import type { CompactionConfig } from './config.js'
 
-// Token 预算分配（spec §3.6 策略1）：
-//   reserved       20% — system prompt + 工具描述
-//   historyBudget  60% — 历史消息上限
-//   当前轮次       20% — available - historyBudget，预留给本轮用户输入与模型输出
 const SYSTEM_PROMPT_RATIO = 0.2
 const HISTORY_RATIO = 0.6
 const KEEP_RECENT_RATIO = 0.1
 
-// calibrateEstimate 的指数移动平均参数与边界。
 const CALIBRATION_ALPHA = 0.3
 const CALIBRATION_MIN = 0.25
 const CALIBRATION_MAX = 4
@@ -32,7 +27,6 @@ function createTokenBudget(
 }
 
 function estimateBudget(messages: Message[], factor = 1.0): number {
-  // 原始口径（不应用校准系数）逐条累加，系数在汇总后统一乘。
   const raw = messages.reduce((sum, m) => sum + messageTokens(m), 0)
   return factor === 1.0 ? raw : Math.round(raw * factor)
 }
@@ -50,12 +44,10 @@ function fitToBudget(messages: Message[], budget: TokenBudget, factor = 1.0): Me
     recentTokens += tc
     recentStart = i
   }
-  // Always keep at least the last message
   recentStart = Math.min(recentStart, messages.length - 1)
 
   const result: Message[] = []
   let used = 0
-  // 历史消息最多占用 historyBudget，超出部分预留给当前轮次（spec §3.6 策略1）。
   const historyCap = budget.historyBudget
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i]
@@ -81,16 +73,6 @@ function shouldCompact(
   return ratio >= config.threshold
 }
 
-/**
- * 按真实 LLM input token 校准估算系数（指数移动平均）。
- *
- * `estimated` 与 `actual` 必须是同一口径——即「system prompt + 工具描述 + 历史消息」
- * 全部 input 的 token 总和。这样 observed = actual/estimated 收敛到 estimateTokens
- * 的系统性系数，可反哺 estimateBudget/fitToBudget 的裁剪与压缩判断。
- *
- * 极端值（首轮流式 chunk 异常等）被 clamp 到 [CALIBRATION_MIN, CALIBRATION_MAX]，
- * 避免单次噪声污染系数。
- */
 function calibrateEstimate(prevFactor: number, estimated: number, actual: number): number {
   if (estimated <= 0 || actual <= 0) return prevFactor
   const observed = actual / estimated

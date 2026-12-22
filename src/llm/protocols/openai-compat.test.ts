@@ -66,13 +66,10 @@ describe('openai-compat bodyFrom', () => {
   })
 
   it('maps user image parts to image_url data URLs (base64 data must reach the provider)', () => {
-    // 回归：内部消息携带 image part 时，此前 bodyFrom 只映射 text part——
-    // 图片被静默丢弃，模型收到空 content 数组。占位符 `[image: ...]` 同理。
     const imageMsg: Message = {
       role: 'user',
       content: [
         { type: 'text', text: 'look' },
-        // schema 补齐前 image part 不在 ContentPart 联合内：结构断言线格式即可。
         { type: 'image', mediaType: 'image/png', data: 'QUJD' },
       ] as Message['content'],
     }
@@ -117,12 +114,6 @@ describe('openai-compat step', () => {
     expect(finish && 'usage' in finish && finish.usage?.totalTokens).toBe(7)
   })
 
-  // 回归：finalize 后 step 未置终结标记——finish_reason+usage 同 chunk 完成终结后，
-  // 再收到 usage-only 尾 chunk（部分 provider 在 combined chunk 之后仍补发
-  // usage 帧）会再次走 else-if 终结分支：lifecycle 已复位，重发 step-start/
-  // step-finish/finish（下游拿到重复 done + 重复 usage）；再收到携带非空 content
-  // 的尾 chunk 甚至会产出「完成后幻影文本」——文本追加进已终结的轮次。
-  // 终结后的所有 chunk 必须被忽略（done 保持 true）。
   it('ignores chunks after finalization (no duplicate finish / phantom text)', () => {
     let state = initialStepState()
     const res1 = step(state, {
@@ -172,14 +163,9 @@ describe('openai-compat step', () => {
   })
 
   it('does not finalize on empty-string finish_reason (sensenova/streaming)', () => {
-    // sensenova 等兼容 provider 在进行中的 chunk 发送 finish_reason:"" 而非标准
-    // null。step 必须把空串视为“未结束”，否则每个 chunk 都会触发 finishAll，
-    // 在 arguments 尚未累积完毕时把 input 解析为 {}，并清空 tools 状态，
-    // 导致后续 arguments delta 全部丢失（tool 参数永远为空，工具调用全部失败）。
     let state = initialStepState()
     const allEvents: ReturnType<typeof step>['events'][number][] = []
 
-    // 首 chunk：带 id+name，arguments 空，finish_reason 为空串
     let res = step(state, {
       choices: [
         {
@@ -193,7 +179,6 @@ describe('openai-compat step', () => {
     state = res.state
     allEvents.push(...res.events)
 
-    // arguments delta：id/name 为空（标准 OpenAI 流式延续），finish_reason 为空串
     res = step(state, {
       choices: [
         {
@@ -220,18 +205,14 @@ describe('openai-compat step', () => {
     state = res.state
     allEvents.push(...res.events)
 
-    // 收尾 chunk：finish_reason:"tool_calls"
     res = step(state, { choices: [{ delta: {}, finish_reason: 'tool_calls' }] })
     allEvents.push(...res.events)
 
-    // 只在最后 finalize 一次：仅一个 tool-call 事件
     const toolCalls = allEvents.filter((e) => e.type === 'tool-call')
     expect(toolCalls).toHaveLength(1)
-    // arguments 正确累积，不是 {}
     expect(toolCalls[0] && 'input' in toolCalls[0] && toolCalls[0].input).toEqual({
       path: 'pkg',
     })
-    // 中途发出了 tool-input-delta（arguments 确实被累积，未被提前 finalize 吞掉）
     expect(allEvents.some((e) => e.type === 'tool-input-delta')).toBe(true)
   })
 

@@ -17,11 +17,8 @@ const cmdUsage = css`
 type Props = {
   commands: CommandInfo[]
   activeIndex: number
-  /** 命令列表仍在加载中（结果未到）。 */
   loading?: boolean
-  /** 命令列表读取失败的原因（已取 message）；非空即渲染失败行而不是空浮层。 */
   error?: string | null
-  /** 失败行的重试入口。 */
   onRetry?: () => void
   onSelect: (name: string) => void
 }
@@ -29,11 +26,8 @@ type Props = {
 type SubcommandProps = {
   subcommands: SubcommandDef[]
   activeIndex: number
-  /** 命令列表仍在加载中（结果未到）。 */
   loading?: boolean
-  /** 命令列表读取失败的原因（已取 message）；非空即渲染失败行而不是空浮层。 */
   error?: string | null
-  /** 失败行的重试入口。 */
   onRetry?: () => void
   onSelect: (name: string) => void
   parentCommand: string

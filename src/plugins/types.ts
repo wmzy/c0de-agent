@@ -1,11 +1,8 @@
-// src/plugins/types.ts
 import type { AgentConfig } from '../shared/types/agent.js'
 import type { Config } from '../shared/types/config.js'
 import type { ChatMessage, ChatRequest, ProviderConfig, StreamChunk } from '../shared/types/llm.js'
 import type { Message, Session } from '../shared/types/message.js'
 import type { ToolContext, ToolDef, ToolResult } from '../shared/types/tool.js'
-
-// ── Logger ──────────────────────────────────────────────────
 
 type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent'
 
@@ -16,9 +13,6 @@ type Logger = {
   error: (msg: string, ...args: unknown[]) => void
 }
 
-// ── Hook system ─────────────────────────────────────────────
-
-/** Unified event map. `domain:before` = chain (can modify/abort); `domain:after` = broadcast. */
 type HookMap = {
   'agent:start': { config: AgentConfig }
   'agent:end': Record<string, never>
@@ -34,19 +28,14 @@ type HookMap = {
   'config:resolve': { config: Config }
 }
 
-/** Hook handler. Returns T (possibly modified) or false (abort). void = passthrough. */
 // biome-ignore lint/suspicious/noConfusingVoidType: void is intentional for passthrough semantics
 type HookHandler<T> = (data: T) => T | false | void | Promise<T | false | void>
 
-/** Options for createHookRunner. */
 type HookRunnerOptions = {
-  /** Per-handler timeout in ms. Default 5000. */
   timeout?: number
-  /** Logger for error/timeout warnings. Default: console. */
   logger?: Logger
 }
 
-/** Mutable event registry. Functions are context-first (runner as hidden state). */
 type HookRunner = {
   on: <K extends keyof HookMap>(
     event: K,
@@ -59,9 +48,6 @@ type HookRunner = {
   dispose: () => void
 }
 
-// ── Plugin ──────────────────────────────────────────────────
-
-/** A process-level plugin. `setup` is called during activation; `dispose` during deactivation. */
 type Plugin = {
   name: string
   version: string
@@ -70,7 +56,6 @@ type Plugin = {
   dispose?: () => void | Promise<void>
 }
 
-/** Context passed to plugin.setup(). Delegates to real registries. */
 type PluginContext = {
   registerTool: (tool: ToolDef) => void
   registerProvider: (provider: ProviderConfig) => void
@@ -81,10 +66,8 @@ type PluginContext = {
   onDispose: (handler: () => void | Promise<void>) => void
 }
 
-/** Runtime status of a loaded plugin. */
 type PluginStatus = 'loaded' | 'active' | 'error' | 'inactive'
 
-/** Internal record stored in PluginRegistry. */
 type PluginRecord = {
   plugin: Plugin
   status: PluginStatus
@@ -92,13 +75,11 @@ type PluginRecord = {
   disposeHandlers: (() => void | Promise<void>)[]
 }
 
-/** Mutable plugin registry. */
 type PluginRegistry = {
   plugins: Map<string, PluginRecord>
   hookRunner: HookRunner
 }
 
-/** Services needed to create PluginContext during activation. */
 type PluginServices = {
   config: Config
   toolRegistry: unknown

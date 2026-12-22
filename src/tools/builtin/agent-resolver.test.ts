@@ -1,5 +1,3 @@
-// agent:// 解析器测试：全量视图 / json-path 取值边界 / fuzzy 候选建议。
-// DB 用 test-utils 的 PGlite 内存实例（createTestDB + resetTestDB）。
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { DB } from '../../db/client.js'
 import { createTestDB, resetTestDB } from '../../db/test-utils.js'
@@ -28,7 +26,6 @@ beforeEach(async () => {
   ctx = { cwd: '/tmp', session: { id: caller.id, cwd: '/tmp' } }
 })
 
-/** 追加一对 yield 消息（assistant tool_call + tool result），模拟子 agent 产出落库。 */
 async function appendYield(
   sessionId: string,
   data: unknown,
@@ -221,7 +218,6 @@ describe('agent:// not found 与 fuzzy 建议', () => {
       await makeChild(parent.id, `c${i}`)
     }
     ctx = { cwd: '/tmp', session: { id: parent.id, cwd: '/tmp' } }
-    // '-' 是每个 uuid 的子串：8 个子会话全命中，断言只报前 5 个
     const error = (await createAgentResolver({ db })
       .resolve('agent://-', ctx)
       .catch((e: unknown) => e)) as Error

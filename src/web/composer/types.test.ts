@@ -1,8 +1,3 @@
-// Prompt 结构操作：@token 定位与平铺文本范围替换。
-// 回归：popover 插入（@文件/@agent）与外部引用追加此前把 prompt 从
-// promptToText 平铺文本重建——既有 file/snippet/terminal pill 被降级为
-// 纯文本（发送时 files 附件丢失、snippet/terminal 内容不再注入消息）。
-
 import { describe, expect, it } from 'vitest'
 import {
   atTokenRange,
@@ -45,7 +40,6 @@ describe('replacePromptRange', () => {
       'a.ts',
       'b.ts',
     ])
-    // 文本部分不再包含 pill 的平铺内容
     expect(
       next.filter((p) => p.type === 'text').map((p) => (p as { content: string }).content),
     ).toEqual(['hello ', ' '])
@@ -83,7 +77,6 @@ describe('replacePromptRange', () => {
     const next = replacePromptRange(prompt, 0, 6, [
       { type: 'text', content: 'z', start: 0, end: 1 },
     ])
-    // 文本首尾被替换，pill 保留
     expect(next.map((p) => p.type)).toEqual(['text', 'file'])
     expect((next[0] as { content: string }).content).toBe('z')
   })
@@ -112,19 +105,12 @@ describe('clonePromptParts', () => {
       'snippet',
       'terminal',
     ])
-    // 深拷贝：改克隆不影响原 prompt
     const clone = clonePromptParts(prompt)
     ;(clone[0] as { content: string }).content = 'mutated'
     expect((prompt[0] as { content: string }).content).toBe('t')
   })
 })
 
-// 回归：@agent 提及此前从 promptToMessageText 平铺消息文本整体正则提取——
-// ① snippet/terminal pill 展开的代码块、② 用户手写的 ``` 代码示例里出现
-// agent 名即被当成提及。服务端据此注入「[User requested subagent(s): …]」
-// 指令并把运行导向子 agent 派发（隔离 worktree + 独立 session + 额外成本），
-// 而用户只是引用了名字/贴了段代码。与 workflowz 关键词、<todo:*> 标签的
-// prose 感知（剥离 markdown 代码）同口径，此面漏了。
 describe('extractAgentMentions', () => {
   const names = ['coder', 'researcher']
 
@@ -145,7 +131,6 @@ describe('extractAgentMentions', () => {
       extractAgentMentions(text('看看这段配置：\n```\n@coder = true\n```\n就这样'), names),
     ).toEqual([])
     expect(extractAgentMentions(text('文档里写的 `@coder` 是示例'), names)).toEqual([])
-    // 未闭合围栏吞掉余文（保守方向：宁可少触发）
     expect(extractAgentMentions(text('```\n@coder 还没闭合'), names)).toEqual([])
   })
 

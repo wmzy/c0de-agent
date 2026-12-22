@@ -51,7 +51,6 @@ describe('project route', () => {
   })
 
   it('POST /from-directory 展开 ~ 前缀为 home（而非拼到 cwd）', async () => {
-    // 独立 cwd，避免 findGitRoot 向上找到测试进程所在仓库
     const independentCwd = mkdtempSync(join(tmpdir(), 'projcwd-'))
     try {
       const { app } = await setup(independentCwd)
@@ -62,7 +61,6 @@ describe('project route', () => {
       })
       expect(res.status).toBe(200)
       const project = (await res.json()) as Project & { gitBranch: string | null }
-      // worktree 必须是 home 下的绝对路径，不能含字面 ~
       expect(project.worktree).toBe(join(homedir(), 'projects/c0de-agent'))
       expect(project.worktree).not.toContain('~')
     } finally {
@@ -109,7 +107,6 @@ describe('project route', () => {
     const body = (await res.json()) as { error?: { code?: string; message?: string } }
     expect(body.error?.code).toBe('PROJECT_DIR_REQUIRED')
     expect(body.error?.message).toContain('不是项目')
-    // 未产生任何项目记录（home 不被污染为项目）
     const rows = await db.db.select().from(projects)
     expect(rows).toHaveLength(0)
   })
@@ -184,14 +181,12 @@ describe('project route', () => {
       })
       const project = (await created.json()) as Project
       const s = await createSession(db, 'Starting', project.id)
-      // 占位态：tryAcquire 后 register 前（POST /api/chat 并发守卫窗口）
       ctx.agentManager.tryAcquire(s.id)
 
       const res = await app.request(`/${project.id}`, { method: 'DELETE' })
       expect(res.status).toBe(409)
       const body = (await res.json()) as { error?: { code?: string } }
       expect(body.error?.code).toBe('PROJECT_HAS_ACTIVE_SESSIONS')
-      // 项目未被删除
       const after = await app.request(`/${project.id}`)
       expect(after.status).toBe(200)
     } finally {
@@ -210,7 +205,6 @@ describe('project route', () => {
       })
       const project = (await created.json()) as Project
 
-      // 绑定两个会话：一个带 worktreePath（子会话），一个不带（根会话）
       const s1 = await createSession(db, 'Root', project.id)
       const s2 = await createSession(db, 'Child', project.id)
       await db.db
@@ -224,12 +218,10 @@ describe('project route', () => {
       expect(body.ok).toBe(true)
       expect(body.deletedSessions).toBe(2)
 
-      // 两个会话均软删除：进回收站而非孤儿
       const deleted = await listDeletedSessions(db)
       expect(deleted.some((s) => s.id === s1.id)).toBe(true)
       expect(deleted.some((s) => s.id === s2.id)).toBe(true)
 
-      // worktreePath 落盘：根会话获得项目 worktree，子会话保留原值
       const rows = await db.db
         .select()
         .from(sessions)
@@ -238,12 +230,9 @@ describe('project route', () => {
       expect(byId.get(s1.id)?.worktreePath).toBe(dir)
       expect(byId.get(s2.id)?.worktreePath).toBe(join(dir, 'wt'))
 
-      // A2：项目删除是一次操作——全部会话共享同一 deletedBatchId，
-      // 恢复任一会话时 fork 子树一并还原（批次不断裂）。
       expect(byId.get(s1.id)?.deletedBatchId).toBeTruthy()
       expect(byId.get(s1.id)?.deletedBatchId).toBe(byId.get(s2.id)?.deletedBatchId)
 
-      // 项目记录已删除
       const projRes = await app.request(`/${project.id}`)
       expect(projRes.status).toBe(404)
     } finally {
@@ -263,7 +252,6 @@ describe('project route', () => {
       })
       const project = (await created.json()) as Project
       const s = await createSession(db, 'Moved', project.id)
-      // 项目级看板随迁（迁移后按新项目 id 仍可查到）
       await db.db.insert(kanbanBoards).values({ projectId: project.id, columns: [], labels: [] })
 
       const res = await app.request(`/${project.id}/relocate`, {
@@ -276,19 +264,16 @@ describe('project route', () => {
       expect(body.ok).toBe(true)
       expect(body.project.worktree).toBe(dirNew)
 
-      // 会话归属新项目
       const [row] = await db.db.select().from(sessions).where(eq(sessions.id, s.id))
       expect(row?.projectId).toBe(body.project.id)
       expect(row?.worktreePath).toBe(dirNew)
 
-      // 看板迁移到新项目 id
       const [board] = await db.db
         .select()
         .from(kanbanBoards)
         .where(eq(kanbanBoards.projectId, body.project.id))
       expect(board).toBeDefined()
 
-      // 旧项目记录已删除；旧 id 不可用
       const oldRes = await app.request(`/${project.id}`)
       expect(oldRes.status).toBe(404)
     } finally {
@@ -326,7 +311,6 @@ describe('project route', () => {
       const body = (await res.json()) as { error: { code?: string } }
       expect(body.error.code).toBe('TARGET_OCCUPIED')
 
-      // 原项目未受影响
       expect((await app.request(`/${pa.id}`)).status).toBe(200)
       expect((await app.request(`/${pb.id}`)).status).toBe(200)
     } finally {

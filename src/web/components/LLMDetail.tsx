@@ -101,12 +101,6 @@ function ToolSchemaView({ tool }: { tool: ChatTool }) {
   )
 }
 
-/**
- * LLMDetail 的折叠区：样式组合（section 间距 + 头/体样式类）留在本文件，展开骨架
- * （按钮 + aria-expanded + 箭头 + 折叠隐藏）收敛在共享 Collapsible。keepMounted：
- * 内容常驻 DOM，折叠态用 data-collapsed 隐藏（textContent 仍可读），与 opencode web
- * 的「摘要 + 展开原始内容」展示模式一致。
- */
 function Section({
   title,
   testId,
@@ -133,7 +127,6 @@ function Section({
 
 export function SegmentFooter({ segment }: { segment: LLMSegment }) {
   const totalTokens = segment.calls.reduce((s, c) => s + c.usage.input + c.usage.output, 0)
-  // H2：价格未知的调用 cost 为 null——按 $0 计入，附「未估价」提示。
   const totalCost = segment.calls.reduce((s, c) => s + (c.cost ?? 0), 0)
   const unknownCostCalls = segment.calls.reduce((s, c) => s + (c.cost == null ? 1 : 0), 0)
   const totalLatency = segment.calls.reduce((s, c) => s + c.latency.total, 0)
@@ -192,7 +185,6 @@ const BREAK_LABEL: Record<string, string> = {
   user_confirmed: '用户确认',
 }
 
-/** 段断裂分隔线：trigger=initial 或 user_confirmed 时不渲染。 */
 export function SegmentBreak({ segment }: { segment: LLMSegment }) {
   const label = BREAK_LABEL[segment.trigger]
   if (!label) return null

@@ -114,7 +114,6 @@ const empty = css`
   text-align: center;
 `
 
-/** 失败态里的重试按钮：与上方原因行留出间距。 */
 const retryBtn = css`
   margin-top: 8px;
 `
@@ -126,12 +125,6 @@ const hintLine = css`
   color: var(--haze-color-text-secondary);
 `
 
-/**
- * 输入区工具开关：列出可用工具，按名勾选；启用的工具随消息发送给后端（白名单）。
- *
- * - `enabled === null`：默认全启用，发送时不传 tools，后端启用全部注册工具。
- * - `enabled` 为 Set：用户显式选择，发送时传 Array.from(set)。
- */
 export function ToolToggle({
   enabled,
   onChange,
@@ -141,7 +134,6 @@ export function ToolToggle({
   enabled: Set<string> | null
   onChange: (next: Set<string> | null) => void
   disabled?: boolean
-  /** P2 交集语义：工具列表按该项目合并配置过滤（与服务端解析同口径）。 */
   projectId?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -163,24 +155,14 @@ export function ToolToggle({
 
   const names = (tools ?? []).map((t) => t.name)
   const total = names.length
-  // 读取失败必须与「确实没有工具」区分：失败时 total 为 0，若不特判，
-  // 徽标会落到「全部」（enabled===null）或 `${enabled.size}/0`（显式集合时
-  // 如「5/0」），菜单里则断言「暂无可用工具」——把「这次没拉到」说成
-  // 「工具没注册/被清空了」，且 staleTime 内不会自愈、也没有重试入口。
   const failed = isError && total === 0
-  // 失败文案只在 failed 分支消费；error 为 null（未失败）时保持 null 不参与渲染。
   const errorMessage = error ? messageOf(error) : null
-  // enabled === null 视为全部启用
   const enabledCount = enabled === null ? total : enabled.size
   const isAllEnabled = enabled === null || (total > 0 && names.every((n) => enabled.has(n)))
   const isNoneEnabled = enabled !== null && enabled.size === 0
 
-  // 点击组件外部 / Escape 关闭弹层（useDismiss 统一实现）。Esc 关闭后把焦点交还
-  // 触发按钮，避免焦点随菜单卸载掉回 body、下一次 Tab 从文档头重来。
   useDismiss(ref, { open, onClose: () => setOpen(false), escapeFocusRef: triggerRef })
 
-  // 展开时把焦点送入菜单（role="menu" 的键盘约定）：否则焦点停在触发按钮上，
-  // 菜单虽开却不在键盘可达流里，Esc 也关不掉。
   useEffect(() => {
     if (open) menuRef.current?.focus()
   }, [open])
@@ -188,7 +170,6 @@ export function ToolToggle({
   const isChecked = (name: string): boolean => (enabled === null ? true : enabled.has(name))
 
   const toggle = (name: string) => {
-    // 首次操作：从默认全启用具象化为显式集合再增删
     const next = enabled === null ? new Set(names) : new Set(enabled)
     if (next.has(name)) next.delete(name)
     else next.add(name)

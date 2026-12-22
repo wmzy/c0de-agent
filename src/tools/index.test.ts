@@ -182,7 +182,6 @@ describe('resolveEnabledToolNames 语义（P1-1：空=无工具 fail-closed）',
       expect(
         resolveEnabledToolNames(registry, { tools: { enabled: ['*'], disabled: [] } }, ['bash']),
       ).toEqual(['bash'])
-      // 未配置 enabled（无 tools 键）同样视为通配
       expect(
         resolveEnabledToolNames(registry, { tools: { disabled: [] } } as never, ['bash']),
       ).toEqual(['bash'])

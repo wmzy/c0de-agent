@@ -80,10 +80,6 @@ describe('mergeConfig', () => {
     expect(merged.permission.defaultMode).toBe('auto')
   })
 
-  // 手工编辑过的配置文件里留着 `"tools": null`（Config 没有合法的 null 值，null 只是
-  // applyScopedPatch 的「删除该键」标记）时，旧行为把 null 原样写进合并结果：
-  // `config.tools.enabled` 变成 null，消费方 null.includes 抛 TypeError——服务端读配置
-  // 与 Web 设置页一起崩（设置页整页 ErrorBoundary，每次打开都重演）。
   it('null 段按「未设置」处理：回落默认值，不把 null 带进合并结果', () => {
     const merged = mergeConfig({ tools: null } as unknown as Partial<Config>)
     expect(merged.tools).toEqual(DEFAULT_CONFIG.tools)
@@ -118,7 +114,6 @@ describe('saveConfigScoped / loadConfig', () => {
 
   it('returns defaults when no config files exist', async () => {
     const loaded = await loadConfig(tmp)
-    // Config is valid regardless of global state
     expect(loaded).toHaveProperty('defaultModel')
     expect(loaded).toHaveProperty('compaction')
     expect(loaded.compaction).toHaveProperty('threshold')
@@ -156,7 +151,6 @@ describe('saveConfigScoped / loadConfig', () => {
     })
     const scopes = loadConfigScopes(tmp)
     expect(scopes.project?.security).toBeUndefined()
-    // 非剥离键不受影响
     expect(scopes.project?.defaultModel).toBe('project-model')
   })
 
@@ -165,7 +159,6 @@ describe('saveConfigScoped / loadConfig', () => {
       security: { authEnabled: false, token: 'weak-known-token' },
     })
     const loaded = await loadConfig(tmp)
-    // 项目 security 不生效：authEnabled 回落默认值 true
     expect(loaded.security.authEnabled).toBe(true)
     expect(loaded.security.token).toBeUndefined()
   })
@@ -194,7 +187,6 @@ describe('saveConfigScoped / loadConfig', () => {
     expect(onDisk.providers[0]?.apiKey).not.toContain('sk-plain-key-123')
     expect(isEncryptedSecret(onDisk.providers[0]?.apiKey ?? '')).toBe(true)
     expect(decryptSecret(onDisk.providers[0]?.apiKey ?? '')).toBe('sk-plain-key-123')
-    // 已加密透传、空值透传
     expect(onDisk.providers[1]?.apiKey).toBe(preEncrypted)
     expect(onDisk.providers[2]?.apiKey).toBe('')
   })
@@ -203,7 +195,6 @@ describe('saveConfigScoped / loadConfig', () => {
     const { statSync } = await import('node:fs')
     await saveConfigScoped('project', tmp, { defaultModel: 'perm-model' })
     const mode = statSync(join(tmp, '.c0de', 'config.json')).mode & 0o777
-    // Windows 无 POSIX 权限语义，跳过断言
     if (process.platform !== 'win32') {
       expect(mode).toBe(0o600)
     }
@@ -224,8 +215,6 @@ describe('agents config', () => {
   })
 })
 
-// 作用域隔离：loadConfigScopes/saveConfigScoped 读写 homedir() → process.env.HOME（POSIX），
-// 用临时 HOME 隔离测试，避免污染真实全局配置文件（同 workflows 测试的既有模式）。
 describe('applyScopedPatch（scoped patch，null=删除）', () => {
   it('null 顶层键：从作用域文件删除（回落默认值/另一作用域）', () => {
     const base = { defaultModel: 'proj-model', theme: 'dark' }
@@ -258,9 +247,6 @@ describe('applyScopedPatch（scoped patch，null=删除）', () => {
     expect(next).not.toBe(base)
   })
 
-  // 回归：JSON 数值文法允许 1e999（解析为 Infinity）——JSON.stringify 落盘为
-  // null，键被静默删除：设置超大预算（或超长更新间隔）变成「预算/护栏键关闭」，
-  // 且写入通道回显「已设置」。写入面必须显式拒绝非有限数值。
   it('rejects non-finite numbers (JSON 1e999 → Infinity) anywhere in the patch', () => {
     expect(() =>
       applyScopedPatch({}, { usage: { monthlyBudgetUsd: Number.POSITIVE_INFINITY } }),
@@ -268,11 +254,9 @@ describe('applyScopedPatch（scoped patch，null=删除）', () => {
     expect(() =>
       applyScopedPatch({}, { update: { intervalMs: Number.NEGATIVE_INFINITY } }),
     ).toThrow(/非有限/)
-    // 数组内同样拒绝（providers 等）
     expect(() =>
       applyScopedPatch({}, { providers: [{ costPer1kInput: Number.POSITIVE_INFINITY }] }),
     ).toThrow()
-    // 合法数值与 null 删除语义不受影响
     expect(applyScopedPatch({}, { usage: { monthlyBudgetUsd: 100 } })).toEqual({
       usage: { monthlyBudgetUsd: 100 },
     })
@@ -289,7 +273,6 @@ describe('applyScopedPatch（scoped patch，null=删除）', () => {
     expect(() => applyScopedPatch({}, { providers: [{ name: 'x', apiKey: 123 }] })).toThrow(
       /apiKey/,
     )
-    // 合法条目（含 _tag 旧格式与空数组）原样通过
     expect(applyScopedPatch({}, { providers: [{ name: 'demo', protocol: 'openai' }] })).toEqual({
       providers: [{ name: 'demo', protocol: 'openai' }],
     })
@@ -347,19 +330,16 @@ describe('loadConfigScopes / mergeRaw / saveConfigScoped 作用域隔离', () =>
     const withArr = mergeRaw({ tools: { enabled: ['read'] } }, { tools: { enabled: ['write'] } })
     expect(withArr).toEqual({ tools: { enabled: ['write'] } })
 
-    // 空合并不产生默认键（区别于 mergeConfig 的 DEFAULT 兜底）
     expect(mergeRaw()).toEqual({})
   })
 
   it('patch 流程：loadConfigScopes + mergeRaw 改全局层单键，project 层原样不动', async () => {
-    // 模拟 config set --global：读全局原始层 → patch 一个键 → 写回全局层
     await saveConfigScoped('project', projectDir, { defaultModel: 'proj-model', theme: 'light' })
     const { global } = loadConfigScopes(projectDir)
     await saveConfigScoped('global', projectDir, mergeRaw(global, { defaultModel: 'global-model' }))
 
     const scopes = loadConfigScopes(projectDir)
     expect(scopes.global).toEqual({ defaultModel: 'global-model' })
-    // 项目层未被全局 patch 触碰
     expect(scopes.project).toEqual({ defaultModel: 'proj-model', theme: 'light' })
   })
 
@@ -369,7 +349,6 @@ describe('loadConfigScopes / mergeRaw / saveConfigScoped 作用域隔离', () =>
     const loaded = await loadConfig(projectDir)
     expect(loaded.defaultModel).toBe('proj-model')
     expect(loaded.compaction.enabled).toBe(DEFAULT_CONFIG.compaction.enabled)
-    // 默认值只在加载态合并，不写回任何作用域文件
     const scopes = loadConfigScopes(projectDir)
     expect(scopes.global).toEqual({ defaultModel: 'global-model' })
     expect(scopes.project?.compaction).toBeUndefined()
@@ -408,13 +387,6 @@ describe('collectConfigMigrationWarnings（P0-1 配置迁移告警）', () => {
   })
 })
 
-// 回归：点路径与 JSON 配置键都可能携带原型链键（`__proto__`/`constructor`/
-// `prototype`）。它们不可能是合法配置键（KNOWN_CONFIG_KEYS 不含），但经普通赋值
-// 会改写原型链：setByPath 沿 `__proto__` 段继续下钻时拿到的是 Object.prototype，
-// 末段直接写进全局原型——进程内所有对象/数组凭空多出该属性（配置「已设置」，
-// JSON.stringify 落盘时又静默丢弃），且 /config 斜杠命令对点路径无顶层键校验
-// （模型即可触发）。JSON 文件里的自持 `__proto__` 键（手改/克隆仓库自带）经
-// 合并路径同样把结果对象的原型换掉：键不可枚举、不可序列化，读起来像「配置没写」。
 describe('原型链键（__proto__/constructor/prototype）不可作为配置键', () => {
   it('setPathPatch 拒绝原型链段（此前直接写进 Object.prototype）', () => {
     expect(() => setPathPatch('providers.__proto__.polluted', 'yes')).toThrow(/__proto__/)
@@ -427,7 +399,6 @@ describe('原型链键（__proto__/constructor/prototype）不可作为配置键
   it('getByPath 拒绝原型链段（此前 /config __proto__ 会打印 Object.prototype）', () => {
     expect(() => getByPath({ a: 1 }, '__proto__')).toThrow(/__proto__/)
     expect(() => getByPath({ a: { b: 1 } }, 'a.constructor')).toThrow()
-    // 普通点路径读写不受影响
     expect(getByPath({ a: { b: 1 } }, 'a.b')).toBe(1)
     expect(setPathPatch('a.b', 1)).toEqual({ a: { b: 1 } })
   })

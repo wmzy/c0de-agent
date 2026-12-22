@@ -69,13 +69,11 @@ describe('createPermissionChecker', () => {
       abort: new AbortController().signal,
     }
 
-    // bash is 'ask' but explicitly allowed
     const bashTool = makeTool('ask')
     bashTool.name = 'bash'
     const bashResult = await checker.check(bashTool, {}, ctx)
     expect(bashResult._tag).toBe('allow')
 
-    // rm is 'auto' but explicitly denied
     const rmTool = makeTool('auto')
     rmTool.name = 'rm'
     const rmResult = await checker.check(rmTool, {}, ctx)

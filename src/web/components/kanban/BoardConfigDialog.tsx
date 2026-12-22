@@ -50,23 +50,18 @@ const rowBtn = css`
   font-size: 12px;
 `
 
-/** 行内影响面元信息：这一行涉及多少张卡片。列与标签同口径。 */
 const rowMeta = css`
   font-size: 11px;
   color: var(--haze-color-text-secondary);
   flex-shrink: 0;
 `
 
-/** 危险色调（45% 边 + 8% 淡红底 + danger 文字）：本文件里「删标签影响面确认条」
- *  与「顶部错误框」共用同一套配色，此前一份在 css、一份在内联 style 里各写一遍。 */
 const dangerTone = css`
   color: var(--haze-color-danger);
   border: 1px solid color-mix(in srgb, var(--haze-color-danger) 45%, transparent);
   background: color-mix(in srgb, var(--haze-color-danger) 8%, transparent);
 `
 
-/** 删除标签的影响面确认条：说明「保存后会发生什么」，再让用户确认。
- *  与顶部错误框同一套配色（dangerTone），但不阻塞其它行——用户可继续改列/别的标签。 */
 const confirmBar = css`
   ${dangerTone};
   display: flex;
@@ -79,7 +74,6 @@ const confirmBar = css`
   font-size: 12px;
 `
 
-/** 顶部错误框：列删除守卫提示与保存失败原因都画在这里（与确认条同色调）。 */
 const errorBar = css`
   ${dangerTone};
   font-size: 12px;
@@ -106,12 +100,10 @@ type BoardConfigDialogProps = {
   projectId: string
   columns: KanbanColumnDef[]
   labels: KanbanLabelDef[]
-  /** 全部卡片：删除列前校验该列内是否仍有卡片（否则卡片静默不可见）。 */
   cards: KanbanCard[]
   onClose: () => void
 }
 
-/** 看板配置弹窗：管理列（增删改名）和标签（增删改名改色）。 */
 export function BoardConfigDialog({
   projectId,
   columns: initColumns,
@@ -126,7 +118,6 @@ export function BoardConfigDialog({
   const [newLabelName, setNewLabelName] = useState('')
   const [newLabelColor, setNewLabelColor] = useState(DEFAULT_LABEL_COLOR)
   const [error, setError] = useState<string | null>(null)
-  /** 正在二次确认删除的标签 id：删除标签会跨卡片生效，不能一次点击就落库。 */
   const [confirmLabelId, setConfirmLabelId] = useState<string | null>(null)
 
   const saveMutation = useMutation({
@@ -144,16 +135,9 @@ export function BoardConfigDialog({
     },
   })
 
-  // 请求在飞时不给关闭的出口：Esc / 点背景 / ✕ / 取消都收敛到这里。失败原因
-  // 只渲染在这块面板里（含「该列中仍有 N 张卡片」这类守卫提示）——中途关掉它
-  // 就等于把原因一起关掉。而这次保存承载的是列改名、增删列、标签改名改色、删
-  // 标签：面板一关，用户只能理解成「保存成功」，实际服务端还没答，随后失败也
-  // 无处可报（实测同族的删除项目弹窗：按 Esc 后 500，整页没有任何提示，用户
-  // 看到的是「点了保存，什么也没发生」）。
   const busy = saveMutation.isPending
   const dismiss = useDialogDismiss(onClose, busy)
 
-  // 列操作
   const addColumn = () => {
     if (!newColumnName.trim()) return
     setColumns((prev) => [...prev, { id: generateId(), name: newColumnName.trim() }])
@@ -163,7 +147,6 @@ export function BoardConfigDialog({
     setColumns((prev) => prev.map((c) => (c.id === id ? { ...c, name } : c)))
   }
   const removeColumn = (id: string) => {
-    // P1-4：列内有卡片时阻止删除（前端即时反馈；后端 409 兜底）
     const count = cards.filter((c) => c.columnId === id).length
     if (count > 0) {
       setError(`该列中仍有 ${count} 张卡片，无法删除。请先移动或删除这些卡片。`)
@@ -173,7 +156,6 @@ export function BoardConfigDialog({
     setColumns((prev) => prev.filter((c) => c.id !== id))
   }
 
-  // 标签操作
   const addLabel = () => {
     const draft = createLabelDraft(newLabelName, newLabelColor)
     if (!draft) return
@@ -221,7 +203,6 @@ export function BoardConfigDialog({
           {error}
         </div>
       )}
-      {/* 列管理 */}
       <div>
         <div className={sectionTitle}>列</div>
         {columns.map((col) => (
@@ -229,8 +210,6 @@ export function BoardConfigDialog({
             <SyncedInput
               className={rowInput}
               value={col.name}
-              /* 每行都是无名称输入框（无 placeholder、无 label[for]），读屏
-               * 逐个念「编辑框」分不清是哪一列。名称取该行当前列名。 */
               aria-label={`列名：${col.name}`}
               onChange={(v) => updateColumnName(col.id, v)}
             />
@@ -257,8 +236,6 @@ export function BoardConfigDialog({
             value={newColumnName}
             onChange={(v) => setNewColumnName(v)}
             onKeyDown={(e) => {
-              // IME 组合中不拦截：回车确认候选词由输入法处理——不判定会把未确认的
-              // 候选当最终输入（列被提前添加）。
               if (isImeComposing(e)) return
               if (e.key === 'Enter') addColumn()
             }}
@@ -269,14 +246,9 @@ export function BoardConfigDialog({
         </div>
       </div>
 
-      {/* 标签管理 */}
       <div>
         <div className={sectionTitle}>标签</div>
         {labels.map((l) => {
-          // 影响面：保存时服务端会把不在新 labels 里的 labelId 从整块看板
-          // **所有**卡片上清掉（src/kanban/store.ts 的悬空引用清理）。卡片弹窗
-          // 因此干脆不提供删除入口（见 CardEditDialog），这里是唯一入口——
-          // 不显示「有几张卡在用」并二次确认，就是一次点击静默抹掉全板该标签。
           const usage = cards.filter((c) => (c.labels ?? []).includes(l.id)).length
           return (
             <div key={l.id}>
@@ -361,7 +333,6 @@ export function BoardConfigDialog({
             value={newLabelName}
             onChange={(v) => setNewLabelName(v)}
             onKeyDown={(e) => {
-              // IME 组合中不拦截（同上）：候选未确认时不添加标签。
               if (isImeComposing(e)) return
               if (e.key === 'Enter') addLabel()
             }}

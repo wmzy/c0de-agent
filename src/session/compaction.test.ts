@@ -16,7 +16,6 @@ import {
 import { appendMessage, getEntries, getMessages, insertEntry } from './message.js'
 import { createSession } from './session.js'
 
-/** 孤立代理码元：高代理后不跟低代理，或低代理前不是高代理。 */
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/
 
 async function setupDB(): Promise<DB> {
@@ -162,17 +161,13 @@ describe('buildCompactionPrompt', () => {
       },
     ]
     const prompt = buildCompactionPrompt(messages)
-    // 新增议题骨架
     expect(prompt).toContain('## Agenda')
-    // 保留的全局章节
     expect(prompt).toContain('## Goal')
     expect(prompt).toContain('## Constraints & Preferences')
     expect(prompt).toContain('## Relevant Files')
     expect(prompt).toContain('## Key Decisions')
-    // 已移除的章节不再出现
     expect(prompt).not.toContain('## Progress')
     expect(prompt).not.toContain('## Next Steps')
-    // 对话内容仍被序列化进 prompt
     expect(prompt).toContain('do something')
     expect(prompt).toContain('done')
   })
@@ -200,12 +195,9 @@ describe('buildCompactionPrompt', () => {
       },
     ]
     const prompt = buildCompactionPrompt(messages)
-    // 截断标记存在
     expect(prompt).toContain('[truncated]')
-    // 头部与尾部均保留
     expect(prompt).toContain('HEAD-MARKER-')
     expect(prompt).toContain('-TAIL-MARKER')
-    // 中间的超长连续片段不可能完整存在（head 1200 / tail 800 容纳不下 2500 个 X）
     expect(prompt).not.toContain('X'.repeat(2500))
   })
 
@@ -252,8 +244,6 @@ describe('buildCompactionPrompt', () => {
     expect(prompt).not.toContain('Y'.repeat(2500))
   })
 
-  // 回归（同型扩展）：'[truncated]' 标记本身未计入 2000 字符预算——head 1200 +
-  // 标记 11 + tail 800 = 2011，超出 TOOL_OUTPUT_MAX_CHARS。
   it('truncateToolOutput budgets the marker inside TOOL_OUTPUT_MAX_CHARS', () => {
     const out = truncateToolOutput(`HEAD-${'X'.repeat(5000)}-TAIL`)
     expect(out).toContain('[truncated]')
@@ -262,8 +252,6 @@ describe('buildCompactionPrompt', () => {
     expect(out.length).toBeLessThanOrEqual(TOOL_OUTPUT_MAX_CHARS)
   })
 
-  // 回归：head/tail 硬切落在代理对中间时产出孤立代理码元，写入压缩 prompt
-  // 后经 JSON/UTF-8 往返损坏为 U+FFFD。
   it('truncateToolOutput never splits surrogate pairs', () => {
     const head = truncateToolOutput(`${'a'.repeat(1192)}😀${'b'.repeat(1200)}`)
     expect(head).toContain('[truncated]')
@@ -277,18 +265,13 @@ describe('buildCompactionPrompt', () => {
     const messages: Message[] = [mk('user', 'do more'), mk('assistant', 'done more')]
     const previous = '上一轮的目标是 X，已完成 Y。'
     const prompt = buildCompactionPrompt(messages, previous)
-    // 增量更新指令（议题状态驱动）
     expect(prompt).toContain('更新以下已有【议题驱动】摘要')
     expect(prompt).toContain('已解决的议题：状态更新为✅')
-    // previous-summary 标签包裹已有摘要
     expect(prompt).toContain('<previous-summary>')
     expect(prompt).toContain('</previous-summary>')
     expect(prompt).toContain(previous)
-    // 不应再出现从零压缩的头部指令
     expect(prompt).not.toContain('将以下对话历史压缩为一份【议题驱动】的结构化摘要')
-    // 议题骨架仍然保留
     expect(prompt).toContain('## Agenda')
-    // 新对话历史仍被序列化进 prompt
     expect(prompt).toContain('do more')
     expect(prompt).toContain('done more')
   })
@@ -296,14 +279,10 @@ describe('buildCompactionPrompt', () => {
   it('uses from-scratch header when previousSummary is absent (P0-2)', () => {
     const messages: Message[] = [mk('user', 'fresh start'), mk('assistant', 'ok')]
     const prompt = buildCompactionPrompt(messages)
-    // 议题驱动从零压缩头部
     expect(prompt).toContain('将以下对话历史压缩为一份【议题驱动】的结构化摘要')
-    // 不应出现增量更新指令
     expect(prompt).not.toContain('更新以下已有')
     expect(prompt).not.toContain('<previous-summary>')
-    // 议题骨架
     expect(prompt).toContain('## Agenda')
-    // 对话历史仍存在
     expect(prompt).toContain('fresh start')
     expect(prompt).toContain('ok')
   })
@@ -411,9 +390,6 @@ describe('compactSession', () => {
   })
 
   it('places the compaction summary first even when timestamps tie', async () => {
-    // 会话内条目时间戳并列（fork 复制、跨机导入的历史数据）：摘要条目此前按
-    // 插入顺序落到末尾——时间线与 LLM 上下文里压缩摘要出现在保留消息之后，
-    // 压缩语义反转（模型先看到近期消息、再看「已压缩的历史」）。
     const tied = new Date('2026-01-01T00:00:00.000Z')
     for (let i = 0; i < 6; i++) {
       await insertEntry(handle, {
@@ -444,7 +420,6 @@ describe('compactSession', () => {
       keepRecentTokens: 2,
     })
     const entries = await getEntries(handle, sessionId)
-    // Compaction summary must come FIRST, then the kept messages
     const first = entries[0]
     expect(first && '_tag' in first && first._tag).toBe('compaction')
     const rest = entries.slice(1)
@@ -452,22 +427,14 @@ describe('compactSession', () => {
   })
 
   it('compacts by token budget, firing on a few long messages (P0#1 fix)', async () => {
-    // Only 3 messages, but each ~1000 tokens — far over keepRecentTokens.
-    // The old message-count gate (messages.length <= keepRecent) returned
-    // 'too_few_messages' here and compaction NEVER ran; the token-budget gate
-    // must now actually compact.
     const big = 'x'.repeat(4000)
     await appendMessage(handle, sessionId, { role: 'user', content: textContent(big) })
     await appendMessage(handle, sessionId, { role: 'assistant', content: textContent(big) })
     await appendMessage(handle, sessionId, { role: 'user', content: textContent(big) })
 
-    const result = await compactSession(
-      handle,
-      sessionId,
-      async () => 'token-driven summary',
-      // Less than a single message → only the most recent message is kept.
-      { keepRecentTokens: 500 },
-    )
+    const result = await compactSession(handle, sessionId, async () => 'token-driven summary', {
+      keepRecentTokens: 500,
+    })
     expect(result.compacted).toBe(true)
     if (result.compacted) {
       expect(result.summary).toBe('token-driven summary')
@@ -478,8 +445,6 @@ describe('compactSession', () => {
   })
 
   it('keeps a token-budgeted window of recent messages', async () => {
-    // 4 messages, ~101 tokens each. keepRecentTokens=250 keeps the last 2
-    // (101+101=202 ≤ 250; a 3rd → 303 > 250).
     const chunk = 'y'.repeat(400)
     for (let i = 0; i < 4; i++) {
       await appendMessage(handle, sessionId, {
@@ -499,7 +464,6 @@ describe('compactSession', () => {
   })
 
   it('passes previousSummary to summarizer when a prior compaction entry exists (P0-2)', async () => {
-    // 第一次压缩：产生一个 compaction entry，summary='PRIOR SUMMARY'
     for (let i = 0; i < 6; i++) {
       await appendMessage(handle, sessionId, {
         role: i % 2 === 0 ? 'user' : 'assistant',
@@ -511,7 +475,6 @@ describe('compactSession', () => {
     })
     expect(first.compacted).toBe(true)
 
-    // 追加新消息，触发第二次压缩
     for (let i = 0; i < 6; i++) {
       await appendMessage(handle, sessionId, {
         role: i % 2 === 0 ? 'user' : 'assistant',
@@ -519,7 +482,6 @@ describe('compactSession', () => {
       })
     }
 
-    // 捕获 summarizer 收到的 prompt，验证它包含 previous-summary 增量指令
     let capturedPrompt = ''
     const second = await compactSession(
       handle,
@@ -535,7 +497,6 @@ describe('compactSession', () => {
     expect(capturedPrompt).toContain('<previous-summary>')
     expect(capturedPrompt).toContain('</previous-summary>')
     expect(capturedPrompt).toContain('PRIOR SUMMARY')
-    // 不应是从零压缩的头部
     expect(capturedPrompt).not.toContain('将以下对话历史压缩为一份【议题驱动】的结构化摘要')
   })
 
@@ -556,16 +517,12 @@ describe('compactSession', () => {
       },
       { keepRecentTokens: 2 },
     )
-    // 无历史 compaction entry → 从零压缩头部
     expect(capturedPrompt).toContain('将以下对话历史压缩为一份【议题驱动】的结构化摘要')
     expect(capturedPrompt).not.toContain('更新以下已有【议题驱动】摘要')
     expect(capturedPrompt).not.toContain('<previous-summary>')
   })
 
   it('wraps the rewrite in a transaction that rolls back on failure (P1#2 fix)', async () => {
-    // compactSession relies on handle.db.transaction for atomicity. Prove the
-    // mechanism the DB exposes actually rolls back a succeeded delete when the
-    // callback throws — so a mid-compaction failure cannot lose history.
     await appendMessage(handle, sessionId, { role: 'user', content: textContent('keep me') })
     expect(await getMessages(handle, sessionId)).toHaveLength(1)
 
@@ -576,7 +533,6 @@ describe('compactSession', () => {
       }),
     ).rejects.toThrow('boom')
 
-    // The delete was rolled back — the original message survives.
     expect(await getMessages(handle, sessionId)).toHaveLength(1)
   })
 })

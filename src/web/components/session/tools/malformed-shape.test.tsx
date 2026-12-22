@@ -1,14 +1,3 @@
-// 工具视图渲染「未收敛的外部形状」的回归用例。
-//
-// 缺陷：tool_result.metadata 与 tool_call.input 都是原样落库的 JSON（持久层只过滤
-// _parseError/_raw，导入层只校验分片外形、不递归 metadata）。Todo/Kanban 视图
-// 此前 `as TodoPhase[]` / `as KanbanBoard` 之后直接 `.filter` / `.map`，Task 视图
-// 直接 `inp.prompt.slice()` 与 `<pre>{inp.context}</pre>`：一条畸形条目就在渲染期
-// 抛错，而 ErrorBoundary 裹的是整个应用壳——顶栏、侧栏、会话页一起被换成
-// 「页面渲染出错」，这条会话再也无法展开该工具块。修复口径是渲染前收敛
-// （toolShape.tsx）：畸形条目丢弃并计数，且必须说出来，绝不把「读不出来」
-// 渲染成「待办为空 / 看板为空」。
-
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BashToolView } from '@/components/session/tools/BashToolView.js'
@@ -71,10 +60,6 @@ describe('TodoToolView 畸形 metadata', () => {
     expect(screen.getByTestId('tool-shape-notice')).toHaveTextContent('无法解析')
   })
 
-  // 回归：todo 执行器无条件写 metadata.phases（src/tools/builtin/todo.ts 的 success
-  // 返回），成功结果里没有 phases 只能是脏数据——此前 wellFormedPhases 把
-  // undefined/null 当合法空态，渲染成 "Todo list is empty."，把「读不出来」说成
-  // 「待办为空」。合法的空待办是执行器显式写出的 phases: []（见上方空态用例）。
   it('成功结果里压根没有 phases（脏数据）不谎报待办为空', () => {
     render(
       <TodoToolView
@@ -99,9 +84,6 @@ describe('TodoToolView 畸形 metadata', () => {
     expect(screen.getByTestId('tool-shape-notice')).toHaveTextContent('无法解析')
   })
 
-  // 回归：ShapeNotice 文案此前承诺「原始结果见下方输出」，但消费方（Todo/Kanban
-  // 视图）从不渲染 output 文本——指引指向不存在的内容。文案必须只指向真实存在
-  // 的展示，说清「未随本视图展示」。
   it('ShapeNotice 不再指引查看不存在的「下方输出」', () => {
     render(
       <TodoToolView
@@ -309,23 +291,6 @@ describe('工具视图畸形 input（op / id / hunks）', () => {
   })
 })
 
-/**
- * read/write/bash 三个视图的**入参**（此前只覆盖了 todo/kanban/task/edit 的
- * metadata 侧）。
- *
- * 缺陷：这三个视图取字段时是 `input?.command ?? ''` / `input?.path ?? ''`，没有
- * 任何 typeof 守卫，畸形入参会一路进到需要字符串的渲染点——FileCodeBlock 的
- * `extToLang(path)` 里 `filename.split('.')` 抛 TypeError、`<pre>{content}</pre>`
- * 与 CodeBlock 收到对象抛 `Objects are not valid as a React child`。两者都发生在
- * 渲染期，而 ErrorBoundary 裹的是整个应用壳（src/web/App.tsx）：顶栏、侧栏、
- * 会话页一起被换成「页面渲染出错」，这条会话再也无法展开、发不出消息。
- *
- * 实测可达：服务端 persist 只把「入参 JSON 解析失败」的调用挡在落库之外
- * （persist.ts:66），JSON 合法但形状错的调用照样连同 raw 入参写进 assistant
- * 消息并向前端发 tool_call_start；工具校验随后把它转成失败结果，而 Bash 视图的
- * 失败分支仍会渲染命令块——于是「命令跑失败」与「会话打不开」是同一次调用的两
- * 副面孔。
- */
 describe('read/write/bash 畸形 input', () => {
   it('bash 的 command 是对象时退回兜底视图，原始入参摊平可见', () => {
     render(
@@ -336,7 +301,6 @@ describe('read/write/bash 畸形 input', () => {
       />,
     )
     expect(screen.getByTestId('fallback-args')).toHaveTextContent('command.argv')
-    // 失败原因不能因为退回兜底就丢
     expect(screen.getByTestId('tool-error')).toHaveTextContent('exit code: 1')
   })
 
@@ -352,7 +316,6 @@ describe('read/write/bash 畸形 input', () => {
         status="running"
       />,
     )
-    // 空 <pre> 会被读成「这次写入的内容是空的」——必须说清是原始入参读不出来
     expect(screen.getByTestId('fallback-args')).toHaveTextContent('content.lines')
   })
 

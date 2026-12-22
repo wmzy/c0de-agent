@@ -8,13 +8,6 @@ import type {
   GitStatusMap,
 } from '@/types/index.js'
 
-/**
- * 把工作区相对路径编码进 URL path 段：逐段 encodeURIComponent，保留 `/` 分隔符。
- * encodeURI 不编码 `?` 与 `#`——文件名含它们时 URL 会在该处截断为
- * query/fragment，服务端 c.req.path 拿到被截断的路径，静默读写/删除**同名前缀
- * 的另一个文件**（如删除 `a?b.txt` 会删掉 `a`）。逐段编码后服务端按段完整解码
- * （routes/files.ts 的 extractFilePath），拿到完整原路径。
- */
 export function encodeFilePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/')
 }
@@ -63,13 +56,10 @@ const fileAPI = {
 
 export { fileAPI }
 
-/** 文件内容查询键（FilePreview/CodeReference 查询、CodeEditor 保存后失效统一走
- *  这里——此前 3 处手抄，靠「同一 queryKey」口头约定保持一致）。 */
 export function fileKey(path: string, projectId?: string) {
   return ['file', path, projectId] as const
 }
 
-/** 文件内容查询选项：只统一键 + queryFn；enabled（媒体走 URL 不查询）留给观察者。 */
 export function fileQueryOptions(path: string, projectId?: string) {
   return {
     queryKey: fileKey(path, projectId),
@@ -77,8 +67,6 @@ export function fileQueryOptions(path: string, projectId?: string) {
   }
 }
 
-/** 按路径前缀失效（结构化前缀匹配命中所有 projectId 变体）——useChat 文件被
- *  工具改动后的批量失效用，与 fileKey 同源保证形状一致。 */
 export function filePathPrefix(path: string) {
   return ['file', path] as const
 }

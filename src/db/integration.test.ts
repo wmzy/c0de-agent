@@ -8,7 +8,6 @@ import type { DB } from './client.js'
 import { compactionArchives, fileSnapshots, projects, sessionEntries, sessions } from './schema.js'
 import { createTestDB, resetTestDB } from './test-utils.js'
 
-// Each test gets a fresh in-memory database
 async function setupDB(): Promise<DB> {
   return dbHandle
 }
@@ -158,7 +157,6 @@ describe('DB integration: session entries', () => {
       content: { text: 'Hello' },
     })
 
-    // Delete the session — entries should cascade
     await handle.db.delete(sessions).where(eq(sessions.id, sessionId))
 
     const remaining = await handle.db

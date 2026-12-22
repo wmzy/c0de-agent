@@ -4,8 +4,6 @@ import { ContentDiff } from '@/components/session/ContentDiff.js'
 
 afterEach(() => cleanup())
 
-// haze DiffViewer 的行以 data-slot="line" 标识，行类型由行内 data-slot="sign"
-// 符号（'+ '/'- '）判定——这是渲染层对外的可观察契约。
 const diffRows = () => screen.getByTestId('diff').querySelectorAll('[data-slot="line"]')
 const bySign = (prefix: string) =>
   Array.from(diffRows()).filter((r) =>

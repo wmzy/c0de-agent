@@ -21,8 +21,6 @@ const readTool: ToolDef = {
   execute: async () => ({ _tag: 'success', output: '' }),
 }
 
-// buildSystemPrompt 经覆写层读全局 <config>/prompts（按解析时 C0DE_CONFIG_DIR）
-// ——每用例隔离到空 tmp 目录，避免开发机真实 ~/.c0de/prompts 泄入断言。
 const prevConfigDir = process.env.C0DE_CONFIG_DIR
 let isolatedDir = ''
 
@@ -67,7 +65,6 @@ describe('buildSystemPrompt', () => {
     expect(prompt).toContain('glob')
     expect(prompt).toMatch(/NOT.*find/i)
     expect(prompt).toMatch(/NOT.*cat/i)
-    // file_path:line 引用约定
     expect(prompt).toMatch(/file_path.*line/)
   })
 
@@ -109,8 +106,6 @@ describe('buildSystemPrompt', () => {
     })
     expect(prompt).toContain('SQL expert')
   })
-
-  // ===== 本次新增段覆盖 =====
 
   it('includes engineering principles', () => {
     const prompt = buildSystemPrompt({

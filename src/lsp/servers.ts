@@ -1,15 +1,9 @@
-// LSP 服务器定义解析与二进制定位（纯 fs，无进程 IO）。
-// 内置默认表按名可被 config.lsp.servers 浅合并覆盖（未提供字段继承内置值，
-// disabled=true 剔除）；resolveBinary 先查 workspaceRoot 的 node_modules/.bin
-// 再逐个 PATH 目录（项目本地安装的语言服务器优先于全局）。
-
 import { accessSync, constants, existsSync } from 'node:fs'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { LspServerUserConfig } from '../shared/types/config.js'
 import type { LspServerDef } from './types.js'
 import { extensionOf } from './types.js'
 
-/** 内置默认表（条目顺序即 resolveServers 输出顺序，自定义条目按名追加其后）。 */
 const BUILTIN_LSP_SERVERS: Record<string, Omit<LspServerDef, 'name'>> = {
   'typescript-language-server': {
     command: 'typescript-language-server',
@@ -43,11 +37,6 @@ const BUILTIN_LSP_SERVERS: Record<string, Omit<LspServerDef, 'name'>> = {
   },
 }
 
-/**
- * 合并内置默认表与 config.lsp.servers：内置条目按名浅合并（undefined 字段
- * 继承）；disabled=true 剔除；自定义条目（内置表之外）要求显式 command，
- * 否则跳过——没有 command 无法 spawn，静默注册只会浪费一次工具调用。
- */
 function resolveServers(config: {
   lsp: { servers: Record<string, LspServerUserConfig> }
 }): LspServerDef[] {
@@ -84,7 +73,6 @@ function resolveServers(config: {
   return out
 }
 
-/** 按扩展名匹配的服务器列表（fileTypes 覆盖该扩展名的全部服务器）。 */
 function pickServersForFile(servers: LspServerDef[], absPath: string): LspServerDef[] {
   const ext = extensionOf(absPath)
   if (!ext) return []
@@ -100,11 +88,6 @@ function isExecutable(p: string): boolean {
   }
 }
 
-/**
- * 定位服务器二进制：含路径分隔符的 command 直接判定；否则先
- * `<rootDir>/node_modules/.bin/<command>`（项目本地安装优先），再按 PATH
- * 逐目录找可执行文件。返回绝对路径或 null（由调用方给出安装指引）。
- */
 function resolveBinary(command: string, rootDir: string): string | null {
   if (command.includes('/') || isAbsolute(command)) {
     const p = resolve(command)
@@ -120,10 +103,6 @@ function resolveBinary(command: string, rootDir: string): string | null {
   return null
 }
 
-/**
- * 从 fromDir 逐级向上找首个含任一 marker 的目录作为 workspaceRoot；
- * 到文件系统根未命中返回 fromDir 本身（语言服务器以 cwd 兜底也能工作）。
- */
 function findWorkspaceRoot(fromDir: string, markers: string[]): string {
   let dir = resolve(fromDir)
   for (;;) {

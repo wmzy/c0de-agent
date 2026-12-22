@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// Generates src/llm/model-catalog.generated.ts — a bundled price/context-window
-// catalog used as the cost fallback for models the user has not manually priced
-// (plugging the "unregistered model ⇒ cost silently $0" hole).
-//
-// Sources, in priority order:
-//   1. https://models.dev/api.json (fetch, 60s timeout, 2 attempts)
-//   2. Local oh-my-pi compact catalog (JSON with interned keys/nodes), decoded
-//      with the minimal reader below.
-//
-// Output is deterministic: provider and model keys sorted, fixed field order,
-// stable number formatting. Rerunning with unchanged upstream data and the same
-// --date (defaults to today UTC) yields byte-identical output.
-//
-// Usage: node scripts/gen-models.mjs [--date=YYYY-MM-DD]
-// Env:   C0DE_MODELS_URL   override upstream URL (tests / proxies)
 
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
@@ -27,10 +12,6 @@ const OUT_PATH = resolve(SCRIPT_DIR, '../src/llm/model-catalog.generated.ts')
 const FETCH_TIMEOUT_MS = 60_000
 const FETCH_ATTEMPTS = 2
 
-/** Curated provider allowlist: first-party majors + the aggregators this tool's
- *  users actually configure. Bundling all ~320 models.dev providers (~1MB) would
- *  ship mostly aggregator duplicates; exotic providers keep getting prices from
- *  the live catalog route at provider-add time (ProviderCatalogDialog). */
 const PROVIDER_ALLOWLIST = [
   'alibaba',
   'amazon-bedrock',
@@ -66,7 +47,6 @@ const parseDateArg = () => {
 }
 const GENERATED_DATE = parseDateArg()
 
-/** Fetch and validate the models.dev payload. Throws with a clear message. */
 async function fetchModelsDev() {
   let lastError = new Error('unknown fetch failure')
   for (let attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++) {
@@ -90,12 +70,6 @@ async function fetchModelsDev() {
   }
   throw new Error(`could not fetch ${MODELS_DEV_URL}: ${lastError.message}`)
 }
-
-// —— oh-my-pi compact catalog fallback ——
-// Format: { version:1, keys[], booleanShapes[], nodes[], compat, providers[] }
-// Values are scalars or [nodeId] references; objects interning properties and
-// boolean bitmasks. This minimal reader decodes provider constants + model rows
-// (compat deltas are irrelevant for pricing and skipped).
 
 const decodeOmpValue = (data, value) => {
   if (!Array.isArray(value)) return value
@@ -133,11 +107,6 @@ function readOmpCatalog() {
   return { data: providers, source: `oh-my-pi-catalog@${GENERATED_DATE}` }
 }
 
-// —— mapping to the bundled shape ——
-// models.dev model row: { limit: { context }, cost: { input, output } }
-// omp model row:        { contextWindow, cost: { input, output } }
-// Only the three bundled fields survive; models with none of them are dropped.
-
 function toEntry(raw) {
   if (raw === null || typeof raw !== 'object') return undefined
   const contextWindow =
@@ -159,7 +128,6 @@ const numberOrUndefined = (value) =>
 const nonNegativePrice = (value) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
 
-/** Map raw upstream providers (either shape) into the bundled catalog. */
 function buildCatalog(data) {
   const catalog = {}
   let modelCount = 0
@@ -180,8 +148,6 @@ function buildCatalog(data) {
   return { catalog, modelCount }
 }
 
-// —— deterministic TS rendering ——
-
 function renderEntry(entry) {
   const parts = []
   if (entry.contextWindow !== undefined) parts.push(`contextWindow: ${entry.contextWindow}`)
@@ -194,9 +160,6 @@ function renderEntry(entry) {
   return parts.join(', ')
 }
 
-/** Emit entries in the exact shape biome's formatter produces (lineWidth 100):
- *  single line when it fits, otherwise one field per line. Regenerated files
- *  must survive `biome check` without reformatting. */
 function renderModelLine(modelId, entry) {
   const single = `      ${JSON.stringify(modelId)}: { ${renderEntry(entry)} },`
   if (single.length <= 100) return single
@@ -224,8 +187,6 @@ function render(catalog, source) {
   lines.push('}')
   lines.push('')
   lines.push('export const MODEL_CATALOG: Readonly<')
-  // NB: no trailing comma inside the type argument list — esbuild (tsx) rejects
-  // trailing commas there, and the repo's multiline-generic style omits them.
   lines.push('  Record<string, { models: Readonly<Record<string, ModelCatalogEntry>> }>')
   lines.push('> = {')
   for (const providerId of Object.keys(catalog).sort()) {
@@ -244,8 +205,6 @@ function render(catalog, source) {
   lines.push('')
   return lines.join('\n')
 }
-
-// —— main ——
 
 async function main() {
   let upstream

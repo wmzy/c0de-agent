@@ -65,18 +65,13 @@ describe('createStreamRuleChecker', () => {
     })
     const checker = createStreamRuleChecker([rule])
 
-    // 流 0：首次命中并上报
     expect(checker.checkTextDelta('bad')?.ruleName).toBe('gap-rule')
-    // 流 1：1-0=1 < gap，命中被吞——但 lastHit 刷新为 1
     checker.resetStream()
     expect(checker.checkTextDelta('bad')).toBeNull()
-    // 流 2：若被吞的命中不刷新 lastHit，2-0=2 将命中；刷新后 2-1=1 仍吞
     checker.resetStream()
     expect(checker.checkTextDelta('bad')).toBeNull()
-    // 流 3：干净流（无命中）不改变 lastHit=2
     checker.resetStream()
     expect(checker.checkTextDelta('ok')).toBeNull()
-    // 流 4：4-2=2 ≥ gap，重新可触发
     checker.resetStream()
     expect(checker.checkTextDelta('bad')?.ruleName).toBe('gap-rule')
   })
@@ -85,7 +80,6 @@ describe('createStreamRuleChecker', () => {
     const checker = createStreamRuleChecker([makeRule({ repeatMode: 'always' })])
 
     expect(checker.checkTextDelta('foo')).not.toBeNull()
-    // 同流内防御性重复调用不再上报（loop 命中即断流）
     expect(checker.checkTextDelta('更多 foo')).toBeNull()
     checker.resetStream()
     expect(checker.checkTextDelta('foo')).not.toBeNull()
@@ -93,12 +87,10 @@ describe('createStreamRuleChecker', () => {
 
   it('滚动窗口：被逐出窗口的旧文本不再参与匹配', () => {
     const rule = makeRule({ conditions: [/ANCIENT[\s\S]*MARKER/] })
-    // 对照：ANCIENT 与 MARKER 都在窗口内 → 命中
     const control = createStreamRuleChecker([rule])
     control.checkTextDelta('ANCIENT')
     expect(control.checkTextDelta(`${' filler '.repeat(10)}MARKER`)).not.toBeNull()
 
-    // ANCIENT 被超出窗口上限的 filler 逐出后，MARKER 无法再与之配对
     const evicted = createStreamRuleChecker([rule])
     evicted.checkTextDelta('ANCIENT')
     expect(evicted.checkTextDelta('x'.repeat(STREAM_BUFFER_LIMIT))).toBeNull()
@@ -119,7 +111,6 @@ describe('createStreamRuleChecker', () => {
   })
 
   it('命中后缓冲保留（未 reset 时后续命中仅受门控与同流上报约束）', () => {
-    // 同流已上报 → null；reset 后 once 规则也已在进程内耗尽
     const checker = createStreamRuleChecker([makeRule()])
     expect(checker.checkTextDelta('foo')).not.toBeNull()
     expect(checker.checkTextDelta('foo')).toBeNull()

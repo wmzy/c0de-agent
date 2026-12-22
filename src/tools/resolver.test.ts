@@ -86,7 +86,6 @@ describe('URL path detection', () => {
   })
 })
 
-// helper
 async function resolveURLIsError(
   reg: ReturnType<typeof createURLRegistry>,
   url: string,

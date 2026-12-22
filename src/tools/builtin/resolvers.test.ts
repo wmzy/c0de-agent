@@ -1,5 +1,3 @@
-// URL 内置解析器（file://, skill://）测试。
-// registry 框架（createURLRegistry/resolveURL 分发）见 ../resolver.test.ts。
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -26,9 +24,6 @@ describe('file resolver', () => {
     if (res._tag === 'ok') expect(res.content).toBe('export const x = 1')
   })
 
-  // file:// 曾完全绕过 cwd 沙箱：resolvePath 放行任意绝对路径与 ../，
-  // read 工具 permission=auto 下模型可无确认读取工作目录外文件（如 ~/.ssh）。
-  // 现与 read/grep/glob/bash 同口径：解析结果必须落在 cwd 内。
   it('reads a file by absolute file:// URL when the path is inside cwd', async () => {
     const cwd = await tmp()
     const abs = join(cwd, 'sub', 'a.txt')
@@ -99,9 +94,6 @@ describe('skill resolver', () => {
     if (res._tag === 'ok') expect(res.content).toContain('Global skill')
   })
 
-  // 回归：全局候选目录必须与技能发现（core/skills.ts）同走 resolveGlobalConfigDir
-  // ——此前硬编码 ~ 下 .c0de，设了 C0DE_CONFIG_DIR 时系统提示词宣传的技能
-  // skill:// 读不到。
   it('honors C0DE_CONFIG_DIR for global skills (与 discoverSkills 同口径)', async () => {
     const cwd = await tmp()
     const globalDir = await tmp()
@@ -141,8 +133,6 @@ describe('skill resolver', () => {
     if (res._tag === 'ok') expect(res.content).toBe('PROJECT')
   })
 
-  // 回归：name 未校验为单路径段——'../config' 可读出 .c0de/config.md，
-  // 绝对路径（resolvePath 遇到绝对段会重置前缀）可读出磁盘任意 .md 文件。
   it('rejects ../ traversal in skill names', async () => {
     const cwd = await tmp()
     await mkdir(join(cwd, '.c0de'), { recursive: true })
@@ -157,7 +147,6 @@ describe('skill resolver', () => {
     const elsewhere = await tmp()
     await writeFile(join(elsewhere, 'loot.md'), 'loot')
     const reg = createDefaultURLRegistry()
-    // 去掉 .md 后缀：旧实现 resolvePath 遇绝对段重置前缀，读到 elsewhere/loot.md
     const res = await resolveURL(reg, `skill://${join(elsewhere, 'loot')}`, ctxAt(cwd))
     expect(res._tag).toBe('error')
   })

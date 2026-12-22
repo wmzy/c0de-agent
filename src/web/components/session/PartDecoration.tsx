@@ -70,7 +70,6 @@ export function PartDecoration({ block }: { block: RenderBlock }) {
       iconName = 'user'
       icon = <UserIcon />
       break
-    // 图片是用户发出的内容：与 user 文本同装饰，保持「谁说的」可辨
     case 'image':
       iconName = 'image'
       icon = <ImageIcon />

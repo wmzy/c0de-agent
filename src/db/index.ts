@@ -1,5 +1,3 @@
-// DB package: Drizzle schema, PGLite/PostgreSQL client, migrations.
-
 export type { DB } from './client.js'
 export { createDB } from './client.js'
 export { migrateDB } from './migrate.js'

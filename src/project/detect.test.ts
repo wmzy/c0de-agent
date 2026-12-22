@@ -11,9 +11,7 @@ describe('detectProjectInfo', () => {
     dir = mkdtempSync(join(tmpdir(), 'c0de-detect-'))
   })
 
-  afterEach(() => {
-    // tmpdir 自带清理，无需手动删
-  })
+  afterEach(() => {})
 
   it('reads name and framework from package.json', () => {
     writeFileSync(
@@ -35,14 +33,12 @@ describe('detectProjectInfo', () => {
   })
 
   it('detects git branch when in a git repo', () => {
-    // 用本仓库自身作为 git repo（已是 git 仓库）
     const info = detectProjectInfo(process.cwd())
     expect(info.gitBranch).toBeTruthy()
     expect(typeof info.gitBranch).toBe('string')
   })
 
   it('falls back to safe defaults when package.json missing', () => {
-    // dir 无 package.json、无 git
     const info = detectProjectInfo(dir)
     expect(info.name).toBe('project')
     expect(info.language).toBe('unknown')

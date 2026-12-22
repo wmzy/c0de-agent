@@ -1,28 +1,13 @@
-// todo tool: phased task tracking with 7 operations, fuzzy matching, and
-// Markdown round-trip. Logic ported from oh-my-pi, adapted to c0de-agent's
-// stateless ToolDef + ToolContext.todoState hook pattern.
-
 import type { JSONSchema } from '../../shared/types/base.js'
 import type { TodoInput, TodoPhase, TodoStatus, TodoTask } from '../../shared/types/todo.js'
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 
-// =============================================================================
-// Types
-// =============================================================================
-
-// DTO 正本在 shared/types/todo.ts（todo 工具、REST 路由、agent 状态与 web
-// 服务四方共用的单一形状）；TodoItem 是本文件的历史内部名，与 TodoTask 同形。
 type TodoItem = TodoTask
 
-/** Phase + task identifier for a completion transition. */
 type TodoCompletionTransition = {
   phase: string
   content: string
 }
-
-// =============================================================================
-// State helpers
-// =============================================================================
 
 function findTaskByContent(
   phases: TodoPhase[],
@@ -43,7 +28,6 @@ function cloneTask(task: TodoItem): TodoItem {
   return { content: task.content, status: task.status }
 }
 
-/** Deep-clone phases (mutation-safe). */
 export function clonePhases(phases: TodoPhase[]): TodoPhase[] {
   return phases.map((phase) => ({ name: phase.name, tasks: phase.tasks.map(cloneTask) }))
 }
@@ -76,8 +60,6 @@ function getCompletionTransitions(
   return transitions
 }
 
-/** Ensure at most one in_progress task: demote extras, or auto-promote the
- *  first pending task if none is in_progress. Mutates in place. */
 function normalizeInProgressTask(phases: TodoPhase[]): void {
   const orderedTasks = phases.flatMap((phase) => phase.tasks)
   if (orderedTasks.length === 0) return
@@ -95,7 +77,6 @@ function normalizeInProgressTask(phases: TodoPhase[]): void {
   if (firstPending) firstPending.status = 'in_progress'
 }
 
-/** Return the active todo task, preferring in_progress over the first pending. */
 export function nextActionableTask(phases: readonly TodoPhase[]): TodoItem | undefined {
   let firstPending: TodoItem | undefined
   for (const phase of phases) {
@@ -107,13 +88,6 @@ export function nextActionableTask(phases: readonly TodoPhase[]): TodoItem | und
   return firstPending
 }
 
-// =============================================================================
-// Fuzzy match
-// =============================================================================
-
-/** Minimum overlap (after normalization) required for a substring match.
- *  Six chars admits single-word identifiers like "review" / "Sonnet" without
- *  admitting tiny common substrings like "test" / "fix". */
 const TODO_DESCRIPTION_MIN_OVERLAP = 6
 
 function normalizeForTodoMatch(value: string): string {
@@ -123,9 +97,6 @@ function normalizeForTodoMatch(value: string): string {
     .trim()
 }
 
-/** Report whether `content` likely names the same work as any entry in
- *  `descriptions`. Normalize-then-equal first, with a substring fallback
- *  in either direction (≥6 char overlap on the contained side). */
 export function todoMatchesAnyDescription(
   content: string,
   descriptions: readonly string[],
@@ -141,10 +112,6 @@ export function todoMatchesAnyDescription(
   }
   return false
 }
-
-// =============================================================================
-// Resolution helpers
-// =============================================================================
 
 function resolveTaskOrError(
   phases: TodoPhase[],
@@ -197,16 +164,9 @@ function getTaskTargets(phases: TodoPhase[], entry: TodoInput, errors: string[])
   return phases.flatMap((phase) => phase.tasks)
 }
 
-// =============================================================================
-// Operations
-// =============================================================================
-
-/** Phase name for `init` given a flat `items` list with no explicit `phase`. */
 const DEFAULT_INIT_PHASE = 'Tasks'
 
 function initPhases(entry: Extract<TodoInput, { op: 'init' }>, errors: string[]): TodoPhase[] {
-  // Models routinely flatten single-phase init into {op:"init", items:[...]}
-  // instead of the canonical list: [{phase, items}]. Accept that shape.
   const list =
     entry.list ??
     (entry.items && entry.items.length > 0
@@ -248,7 +208,6 @@ function appendItems(
     return phases
   }
 
-  // Validate the whole batch before mutating.
   const seen = new Set<string>()
   let hasDuplicate = false
   for (const content of entry.items) {
@@ -289,7 +248,6 @@ function removeTasks(
     phase.tasks = []
     return phases
   }
-  // No task or phase specified: clear all.
   for (const phase of phases) {
     phase.tasks = []
   }
@@ -334,7 +292,6 @@ function applyEntry(phases: TodoPhase[], entry: TodoInput, errors: string[]): To
   }
 }
 
-/** Apply a single todo op to existing phases. Returns new phases + errors. */
 function applyParams(
   phases: TodoPhase[],
   params: TodoInput,
@@ -345,10 +302,6 @@ function applyParams(
   return { phases: next, errors }
 }
 
-// =============================================================================
-// Markdown round-trip
-// =============================================================================
-
 const STATUS_TO_MARKER: Record<TodoStatus, string> = {
   pending: ' ',
   in_progress: '/',
@@ -356,26 +309,15 @@ const STATUS_TO_MARKER: Record<TodoStatus, string> = {
   abandoned: '-',
 }
 
-/** 渲染转义：反斜杠先行、换行编码为字面 `\n`、回车编码为字面 `\r`——
- *  任务内容/阶段名恒渲染为单行，内容里的换行无法在解析侧伪装成续行结构
- *  （- [x] / # 行首注入），裸 \r 也不会被 split(/\r?\n/) 拆成行边界
- *  （此前内容含 \r 时渲染后拆行，内容被截断为行首片段）。
- *  与 unescapeMarkdownContent 严格互逆。 */
 function escapeMarkdownContent(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/\r/g, '\\r').replace(/\n/g, '\\n')
 }
 
-/** 渲染转义的逆操作（单趟：`\n` → 换行，`\r` → 回车，`\\` → 反斜杠，长匹配
- *  优先保证字面 "\\n"/"\\r" 还原为反斜杠+n/r 而非真换行/回车）。 */
 function unescapeMarkdownContent(value: string): string {
   return value.replace(/\\n|\\r|\\\\/g, (m) => (m === '\\n' ? '\n' : m === '\\r' ? '\r' : '\\'))
 }
 
-/** Render todo phases as a Markdown checklist suitable for editing/copying. */
 export function phasesToMarkdown(phases: TodoPhase[]): string {
-  // 空列表渲染为空串（而非 "# Todos" 占位）——markdownToPhases("# Todos\n")
-  // 会解析出含一个空 "Todos" 阶段的列表，round-trip 契约
-  // （markdownToPhases(phasesToMarkdown(x)) === x）对 x=[] 被静默破坏。
   if (phases.length === 0) return ''
   const out: string[] = []
   for (const [i, phase] of phases.entries()) {
@@ -399,7 +341,6 @@ const MARKER_TO_STATUS: Record<string, TodoStatus> = {
   '~': 'abandoned',
 }
 
-/** Parse a Markdown checklist back into todo phases. */
 export function markdownToPhases(md: string): { phases: TodoPhase[]; errors: string[] } {
   const errors: string[] = []
   const phases: TodoPhase[] = []
@@ -410,24 +351,14 @@ export function markdownToPhases(md: string): { phases: TodoPhase[]; errors: str
     const trimmed = raw.trim()
     if (!trimmed) continue
 
-    // 空阶段名合法（模型可传 phase:'' 或用户手动清空标题）：heading 名称允许
-    // 为空——此前 (.+?) 要求非空，"# " 行报 unrecognized syntax、阶段被改名
-    // "Todos" 且其任务被挪进伪阶段（round-trip 静默改名 + 任务错位）。
     const headingMatch = /^#{1,6}\s*(.*?)\s*$/.exec(trimmed)
     if (headingMatch) {
-      // 名称从原始行取（保留前导/尾随空白，渲染方不 trim）；换行/反斜杠
-      // 经渲染转义可逆还原。此前从 trimmed 分组取名称，尾随空白静默丢失。
-      // 渲染格式恒为 `# <name>`：只吃掉 `#` 后的**一个**分隔空白——`\s*` 会把
-      // 名字自身的前导空白一起吞掉（`#   Lead` 解析回 `Lead`），与尾随空白
-      // 同型的 round-trip 静默改写。
       const name = unescapeMarkdownContent(raw.replace(/^\s*#{1,6}[ \t]?/, ''))
       currentPhase = { name, tasks: [] }
       phases.push(currentPhase)
       continue
     }
 
-    // 空内容任务（"- [ ] "）合法：(.+?) 会把它报成 unrecognized syntax 并
-    // 丢弃任务——round-trip 丢数据。
     const taskMatch = /^[-*+]\s*\[(.?)\]\s*(.*?)\s*$/.exec(trimmed)
     if (taskMatch) {
       if (!currentPhase) {
@@ -442,8 +373,6 @@ export function markdownToPhases(md: string): { phases: TodoPhase[]; errors: str
         )
         continue
       }
-      // 内容从原始行取：`\s?` 只吃标记与内容之间的单个分隔空格——前导
-      // 空白与尾随空白是内容的一部分，必须保真（trim 会静默改写）。
       const contentRaw = /^[-*+]\s*\[(.?)\]\s?(.*)$/.exec(raw)?.[2] ?? ''
       currentPhase.tasks.push({ content: unescapeMarkdownContent(contentRaw), status })
       continue
@@ -452,16 +381,8 @@ export function markdownToPhases(md: string): { phases: TodoPhase[]; errors: str
     errors.push(`Line ${lineNum + 1}: unrecognized syntax "${trimmed}"`)
   }
 
-  // 解析必须保真（markdownToPhases(phasesToMarkdown(x)) === x 的 round-trip
-  // 契约）：normalizeInProgressTask 是 op 状态不变量（at most one
-  // in_progress），此前在解析收尾调用会把无 in_progress 的列表「自动提升
-  // 首条 pending」、多条 in_progress「降级除首条外」——导入的数据被静默改写。
   return { phases, errors }
 }
-
-// =============================================================================
-// Summary formatter
-// =============================================================================
 
 export function formatSummary(phases: TodoPhase[], errors: string[], readOnly = false): string {
   const tasks = phases.flatMap((phase) => phase.tasks)
@@ -535,12 +456,6 @@ export function formatSummary(phases: TodoPhase[], errors: string[], readOnly = 
   return lines.join('\n')
 }
 
-// =============================================================================
-// Session resume: extract latest phases from messages
-// =============================================================================
-
-/** Extract the latest todo phases from stored messages (tool results).
- *  Scans backwards for the most recent `todo` tool result with phases metadata. */
 export function getLatestTodoPhasesFromMessages(
   messages: {
     role: string
@@ -566,14 +481,6 @@ export function getLatestTodoPhasesFromMessages(
   return []
 }
 
-/**
- * 收敛消息里 phases 数组的形状（未受信数据：会话导入的 sanitize 只校验
- * tool_result 分片形状，不递归校验 metadata.phases——{name:1, tasks:'x'}、
- * 缺字段、null 条目等畸形数据原样入库）。此前直接 clonePhases：
- * phase.tasks.map 在非数组上抛 TypeError，GET/POST /api/sessions/:id/todo
- * 击穿 500，todo 面板对该会话永久不可用。畸形条目整体丢弃（宁少勿坏，
- * 与导入 sanitize 同口径）。
- */
 function sanitizeTodoPhases(phases: unknown[]): TodoPhase[] {
   const out: TodoPhase[] = []
   for (const phase of phases) {
@@ -607,10 +514,6 @@ function sanitizeTodoPhases(phases: unknown[]): TodoPhase[] {
   }
   return out
 }
-
-// =============================================================================
-// Schema
-// =============================================================================
 
 const todoParameters: JSONSchema = {
   type: 'object',
@@ -653,13 +556,6 @@ const todoParameters: JSONSchema = {
   additionalProperties: false,
 }
 
-// =============================================================================
-// Tool definition
-// =============================================================================
-
-/** todo tool: phased task tracking with 7 operations.
- *  Permission: auto (no side effects beyond session state).
- *  State is held in-memory via ctx.todoState hook (dependency-reversal). */
 export const todoTool: ToolDef = {
   name: 'todo',
   description:
@@ -680,8 +576,6 @@ export const todoTool: ToolDef = {
       ? { phases: previousPhases, errors: [] as string[] }
       : applyParams(clonePhases(previousPhases), params)
 
-    // A batch with any error is discarded wholesale: persisting a half-applied
-    // batch makes the natural retry hit "already exists" for the ops that did land.
     const failed = errors.length > 0
     const effective = failed ? previousPhases : updated
     const completedTasks =
@@ -697,10 +591,6 @@ export const todoTool: ToolDef = {
       metadata.completedTasks = completedTasks
     }
 
-    // Always return success: errors are surfaced in the output text so the
-    // LLM can read them and retry. This avoids skewing tool metrics (a
-    // "task not found" is a user error, not a tool failure) and preserves
-    // metadata.phases for the LLM to reference on retry.
     return { _tag: 'success', output, metadata }
   },
 }

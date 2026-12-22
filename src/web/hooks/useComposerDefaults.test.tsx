@@ -1,10 +1,3 @@
-/**
- * useComposerDefaults 测试：默认 provider/model 校正（P1-2）。
- * 校正规则：选择值/defaultProvider 不在已配置列表时回退首个已配置 provider；
- * 模型不在该 provider 在 config 中声明的模型清单时回退清单首项；
- * 仅在用户未操作过选择时校正（自由输入保护）；providers 列表加载中不误清持久化值。
- */
-
 import type { Config } from '@shared/types/config.js'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
@@ -15,10 +8,12 @@ import { useConfig } from '@/contexts/ConfigContext.js'
 import { useComposerDefaults } from '@/hooks/useComposerDefaults.js'
 import type { ProviderListResponse } from '@/services/provider.js'
 import { providerAPI } from '@/services/provider.js'
+import { webTestConfig } from '@/test-utils.js'
 
 const SELECTION_KEY = 'c0de-agent:modelSelection'
 
 const config: Config = {
+  ...webTestConfig,
   providers: [
     {
       name: 'anthropic',
@@ -28,43 +23,17 @@ const config: Config = {
       models: { 'claude-sonnet': {}, 'claude-opus': {} },
     },
   ],
-  // 故意保留默认值：defaultProvider/defaultModel 均不在已配置列表（首跑典型形态）。
   defaultProvider: 'openai',
   defaultModel: 'gpt-4o',
-  roleRouting: {},
-  fallback: { enabled: false, maxRetries: 2, retryDelay: 1000 },
-  compaction: { enabled: true, threshold: 0.8, reserveTokens: 1000, keepRecentTokens: 500 },
-  tools: { enabled: ['*'], disabled: [] },
-  plugins: { enabled: [] },
-  mcpServers: [],
   slashCommands: { enabled: [] },
-  contextFiles: { enabled: true, extra: [] },
-  magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
-  lsp: { servers: {} },
-  toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
-  security: { authEnabled: false, allowedOrigins: [] },
-  websearch: { provider: 'auto' },
-  agents: { subagentConcurrency: 3 },
-  permission: { defaultMode: 'default' },
-  update: { enabled: false, intervalMs: 3_600_000, initialDelayMs: 10_000 },
-  usage: { monthlyBudgetUsd: 0 },
-  theme: 'light',
 }
 
-vi.mock('@/services/provider.js', () => {
-  const providerAPI = { list: vi.fn() }
-  return {
-    providerAPI,
-    providersQueryOptions: (projectId?: string) => ({
-      queryKey: ['providers', projectId],
-      queryFn: () => providerAPI.list(projectId),
-    }),
-  }
-})
+vi.mock('@/services/provider.js', async () =>
+  (await import('@/test-utils.js')).makeProviderApiMock(),
+)
 
 vi.mock('@/contexts/ConfigContext.js', () => ({
   useConfig: vi.fn(),
-  // 键 helper 与真实模块同形（import 必须可解析）
   configRootKey: () => ['config'],
 }))
 
@@ -107,7 +76,6 @@ describe('useComposerDefaults 默认值校正', () => {
     await waitFor(() => {
       expect(result.current.selection).toEqual({ provider: 'anthropic', model: 'claude-opus' })
     })
-    // 稳定后不被覆盖
     expect(localStorage.getItem(SELECTION_KEY)).toContain('claude-opus')
   })
 
@@ -140,7 +108,7 @@ describe('useComposerDefaults 默认值校正', () => {
       }),
     )
     const { result } = renderHook(() => useComposerDefaults(), { wrapper: makeWrapper() })
-    await act(async () => {}) // 列表未返回：校正跳过
+    await act(async () => {})
     act(() => {
       result.current.setSelection({ provider: 'anthropic', model: 'custom-free-model' })
     })

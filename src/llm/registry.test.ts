@@ -82,8 +82,6 @@ describe('overrideToCapabilities', () => {
   })
 
   it('fills a missing contextWindow from the bundled catalog for a sparse override', () => {
-    // 只配了价格的声明模型：窗口取目录真实值（与 costUsdForCall 对同一覆写查价
-    // 同源），而不是 128k 保守下限；显式配置始终优先。
     const entry = resolveModelCatalogEntry({ providerId: 'openai' }, 'gpt-4.1')
     expect(entry?.contextWindow).toBeDefined()
     expect(entry?.contextWindow).not.toBe(DEFAULT_MODEL_CAPABILITIES.contextWindow)
@@ -97,7 +95,6 @@ describe('overrideToCapabilities', () => {
         'gpt-4.1'
       ]?.contextWindow,
     ).toBe(8_000)
-    // 目录不认识的模型 / 未给路由归属：回退保守下限。
     expect(overrideToCapabilities({ m: { costPer1kInput: 1 } }).m?.contextWindow).toBe(
       DEFAULT_MODEL_CAPABILITIES.contextWindow,
     )
@@ -147,7 +144,6 @@ describe('registry roles', () => {
 })
 
 describe('registry atomic rebuild (concurrency safety)', () => {
-  /** resolveRoute succeeds (no NoRoute) for (provider, model). */
   const resolves = (reg: Registry, provider: string, model: string): boolean => {
     try {
       resolveRoute(reg, provider, model)
@@ -157,7 +153,6 @@ describe('registry atomic rebuild (concurrency safety)', () => {
     }
   }
 
-  /** resolveModelByRole succeeds (no NoRoute) for a role. */
   const roleResolves = (reg: Registry, role: ModelRole): boolean => {
     try {
       resolveModelByRole(reg, role)
@@ -168,18 +163,11 @@ describe('registry atomic rebuild (concurrency safety)', () => {
   }
 
   it('mid-rebuild readers observe a consistent table — never a half-cleared state', () => {
-    // Reproduces the syncRegistryFromConfig hazard: a config reload rebuilds
-    // the shared registry while a concurrent request fires resolveRoute.
     const reg = createRegistry()
     registerProvider(reg, { name: 'old-a', baseURL: 'https://x', apiKey: 'k' })
     registerProvider(reg, { name: 'old-b', baseURL: 'https://x', apiKey: 'k' })
     setRole(reg, defaultRole, 'old-a', 'm1')
 
-    // Snapshot taken *during* the rebuild, after the builder has registered a
-    // new provider into the detached next registry but before the swap.
-    // Models a concurrent resolveRoute / resolveModelByRole hitting the LIVE
-    // registry mid-reload. Sentinel values are chosen to FAIL the assertions
-    // below if the builder never runs.
     const midBuild = {
       oldA: false,
       oldB: false,
@@ -188,7 +176,6 @@ describe('registry atomic rebuild (concurrency safety)', () => {
     }
     rebuildRegistry(reg, (next) => {
       registerProvider(next, { name: 'new-a', baseURL: 'https://y', apiKey: 'k' })
-      // Concurrent reader observes the LIVE registry right now.
       midBuild.oldA = resolves(reg, 'old-a', 'm1')
       midBuild.oldB = resolves(reg, 'old-b', 'm1')
       midBuild.newA = resolves(reg, 'new-a', 'm1')
@@ -196,15 +183,11 @@ describe('registry atomic rebuild (concurrency safety)', () => {
       registerProvider(next, { name: 'new-b', baseURL: 'https://y', apiKey: 'k' })
     })
 
-    // During rebuild: the previous table is fully intact and the new providers
-    // are not yet visible. (With the old clear()-then-register approach every
-    // one of these would be false — the half-state this fix eliminates.)
     expect(midBuild.oldA).toBe(true)
     expect(midBuild.oldB).toBe(true)
     expect(midBuild.newA).toBe(false)
     expect(midBuild.defaultRole).toBe(true)
 
-    // After rebuild: new providers live, old providers gone.
     expect(resolves(reg, 'new-a', 'm1')).toBe(true)
     expect(resolves(reg, 'new-b', 'm1')).toBe(true)
     expect(resolves(reg, 'old-a', 'm1')).toBe(false)
@@ -212,8 +195,6 @@ describe('registry atomic rebuild (concurrency safety)', () => {
   })
 
   it('rebuild swaps routes + roles together — no window with mixed old/new maps', () => {
-    // After rebuild returns, routes AND roles both reflect the new table;
-    // there is no observable moment where routes=new but roles=old.
     const reg = createRegistry()
     registerProvider(reg, { name: 'p1', baseURL: 'https://x', apiKey: 'k' })
     setRole(reg, defaultRole, 'p1', 'm1')
@@ -223,11 +204,9 @@ describe('registry atomic rebuild (concurrency safety)', () => {
       setRole(next, defaultRole, 'p2', 'm2')
     })
 
-    // New route resolves with declared capabilities; old route is gone.
     const res = resolveRoute(reg, 'p2', 'm2')
     expect(res.route).toBeDefined()
     expect(resolves(reg, 'p1', 'm1')).toBe(false)
-    // Role now points at the new (provider, model).
     expect(resolveModelByRole(reg, defaultRole)).toEqual({ provider: 'p2', model: 'm2' })
   })
 
@@ -235,12 +214,9 @@ describe('registry atomic rebuild (concurrency safety)', () => {
     const reg = createRegistry()
     registerProvider(reg, { name: 'gone', baseURL: 'https://x', apiKey: 'k' })
 
-    rebuildRegistry(reg, () => {
-      // no providers registered
-    })
+    rebuildRegistry(reg, () => {})
 
     expect(resolves(reg, 'gone', 'm1')).toBe(false)
-    // A second rebuild can repopulate from the emptied state.
     rebuildRegistry(reg, (next) => {
       registerProvider(next, { name: 'back', baseURL: 'https://x', apiKey: 'k' })
     })

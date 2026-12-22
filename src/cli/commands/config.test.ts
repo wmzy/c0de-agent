@@ -50,7 +50,6 @@ describe('config get', () => {
 })
 
 describe('config set', () => {
-  /** 指纹刷新注入：测试不得触达真实持久库（PGLite dataDir）。 */
   const ctxWithMockRefresh = (args: {
     options: Record<string, unknown>
     positionals: string[]
@@ -134,8 +133,6 @@ describe('config set', () => {
     expect(cfg.security).toBeUndefined()
   })
 
-  // 回归：coerce('1e999') 经 JSON.parse 返回 Infinity——JSON.stringify 落盘为
-  // null，键被静默删除：设置超大预算变成「预算关闭」，且命令回显「已设置」。
   it('coerce 拒绝非有限数值（1e999 → Infinity 落盘为 null）', () => {
     expect(() => coerce('1e999')).toThrow(/非有限/)
     expect(() => coerce('-1e999')).toThrow(/非有限/)

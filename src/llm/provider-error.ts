@@ -23,12 +23,10 @@ const patterns: RegExp[] = [
   /model_context_window_exceeded/i,
 ]
 
-/** True when a provider error message indicates the input exceeded the context window. */
 const isContextOverflow = (message: string): boolean =>
   patterns.some((pattern) => pattern.test(message)) ||
   /^4(00|13)\s*(status code)?\s*\(no body\)/i.test(message)
 
-/** True when a thrown/produced value represents a context-overflow failure. */
 const isContextOverflowFailure = (failure: unknown): boolean => {
   if (!isLLMError(failure)) return false
   const reason: LLMErrorReason = failure.reason

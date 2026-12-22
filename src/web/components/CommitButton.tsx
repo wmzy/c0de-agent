@@ -113,17 +113,6 @@ const commitBtnError = css`
   }
 `
 
-/**
- * 提交失败原因（顶栏常驻，不是 tooltip、也不是 toast）。
- *
- * 此前原因只写在 haze-ui 的 Tooltip 里，而那个气泡在未悬停时是
- * display:none 的空节点（实测 reason 仅存在于 span[role=tooltip]，
- * 按钮上没有 aria-describedby/title，ariaSnapshot 只读出「提交失败」）：
- * 触屏没有悬停、读屏不进气泡——pre-commit hook 的原文一行都看不到。
- * 更糟的是 5 秒后 setTimeout 把整个反馈复位成 idle，即使鼠标用户也来不及
- * 读完 hook 报错。失败原因必须一直留在视野里，直到下一次提交动作为止
- * （onMutate 会把反馈复位），与顶栏分支切换失败提示同一口径。
- */
 const commitError = css`
   color: var(--haze-color-danger);
   font-size: 11px;
@@ -134,12 +123,6 @@ const commitError = css`
   overflow-wrap: anywhere;
 `
 
-/**
- * 一键提交按钮：有变更时高亮，点击调用便宜模型生成 commit message 并提交。
- * 放置在 TopBar 的 ProjectIndicator actions 槽。
- * git status 查询与 FileBrowser 共享同一 queryKey，React Query 自动去重缓存；
- * 提交成功后 invalidate 触发双方刷新。
- */
 export function CommitButton({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
 
@@ -147,19 +130,12 @@ export function CommitButton({ projectId }: { projectId: string }) {
 
   const hasChanges =
     !!gitStatusQ.data && Object.values(gitStatusQ.data).some((c) => c !== 'ignored')
-  // 读不到 git status（接口 5xx / 项目已删除 404）与「确实没有变更」是两回事：
-  // 此前两者共用 hasChanges=false，按钮被禁用且 title 写死「无变更」——用户明明有
-  // 未提交改动，看到的却是一句肯定没有变更的谎话，且唯一的提交入口还是灰的，
-  // 30s 轮询之外没有任何重试手段。本仓 TodoPanel/ArchivePanel/UsagePanel/
-  // FileBrowser 都已按「拉不到≠没有」修过同类，这里补齐：失败态下按钮可点、
-  // 点了重试读取，文案如实说明读不到。
   const gitStatusFailed = gitStatusQ.isError && !gitStatusQ.data
 
   const [commitFeedback, setCommitFeedback] = useState<
     { kind: 'idle' } | { kind: 'ok'; message: string } | { kind: 'err'; msg: string }
   >({ kind: 'idle' })
 
-  // LLM 检测到可疑文件时展示审查弹框
   const [reviewState, setReviewState] = useState<{
     message: string
     suggestions: string[]
@@ -170,25 +146,17 @@ export function CommitButton({ projectId }: { projectId: string }) {
       fileAPI.gitCommit(projectId, body),
     onMutate: () => setCommitFeedback({ kind: 'idle' }),
     onSuccess: (data) => {
-      // 需要审查 → 弹框，不显示成功
       if ('needsReview' in data && data.needsReview) {
         setReviewState({ message: data.message, suggestions: data.suggestions })
         return
       }
-      // 提交成功 → 关弹框（若有）、显示成功、刷新状态
       setReviewState(null)
       setCommitFeedback({ kind: 'ok', message: data.message })
-      // 提交同样改变 last-commit（顶栏 hover 的「最后一次提交」）与分支清单
-      // （unborn branch 的首个提交让分支首次出现）——与切分支同口径失效全部
-      // git 查询，清单单源在 invalidateGitState（此前这里只失效 git-status）。
       invalidateGitState(queryClient, projectId)
       setTimeout(() => setCommitFeedback((s) => (s.kind === 'ok' ? { kind: 'idle' } : s)), 3000)
     },
     onError: (err: unknown) => {
       setCommitFeedback({ kind: 'err', msg: messageOfOr(err, '提交失败') })
-      // 不再自动清：原因此前只活在 tooltip（display:none 的 role=tooltip 气泡）里，
-      // 触屏/读屏根本读不到，再叠一个 5s 定时器等于把唯一的信息彻底销毁。
-      // 复位交给下一次提交动作（onMutate）与关弹窗（onCancel）。
     },
   })
 
@@ -221,8 +189,6 @@ export function CommitButton({ projectId }: { projectId: string }) {
         <button
           type="button"
           className={btnClass}
-          // 失败态下点击是「重试读取」而非提交：没有 git 状态就无从判断要提交什么，
-          // 直接提交会把「读不到」当成「没有变更」的空提交送出去。
           onClick={() =>
             gitStatusFailed ? void gitStatusQ.refetch() : commitMut.mutate(undefined)
           }
@@ -234,10 +200,6 @@ export function CommitButton({ projectId }: { projectId: string }) {
           {label}
         </button>
       </Tooltip>
-      {/*
-       * 失败原因常驻渲染在按钮旁。审查弹窗开着时原因由 CommitReviewDialog 承担
-       * （它在 <dialog> 内部，顶栏那行会被 ::backdrop 挡住也读不到），不重复渲染。
-       */}
       {commitFeedback.kind === 'err' && !reviewState && (
         <span className={commitError} role="alert" data-testid="commit-error">
           {'⚠'} 提交失败：{commitFeedback.msg}
@@ -248,9 +210,6 @@ export function CommitButton({ projectId }: { projectId: string }) {
           suggestions={reviewState.suggestions}
           message={reviewState.message}
           busy={commitMut.isPending}
-          // 提交失败的原因必须出现在模态框里：顶栏那行「提交失败」位于
-          // <dialog>::backdrop 之后，读屏也被 inert 挡住，用户在弹窗里看到的
-          // 只有「点了没反应」，按钮还能再点一次排第二次 commit。
           error={commitFeedback.kind === 'err' ? commitFeedback.msg : null}
           onAppendIgnore={() =>
             commitMut.mutate({

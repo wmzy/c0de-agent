@@ -1,6 +1,3 @@
-// 记忆包门面：宿主接线（chat/print/server/tools）只 import 这里。
-// 内部模块间仍走相对导入，此文件不引入新逻辑。
-
 export type { SharpshooterBackend } from './backend.js'
 export { createSharpshooterBackend, startScheduler } from './backend.js'
 export type { ConsolidationResult } from './consolidate.js'

@@ -139,12 +139,9 @@ const usageBadge = css`
   white-space: nowrap;
 `
 
-/** 会话级用量徽标：总 token（输入+输出+缓存读）；无调用时不渲染。
- *  P0 审查：列表视图此前无法回答「会话花了多少 token」——tree 载荷现在携带聚合值。 */
 function UsageBadge({ usage }: { usage: SessionUsage }) {
   if (!usage || usage.calls === 0) return null
   const total = usage.inputTokens + usage.outputTokens + usage.cacheRead
-  // formatCost 十进制舍入：toFixed 二进制近似会把 1.005 显示成 US$1.00（少一分钱）。
   const costText = `US${formatCost(usage.cost)}`
   const unknownText =
     usage.unknownCostCalls > 0 ? `（${usage.unknownCostCalls} 次价格未知按 $0 计）` : ''
@@ -167,8 +164,6 @@ const autoBadge = css`
   white-space: nowrap;
 `
 
-/** C2：会话级「自动授权」徽标——auto 模式持久化在 metadata，
- *  列表可见性不足会让用户回到旧会话时误以为仍有确认流程。 */
 function AutoBadge({ node }: { node: SessionTreeNode }) {
   if (node.session.metadata.permissionMode !== 'auto') return null
   return (
@@ -192,8 +187,6 @@ const cliBadge = css`
   white-space: nowrap;
 `
 
-/** CLI 来源徽标：c0de chat / ACP 会话（已持久化）与 Web 会话同树展示，
- *  来源可见避免用户疑惑「这条会话哪来的」。 */
 function CliBadge({ node }: { node: SessionTreeNode }) {
   if (node.session.source !== 'cli') return null
   return (
@@ -219,11 +212,7 @@ export function BranchTree({
   activeId: string | null
   onSelect: (id: string) => void
   onDelete: (id: string) => void
-  /** P2-5：重命名会话（返回 false 表示取消/失败，父级决定是否刷新）。 */
   onRename?: (id: string, current: string) => Promise<boolean>
-  /** 删除请求在飞：锁住所有行的删除键。没有这把锁时，慢网下再点一次会发出
-   *  第二个 DELETE——会话已经在回收站里，服务端回 404，界面却挂上一条常驻的
-   *  「删除失败」红条，与事实正好相反（与会话确实被删了）。 */
   deleting?: boolean
 }) {
   return (
@@ -296,7 +285,6 @@ function TreeNode({
           >
             <SyncedInput
               ref={(el) => {
-                // a11y：避免 autoFocus，挂载后程序化聚焦
                 el?.focus()
               }}
               className={renameInput}
@@ -307,8 +295,6 @@ function TreeNode({
               aria-label={`重命名会话 ${n.session.title}`}
               onBlur={() => void commitRename()}
               onKeyDown={(e) => {
-                // IME 组合中不拦截：ESC 取消候选词由输入法处理——不判定会把
-                // 取消候选当成「放弃重命名」，未确认的标题被丢弃。
                 if (isImeComposing(e)) return
                 if (e.key === 'Escape') {
                   setTitle(n.session.title)
@@ -323,9 +309,6 @@ function TreeNode({
               type="button"
               className={selectBtn}
               onClick={() => onSelect(n.session.id)}
-              // 截断的标题必须能读全文：侧栏实测把 425px 的标题压进 186px 的框，
-              // 没有 title 时两条不同的长标题在列表里长得一模一样，用户无法分辨
-              // 「Refactor composer keyboard handling」和另一条同名会话。
               title={n.session.title}
               data-testid={`node-${n.session.id}`}
             >

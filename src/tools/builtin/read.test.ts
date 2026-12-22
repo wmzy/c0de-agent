@@ -55,9 +55,6 @@ describe('readTool', () => {
     }
   })
 
-  // 回归：offset 为 1-indexed，(offset ?? 1) - 1 使 offset=0/负数产生负 slice
-  // 起点——offset=0 静默返回「最后一行」而非全文件/报错，模型读到错误内容后
-  // 会基于它继续推理；负数 offset/limit 同样切片错位。显式报错供模型自纠。
   it('rejects offset < 1 instead of silently returning the wrong lines', async () => {
     await writeFile(join(workDir, 'test.txt'), 'line1\nline2\nline3\nline4\nline5')
     const zero = await readTool.execute({ path: 'test.txt', offset: 0 }, ctx)
@@ -78,9 +75,6 @@ describe('readTool', () => {
     }
   })
 
-  // 回归（同型扩展）：JSON 可表示 Infinity（模型输出 1e999 → JSON.parse 得到
-  // Infinity）与小数——slice 对非整数的处理是静默截断/错位：offset=Infinity
-  // 返回空串、offset=2.5 被截成 2 静默错行、limit=1e999 语义失效。显式报错。
   it('rejects a fractional offset instead of silently shifting lines', async () => {
     await writeFile(join(workDir, 'test.txt'), 'line1\nline2\nline3\nline4\nline5')
     const result = await readTool.execute({ path: 'test.txt', offset: 2.5 }, ctx)
@@ -92,7 +86,6 @@ describe('readTool', () => {
 
   it('rejects Infinity offset/limit instead of silently returning the wrong slice', async () => {
     await writeFile(join(workDir, 'test.txt'), 'line1\nline2\nline3\nline4\nline5')
-    // JSON 里模型可写 1e999，JSON.parse 后即 Number.POSITIVE_INFINITY。
     const off = await readTool.execute({ path: 'test.txt', offset: Number.POSITIVE_INFINITY }, ctx)
     expect(off._tag).toBe('error')
     if (off._tag === 'error') {
@@ -131,7 +124,7 @@ describe('readTool', () => {
     if (result._tag === 'success') {
       expect(result.output).toContain('a.txt')
       expect(result.output).toContain('sub/')
-      expect(result.output).not.toMatch(/(^|\n)a\.txt\/$/) // files must not get a slash
+      expect(result.output).not.toMatch(/(^|\n)a\.txt\/$/)
     }
   })
 
@@ -140,7 +133,6 @@ describe('readTool', () => {
     const result = await readTool.execute({ path: 'empty' }, ctx)
     expect(result._tag).toBe('success')
     if (result._tag === 'success') {
-      // 空目录必须返回成功且不含 EISDIR,而非抛目录读取错误
       expect(result.output).not.toContain('EISDIR')
     }
   })
@@ -167,8 +159,6 @@ describe('readTool', () => {
     expect(readTool.parameters.type).toBe('object')
     expect(readTool.parameters.required).toContain('path')
   })
-
-  // ===== 内部 URL scheme 支持（spec §3.10）=====
 
   it('resolves skill:// URL via the registry and returns resolved content', async () => {
     const reg = createURLRegistry()
@@ -211,10 +201,7 @@ describe('readTool', () => {
     expect(result._tag).toBe('error')
   })
 
-  // ===== 冲突标记检测（conflict:// 注册 + footer）=====
-
   it('appends a conflict footer listing registered conflicts for a conflicted file', async () => {
-    // 独立会话 id：conflict id 是会话级计数，避免与其他用例的注册互相串
     const conflictCtx: ToolContext = {
       ...ctx,
       session: { id: 'read-conflict-1', cwd: workDir },
@@ -234,7 +221,6 @@ describe('readTool', () => {
     const result = await readTool.execute({ path: 'merged.txt' }, conflictCtx)
     expect(result._tag).toBe('success')
     if (result._tag === 'success') {
-      // 正文原样 + 尾部 footer：数量、id 与行号区间、用法提示
       expect(result.output).toContain('<<<<<<< HEAD')
       expect(result.output).toContain('[conflict] file has 1 unresolved conflict(s): #1 (L2-L6)')
       expect(result.output).toContain('ours = HEAD, theirs = feature/x')
@@ -272,7 +258,6 @@ describe('readTool', () => {
         '>>>>>>> B',
       ].join('\n'),
     )
-    // 窗口只覆盖第二块；扫描注册的是整个文件（read 本就整读），footer 两个 id 都在
     const result = await readTool.execute({ path: 'two.txt', offset: 8, limit: 5 }, conflictCtx)
     expect(result._tag).toBe('success')
     if (result._tag === 'success') {

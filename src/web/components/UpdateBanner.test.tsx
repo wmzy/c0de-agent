@@ -1,8 +1,3 @@
-/**
- * UpdateBanner 组件测试。
- * 归并建议：本文件为 spec §18 自动升级前端横幅的单元测试，与设置/通知类组件同族；
- * 若后续合并全局通知组件，可并入对应测试文件。
- */
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { Mock } from 'vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +9,6 @@ vi.mock('@/services/update.js', () => ({
     status: vi.fn(),
     apply: vi.fn(),
   },
-  // 键 helper 与真实模块同形（import 必须可解析）
   updateStatusKey: () => ['update-status'],
 }))
 
@@ -23,7 +17,6 @@ const { updateAPI } = await import('@/services/update.js')
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
-  // 「稍后」dismissal 记录在 localStorage（P2-8），跨用例隔离必须清掉
   localStorage.clear()
   vi.unstubAllGlobals()
 })
@@ -66,7 +59,6 @@ describe('UpdateBanner', () => {
     renderWithClient(<UpdateBanner />)
     await waitFor(() => expect(screen.getByTestId('update-apply')).toBeTruthy())
     fireEvent.click(screen.getByTestId('update-apply'))
-    // 分级确认弹层：确认按钮在输入正确版本号前禁用
     const confirmBtn = screen.getByTestId('danger-confirm-btn')
     expect(confirmBtn).toBeDisabled()
     fireEvent.change(screen.getByTestId('danger-confirm-input'), {
@@ -75,7 +67,6 @@ describe('UpdateBanner', () => {
     expect(confirmBtn).not.toBeDisabled()
     fireEvent.click(confirmBtn)
     await waitFor(() => expect(updateAPI.apply).toHaveBeenCalledTimes(1))
-    // 成功后提示新版本已就绪（B1：建议刷新页面完成界面切换）
     await waitFor(() =>
       expect(screen.getByTestId('update-banner').textContent).toContain('新版本已就绪'),
     )
@@ -90,7 +81,6 @@ describe('UpdateBanner', () => {
     renderWithClient(<UpdateBanner />)
     await waitFor(() => expect(screen.getByTestId('update-apply')).toBeTruthy())
     fireEvent.click(screen.getByTestId('update-apply'))
-    // 弹层打开；点击取消关闭
     fireEvent.click(screen.getByText('取消'))
     expect(updateAPI.apply).not.toHaveBeenCalled()
     expect(screen.queryByTestId('danger-confirm-btn')).toBeNull()
@@ -116,10 +106,6 @@ describe('UpdateBanner', () => {
     expect(dialog.textContent).toContain('/repo')
   })
 
-  // 回归：热更新在途时「稍后」必须不可用。横幅是这次应用唯一的结果呈现面
-  // （失败原因 / 手动指引 / 成功后回头的「刷新页面」入口），而「稍后」会把它整条
-  // 卸载并把版本号写进 localStorage——在途点下去，用户既看不到成没成，也没有任何
-  // 入口回到「刷新页面」，页面永久停在「新服务端 + 旧前端 JS」的混版本状态。
   it('热更新在途时「稍后」不可用；应用成功后只剩刷新入口', async () => {
     ;(updateAPI.status as Mock).mockResolvedValue({
       hasUpdate: true,
@@ -138,7 +124,6 @@ describe('UpdateBanner', () => {
     fireEvent.click(screen.getByTestId('update-apply'))
     fireEvent.change(screen.getByTestId('danger-confirm-input'), { target: { value: '0.2.0' } })
     fireEvent.click(screen.getByTestId('danger-confirm-btn'))
-    // 在途：横幅留着，但「稍后」不可点
     await waitFor(() => expect(screen.getByTestId('update-apply').textContent).toBe('应用中…'))
     expect(screen.getByTestId('update-banner')).toBeTruthy()
     expect(screen.getByTestId('update-dismiss')).toBeDisabled()
@@ -147,7 +132,6 @@ describe('UpdateBanner', () => {
     await act(async () => {
       settleApply?.({ ok: true, snapshotPath: '/tmp/s.json', latestVersion: '0.2.0' })
     })
-    // 成功：只剩「刷新页面」，不再有会把它一起卸掉的「稍后」
     await waitFor(() => expect(screen.getByTestId('update-reload')).toBeTruthy())
     expect(screen.queryByTestId('update-dismiss')).toBeNull()
     expect(localStorage.getItem('c0de-agent:updateDismissed')).toBeNull()
@@ -177,7 +161,6 @@ describe('UpdateBanner', () => {
     await waitFor(() => expect(screen.queryByTestId('update-banner')).toBeNull())
     first.unmount()
 
-    // 重新挂载（模拟路由切换/刷新）：query 已返回 hasUpdate，但该版本已 dismiss
     renderWithClient(<UpdateBanner />)
     await waitFor(() => expect(updateAPI.status).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByTestId('update-banner')).toBeNull())

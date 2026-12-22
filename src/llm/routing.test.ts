@@ -43,7 +43,7 @@ describe('routing fallbackChatOptions', () => {
     providers: [
       { name: 'a', models: { m1: {} } },
       { name: 'b', models: { m1: {} } },
-      { name: 'c' }, // 未声明模型清单：不参与回退
+      { name: 'c' },
     ],
     fallback: { enabled, maxRetries: 1, retryDelay: 5 },
   })
@@ -51,7 +51,6 @@ describe('routing fallbackChatOptions', () => {
   it('omits the fallback key when disabled (保持内置默认的展开语义)', () => {
     const opts = fallbackChatOptions(config(false), 'a', 'm1')
     expect('fallback' in opts).toBe(false)
-    // 直接展开进 chat options 不引入多余键
     expect({ ...opts }).toEqual({})
   })
 
@@ -103,11 +102,6 @@ describe('routing runWithFallback', () => {
   })
 
   it('skips an unregistered fallback target instead of aborting the chain', async () => {
-    // 回退目标可能不在 registry 中：config.providers 里仍在（buildFallbackChain
-    // 据此选中），但 registerProviderFromConfig 会跳过它——apiKey 跨机不可解、
-    // baseURL 缺失、条目畸形。此时该目标不可服务，应跳过并继续尝试后续回退目标；
-    // 此前 resolveRoute 在 try 之外抛 NoRoute，整条链被击穿（可用回退永不尝试，
-    // 原始错误也被 NoRoute 顶替）。
     const calls: string[] = []
     const res = await runWithFallback(
       setup(),
@@ -132,7 +126,6 @@ describe('routing runWithFallback', () => {
   })
 
   it('fails fast with NoRoute when the primary route is unknown', async () => {
-    // 主路由未注册 = 配置错误：快速失败（不静默改用回退 provider）。
     await expect(
       runWithFallback(
         setup(),

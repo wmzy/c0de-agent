@@ -1,7 +1,3 @@
-/**
- * LLM 段（metadata.segments）管理：段前缀指纹、旧 metadata.llmDetails 的遗产迁移、
- * 段的读取与全量替换（每轮 loop 结束写入）。会话 CRUD 见 session.ts；删除生命周期见 trash.ts。
- */
 import { eq } from 'drizzle-orm'
 import type { DB } from '../db/client.js'
 import { sessions } from '../db/schema.js'
@@ -11,7 +7,6 @@ import type { ChatTool } from '../shared/types/llm.js'
 import type { SessionMetadata } from '../shared/types/message.js'
 import { updateSessionMetadata } from './session.js'
 
-/** 规格化工具集并计算前缀指纹。tools 顺序不影响指纹（按 name 排序）。 */
 export function segmentFingerprint(systemPrompt: string, tools: ChatTool[]): string {
   const norm = JSON.stringify({
     systemPrompt,
@@ -24,13 +19,6 @@ export function segmentFingerprint(systemPrompt: string, tools: ChatTool[]): str
   return (h >>> 0).toString(16)
 }
 
-/**
- * 将旧 metadata.llmDetails 迁移为单个 legacy segment。
- * - 无 llmDetails 或已有 segments → 原样返回。
- * - 否则取首条的 systemPrompt/tools 作为段首快照，所有旧 detail 转为 calls，
- *   responseText 从 responseChunks 的 text 块拼接提取。
- * 幂等：迁移后 llmDetails 字段被移除，不会重复迁移。
- */
 export function migrateLegacyDetails(meta: Record<string, unknown>): Record<string, unknown> {
   if (meta.segments !== undefined) return meta
   const legacy = meta.llmDetails
@@ -80,10 +68,7 @@ export function migrateLegacyDetails(meta: Record<string, unknown>): Record<stri
   return { ...rest, segments: [segment] }
 }
 
-/** 读取会话 metadata.segments（读取时顺带迁移旧 llmDetails）。 */
 export async function getLLMSegments(handle: DB, id: string): Promise<LLMSegment[]> {
-  // 只取 metadata 列——本函数在每轮 loop 结束的段写入路径上高频执行，
-  // 不必拖整行（标题/parent/agentType 等）。
   const [row] = await handle.db
     .select({ metadata: sessions.metadata })
     .from(sessions)
@@ -93,7 +78,6 @@ export async function getLLMSegments(handle: DB, id: string): Promise<LLMSegment
   return (meta.segments as LLMSegment[] | undefined) ?? []
 }
 
-/** 全量替换会话 metadata.segments（每轮 loop 结束写入；段数据轻量）。 */
 export async function saveLLMSegments(
   handle: DB,
   id: string,

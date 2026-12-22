@@ -20,7 +20,6 @@ const originalHome = process.env.HOME
 
 beforeEach(async () => {
   projectCwd = await mkdtemp(join(tmpdir(), 'wf-api-proj-'))
-  // 隔离 HOME：saveWorkflow 和全局发现都读取 homedir()
   const tmpHome = await mkdtemp(join(tmpdir(), 'wf-api-home-'))
   process.env.HOME = tmpHome
 })
@@ -43,7 +42,6 @@ afterEach(async () => {
 
 async function setup() {
   const db = dbHandle
-  // 隔离 HOME：saveWorkflow 和全局发现都读取 homedir()
   const ctx = createServerContext({
     db,
     llmRegistry: createRegistry(),
@@ -53,7 +51,6 @@ async function setup() {
   return { app, ctx }
 }
 
-/** 构造一个不含 workflowRegistry 的最小 ctx，测试 guard 分支。 */
 function makeCtxWithoutRegistry(): ServerContext {
   return { workflowRegistry: undefined } as unknown as ServerContext
 }
@@ -76,7 +73,6 @@ describe('workflows route — GET /', () => {
     expect(names).toContain('code-review')
     expect(names).toContain('migration-check')
 
-    // 每个 builtin 条目都带 source=builtin 和 phases
     for (const wf of body.workflows) {
       expect(wf.source).toBe('builtin')
       expect(wf.description).toBeTruthy()
@@ -87,7 +83,6 @@ describe('workflows route — GET /', () => {
   it('?projectId 合并项目级 .c0de/workflows/*.js（信任后）', async () => {
     const { app, ctx } = await setup()
 
-    // 注册项目、写入工作流文件（先落盘再信任：指纹覆盖工作流文件内容）
     const project = await fromDirectory(ctx.db, projectCwd)
     await mkdir(join(projectCwd, '.c0de', 'workflows'), { recursive: true })
     await writeFile(
@@ -101,9 +96,7 @@ describe('workflows route — GET /', () => {
     const body = (await res.json()) as { workflows: Array<{ name: string; source: string }> }
     const names = body.workflows.map((w) => w.name)
 
-    // builtin 仍在
     expect(names).toContain('security-audit')
-    // 项目级工作流出现
     expect(names).toContain('proj-test-wf')
     const projWf = body.workflows.find((w) => w.name === 'proj-test-wf')
     expect(projWf?.source).toBe('project')
@@ -112,7 +105,6 @@ describe('workflows route — GET /', () => {
   it('未信任项目跳过项目级发现（不执行仓库代码）并返回 trustRequired', async () => {
     const { app, ctx } = await setup()
 
-    // 注册项目并写入工作流文件，但不信任——列出绝不 dynamic import 仓库代码
     const project = await fromDirectory(ctx.db, projectCwd)
     await mkdir(join(projectCwd, '.c0de', 'workflows'), { recursive: true })
     await writeFile(
@@ -139,7 +131,6 @@ describe('workflows route — GET /', () => {
       `export const meta = { name: 'hidden-wf', description: 'hidden without projectId', phases: ['go'] }\nexport default async function wf(ctx) { return { output: 'ok' } }`,
     )
 
-    // 不传 projectId：只看到 builtin，项目级不可见
     const res = await app.request('/', { method: 'GET' })
     const body = (await res.json()) as { workflows: Array<{ name: string }> }
     expect(body.workflows.map((w) => w.name)).not.toContain('hidden-wf')
@@ -186,7 +177,6 @@ describe('workflows route — GET /:name', () => {
       'utf-8',
     )
     await trustProject(ctx.db, project.id)
-    // 用户级同名条目（此前注册表优先——列表显示项目版、详情却返回用户版）
     ctx.workflowRegistry?.register({
       meta: { name: 'shared-wf', description: 'user version' },
       source: 'user',
@@ -212,7 +202,6 @@ describe('workflows route — DELETE /:name', () => {
     expect(body.error.code).toBe('BAD_REQUEST')
     expect(body.error.message).toContain('builtin')
 
-    // builtin 仍然存在，未被删除
     const { app: app2 } = await setup()
     const verify = await app2.request('/security-audit', { method: 'GET' })
     expect(verify.status).toBe(200)
@@ -228,18 +217,13 @@ describe('workflows route — DELETE /:name', () => {
 
   it('P1：占位期（starting 同步占位）的运行同样阻断 DELETE → 409 RUN_ACTIVE', async () => {
     const { app, ctx } = await setup()
-    // 模拟 runWorkflowChannel 的同步占位窗口：createSession 落库前 scope 值为
-    // 'starting:<name>'（此前 '' 占位被 findBusyWorkflowByName 跳过——窗口内
-    // 文件被 unlink 后 run 照常执行，用户以为已删）。
     ctx.workflowBusyByScope.set(`dir:${projectCwd}`, 'starting:busy-wf')
     const res = await app.request('/busy-wf', { method: 'DELETE' })
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string; message: string } }
     expect(body.error.code).toBe('RUN_ACTIVE')
-    // 占位期尚无会话 id：文案展示「启动中」而非「会话 xxx」
     expect(body.error.message).toContain('启动中')
 
-    // 占位按名字比对：其他名字的占位不误伤本工作流（此处无文件/条目 → 404）
     ctx.workflowBusyByScope.set(`dir:${projectCwd}`, 'starting:other-wf')
     const other = await app.request('/busy-wf', { method: 'DELETE' })
     expect(other.status).toBe(404)
@@ -266,14 +250,12 @@ describe('workflows route — DELETE /:name', () => {
     const body = (await res.json()) as { ok: boolean }
     expect(body.ok).toBe(true)
 
-    // 已从 registry 中移除
     expect(ctx.workflowRegistry?.has('test-project-wf')).toBe(false)
   })
 
   it('removes the on-disk file (filePath) on DELETE', async () => {
     const { app, ctx } = await setup()
 
-    // 模拟 .c0de/workflows/<name>.js：在临时目录中写入真实文件
     const dir = await mkdtemp(join(tmpdir(), 'wf-delete-'))
     const filePath = join(dir, 'disk-workflow.js')
     await writeFile(filePath, '// fake on-disk workflow')
@@ -296,9 +278,7 @@ describe('workflows route — DELETE /:name', () => {
     const body = (await res.json()) as { ok: boolean }
     expect(body.ok).toBe(true)
 
-    // 文件已从磁盘删除
     expect(existsSync(filePath)).toBe(false)
-    // registry 中也已移除
     expect(ctx.workflowRegistry?.has('disk-workflow')).toBe(false)
 
     await rm(dir, { recursive: true, force: true })
@@ -306,7 +286,6 @@ describe('workflows route — DELETE /:name', () => {
 
   it('returns 400 BAD_REQUEST for an invalid name (path traversal guard)', async () => {
     const { app } = await setup()
-    // 名称含下划线，不匹配 /^[a-z0-9-]+$/
     const res = await app.request('/bad_name', { method: 'DELETE' })
     expect(res.status).toBe(400)
     const body = (await res.json()) as { error: { code: string } }
@@ -338,7 +317,6 @@ describe('workflows route — DELETE /:name', () => {
       `export const meta = { name: 'proj-only' }\nexport default async () => ({ output: 'x' })`,
       'utf-8',
     )
-    // 不信任该项目：删除仍应成功（按路径操作，不 dynamic import）
     const res = await app.request(`/proj-only?projectId=${project.id}`, { method: 'DELETE' })
     expect(res.status).toBe(200)
     expect(existsSync(wfPath)).toBe(false)
@@ -354,8 +332,6 @@ describe('workflows route — DELETE /:name', () => {
       `export const meta = { name: 'finger-wf' }\nexport default async () => ({ output: 'x' })`,
       'utf-8',
     )
-    // 信任时指纹包含 finger-wf.js 的内容 hash（trustProject 后重取行——
-    // fromDirectory 返回的对象不含更新后的 trustedAt/riskFingerprint）
     await trustProject(ctx.db, project.id)
     const trusted = await getProject(ctx.db, project.id)
     expect(trusted).toBeTruthy()
@@ -372,7 +348,6 @@ describe('workflows route — DELETE /:name', () => {
     expect(res.status).toBe(200)
     expect(existsSync(join(projectCwd, '.c0de', 'workflows', 'finger-wf.js'))).toBe(false)
 
-    // 关键断言：删除后指纹已刷新，项目仍是可信态——此前漂移导致下次聊天 409 自锁
     const after = await getProject(ctx.db, project.id)
     expect(after).toBeTruthy()
     expect(
@@ -387,8 +362,6 @@ describe('workflows route — DELETE /:name', () => {
 
   it('DELETE ?projectId 删除项目级同名工作流不误删 user 级注册表条目', async () => {
     const { app, ctx } = await setup()
-    // user 级同名条目落盘在隔离 HOME（reloadRegistry 重建后须重新发现——
-    // 仅内存注册的假条目会在热重载时消失，与真实场景不符）
     const userWfDir = join(process.env.HOME ?? '', '.c0de', 'workflows')
     await mkdir(userWfDir, { recursive: true })
     await writeFile(
@@ -396,7 +369,6 @@ describe('workflows route — DELETE /:name', () => {
       `export const meta = { name: 'shared-wf', description: 'user level' }\nexport default async () => ({ output: 'user' })`,
       'utf-8',
     )
-    // 另一项目有同名项目级文件
     const otherDir = await mkdtemp(join(tmpdir(), 'wf-shadow-proj-'))
     const project = await fromDirectory(ctx.db, otherDir)
     await mkdir(join(otherDir, '.c0de', 'workflows'), { recursive: true })
@@ -410,7 +382,6 @@ describe('workflows route — DELETE /:name', () => {
     const res = await app.request(`/shared-wf?projectId=${project.id}`, { method: 'DELETE' })
     expect(res.status).toBe(200)
     expect(existsSync(projPath)).toBe(false)
-    // P3-7：删除后热重载——user 级条目（磁盘文件）重新可见
     expect(ctx.workflowRegistry?.get('shared-wf')?.source).toBe('user')
     await rm(otherDir, { recursive: true, force: true })
   })
@@ -423,7 +394,6 @@ describe('workflows route — DELETE /:name', () => {
 
   it('DELETE target=project 项目文件缺失 → 404，不回退删除用户级同名文件', async () => {
     const { app, ctx } = await setup()
-    // 用户级同名条目（带磁盘文件）
     const userPath = join(process.env.HOME ?? '', '.c0de', 'workflows', 'shared-only.js')
     await mkdir(join(process.env.HOME ?? '', '.c0de', 'workflows'), { recursive: true })
     await writeFile(userPath, '// user file on disk', 'utf-8')
@@ -433,14 +403,12 @@ describe('workflows route — DELETE /:name', () => {
       filePath: userPath,
       execute: async () => ({ output: 'user' }),
     })
-    // 项目无同名文件
     const project = await fromDirectory(ctx.db, projectCwd)
 
     const res = await app.request(`/shared-only?projectId=${project.id}&target=project`, {
       method: 'DELETE',
     })
     expect(res.status).toBe(404)
-    // 用户级文件未被误删（此前会静默回退删除）
     expect(existsSync(userPath)).toBe(true)
     expect(ctx.workflowRegistry?.has('shared-only')).toBe(true)
   })
@@ -489,7 +457,6 @@ export default async function wf(ctx) {
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('TRUST_REQUIRED')
-    // 仓库代码未被执行（发现本身即门禁拦截）
     expect('__wfRun' in globalThis).toBe(false)
   })
 
@@ -510,7 +477,6 @@ export default async function wf(ctx) {
     expect(text).toContain('event: result')
     expect(text).toContain('"text":"ok"')
 
-    // 会话绑定：workflow 会话挂到该项目 + 记录 worktreePath（P1-1）
     const { listAllSessions, getSession } = await import('../../session/session.js')
     const sessions = await listAllSessions(ctx.db)
     const wfSession = sessions.find((s) => s.agentType === 'workflow')
@@ -562,7 +528,6 @@ export default async function wf(ctx) {
     })
     expect(res.status).toBe(200)
     const text = await res.text()
-    // 执行的是项目版（此前注册表优先会跑到用户版）
     expect(text).toContain('project-ran')
     expect(text).not.toContain('user-ran')
   })
@@ -573,7 +538,6 @@ export default async function wf(ctx) {
     await mkdir(join(projectCwd, '.c0de', 'workflows'), { recursive: true })
     await writeFile(join(projectCwd, '.c0de', 'workflows', 'trivial-wf.js'), TRIVIAL_WF, 'utf-8')
     await trustProject(ctx.db, project.id)
-    // 模拟同项目已有进行中的工作流运行
     ctx.workflowBusyByScope.set(`project:${project.id}`, 'wf-running')
 
     const res = await app.request(`/trivial-wf/run?projectId=${project.id}`, {
@@ -585,7 +549,6 @@ export default async function wf(ctx) {
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('RUN_ACTIVE')
 
-    // 守卫先于 createSession：不残留空工作流会话行
     const { listAllSessions } = await import('../../session/session.js')
     const sessions = await listAllSessions(ctx.db)
     expect(sessions.filter((s) => s.agentType === 'workflow')).toHaveLength(0)
@@ -631,7 +594,6 @@ export default async function workflow(ctx) {
 
   it('creates a valid workflow and reloads registry', async () => {
     const { app, ctx } = await setup()
-    // 显式信任 serve 目录项目：热重载才会 dynamic import 项目级工作流（fail-closed）
     const project = await fromDirectory(ctx.db, projectCwd)
     await trustProject(ctx.db, project.id)
     const res = await app.request('/', {
@@ -653,10 +615,8 @@ export default async function workflow(ctx) {
     expect(body.filePath).toContain('api-wf.js')
     expect(body.source).toBe('project')
 
-    // 注册表热重载后包含新工作流
     expect(ctx.workflowRegistry?.has('api-wf')).toBe(true)
 
-    // 文件确实写入磁盘
     expect(existsSync(body.filePath)).toBe(true)
     const onDisk = await readFile(body.filePath, 'utf-8')
     expect(onDisk).toContain('API created workflow')
@@ -664,7 +624,6 @@ export default async function workflow(ctx) {
 
   it('P3：target=project 不带 projectId、serve 目录未信任 → 409 TRUST_REQUIRED（写入同受门禁）', async () => {
     const { app, ctx } = await setup()
-    // serve cwd 未注册项目（fromDirectory 未调用）→ serveCwdTrusted=false
     const res = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -673,7 +632,6 @@ export default async function workflow(ctx) {
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('TRUST_REQUIRED')
-    // 未信任项目的执行面不得写入
     expect(existsSync(join(ctx.cwd, '.c0de', 'workflows', 'api-wf.js'))).toBe(false)
   })
 
@@ -719,17 +677,13 @@ export default async function workflow(ctx) {
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string; details?: unknown } }
     expect(body.error.code).toBe('TRUST_REQUIRED')
-    // 项目无风险项且从未信任：trustGateResponse 无载荷，回落裸 409
-    // （create 是写入执行面，比聊天入口严格——无风险项也要求显式信任）
     expect(body.error.details).toBeUndefined()
-    // 文件未落盘：未信任项目的执行面不得写入
     expect(existsSync(join(projectCwd, '.c0de', 'workflows', 'api-wf.js'))).toBe(false)
   })
 
   it('P1：有风险项时 create 409 附带信任载荷（projectId/projectName/items，与 run 同契约）', async () => {
     const { app, ctx } = await setup()
     const project = await fromDirectory(ctx.db, projectCwd)
-    // 仓库自带 .c0de/workflows/*.js 即触发 workflows-enabled 风险项 → enriched 409
     await mkdir(join(projectCwd, '.c0de', 'workflows'), { recursive: true })
     await writeFile(
       join(projectCwd, '.c0de', 'workflows', 'pre-existing.js'),
@@ -753,11 +707,9 @@ export default async function workflow(ctx) {
       }
     }
     expect(body.error.code).toBe('TRUST_REQUIRED')
-    // 前端挂信任弹窗所需的最小载荷契约
     expect(body.error.details?.projectId).toBe(project.id)
     expect(typeof body.error.details?.projectName).toBe('string')
     expect(body.error.details?.items?.length).toBeGreaterThan(0)
-    // 文件未落盘：未信任项目的执行面不得写入
     expect(existsSync(join(projectCwd, '.c0de', 'workflows', 'api-wf.js'))).toBe(false)
   })
 
@@ -783,7 +735,6 @@ export default async function workflow(ctx) {
 
   it('returns 400 for invalid name (uppercase)', async () => {
     const { app, ctx } = await setup()
-    // 信任 serve 目录项目：名字校验在信任门禁之后，先满足门禁才能测到 SAVE_FAILED
     const project = await fromDirectory(ctx.db, projectCwd)
     await trustProject(ctx.db, project.id)
     const res = await app.request('/', {
@@ -862,11 +813,9 @@ export default async function workflow(ctx) {
     const body = (await second.json()) as { error: { code: string } }
     expect(body.error.code).toBe('ALREADY_EXISTS')
 
-    // 磁盘内容未被静默覆盖
     const onDisk = await readFile(join(projectCwd, '.c0de', 'workflows', 'api-wf.js'), 'utf-8')
     expect(onDisk).toContain('API created workflow')
 
-    // overwrite: true 显式覆盖（编辑模式）
     const third = await app.request('/', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -1,6 +1,3 @@
-// c0de auth 命令测试：设备列表 / 撤销 / 重置（P1-4 认证恢复）。
-// dataDir 经 C0DE_DB_DIR 环境变量隔离（resolveDbDir 读取）。
-
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

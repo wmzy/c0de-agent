@@ -28,7 +28,6 @@ afterEach(async () => {
 
 const config = testConfig()
 
-/** mock chatStream：产出给定 StreamChunk 序列。签名须匹配 typeof chatStream：(ctx, request, options)。 */
 function mockChatStream(chunks: StreamChunk[]) {
   return async function* (
     _ctx: ProviderContext,
@@ -57,7 +56,6 @@ describe('collectAssistantText', () => {
 
 describe('runPrintMode', () => {
   it('returns assistant text from agent run', async () => {
-    // StreamChunk 'text' 经 loop 转为 AgentEvent 'text_delta'；loop 在无 tool 调用时自动发 'done'
     const chatStream = mockChatStream([{ _tag: 'text', text: 'Hi there' }, { _tag: 'done' }])
     const deps = await buildAgentDeps(config, { db, cwd: process.cwd(), chatStream })
     const out = await runPrintMode(config, 'ping', deps, { onEvent: () => {} })
@@ -68,7 +66,6 @@ describe('runPrintMode', () => {
     const chatStream = mockChatStream([{ _tag: 'text', text: 'ok' }, { _tag: 'done' }])
     const deps = await buildAgentDeps(config, { db, cwd: process.cwd(), chatStream })
 
-    // 首轮：无 sessionId → 新建会话
     await runPrintMode(config, 'first question', deps, { onEvent: () => {} })
     const created = await db.db.select({ id: sessions.id }).from(sessions)
     expect(created).toHaveLength(1)
@@ -78,7 +75,6 @@ describe('runPrintMode', () => {
       .from(sessionEntries)
       .where(eq(sessionEntries.sessionId, sessionId))
 
-    // 续聊：--continue 指向既有会话 → 复用（会话数不变，条目增加）
     await runPrintMode(config, 'follow up', deps, { sessionId, onEvent: () => {} })
     const afterContinue = await db.db.select({ id: sessions.id }).from(sessions)
     expect(afterContinue).toHaveLength(1)
@@ -93,7 +89,6 @@ describe('runPrintMode', () => {
   it('--continue 非 uuid 输入 → 报 session not found，不泄漏原始 SQL 错误', async () => {
     const chatStream = mockChatStream([])
     const deps = await buildAgentDeps(config, { db, cwd: process.cwd(), chatStream })
-    // sessions.id 为 uuid 列：未前置校验时 PG 会抛 "invalid input syntax for type uuid" 原文
     await expect(runPrintMode(config, 'hi', deps, { sessionId: 'not-a-uuid' })).rejects.toThrow(
       'session not found: not-a-uuid',
     )
@@ -115,7 +110,6 @@ describe('runPrintMode', () => {
     const sessionId = row?.id ?? ''
     expect(sessionId).toBeTruthy()
     expect(await softDeleteSession(db, sessionId)).toBe(true)
-    // 消息不得写入回收站会话（此前写穿导致 Web 树不可见的数据死角）
     await expect(
       runPrintMode(config, 'hi', deps, { sessionId, onEvent: () => {} }),
     ).rejects.toThrow(/回收站/)
@@ -124,7 +118,6 @@ describe('runPrintMode', () => {
   it('P2-6：--continue 会话 worktree 与 cwd 不一致 → 拒绝并给出切换目录指引', async () => {
     const chatStream = mockChatStream([])
     const deps = await buildAgentDeps(config, { db, cwd: process.cwd(), chatStream })
-    // 会话绑定到别的目录（worktreePath 落盘），当前 cwd 不同
     const session = await createSession(
       db,
       'bound-elsewhere',
@@ -149,14 +142,11 @@ describe('runPrintMode', () => {
 
   it('未配置 provider 时给出引导性报错（不裸抛 NoRoute）', async () => {
     const chatStream = mockChatStream([])
-    // providers 为空 → registry 无路由
     const bareConfig: Config = { ...config, providers: [] }
     const deps = await buildAgentDeps(bareConfig, { db, cwd: process.cwd(), chatStream })
     await expect(runPrintMode(bareConfig, 'hi', deps)).rejects.toThrow(/未配置可用的 AI 服务/)
   })
 
-  // P1-3：defaultProvider 与已配置 provider 名不匹配时，报错必须列出已配置清单
-  // 与修正指引（此前坍缩成「未配置可用的 AI 服务」，用户已配置却被误导）。
   it('provider 名不匹配 → 列出已配置服务并指引修正 defaultProvider', async () => {
     const chatStream = mockChatStream([])
     const mismatched: Config = { ...config, defaultProvider: 'openai' }
@@ -166,8 +156,6 @@ describe('runPrintMode', () => {
     await expect(runPrintMode(mismatched, 'hi', deps)).rejects.toThrow(/defaultProvider/)
   })
 
-  // P1-3：provider 声明了模型清单但请求模型不在其中 → 列出可用模型（与 Web
-  // MODEL_NOT_FOUND 对齐）。
   it('模型不在 provider 声明清单 → 列出可用模型并指引 --model', async () => {
     const chatStream = mockChatStream([])
     const withModels: Config = {
@@ -189,9 +177,6 @@ describe('runPrintMode', () => {
     await expect(runPrintMode(withModels, 'hi', deps)).rejects.toThrow(/--model/)
   })
 
-  // 回归：abort 桥接监听器 { once: true } 只在「真的触发 abort」时自动摘除——
-  // 正常完成的 run（绝大多数）从不触发 abort，闭包捕获整个 agent state，
-  // 经 ACP 的 currentAbort（持有上一个 controller）钉住到下一次请求才释放。
   it('正常完成的 run 终结后摘除 abort 桥接监听器（不钉住 agent state）', async () => {
     const chatStream = mockChatStream([{ _tag: 'text', text: 'ok' }, { _tag: 'done' }])
     const deps = await buildAgentDeps(config, { db, cwd: process.cwd(), chatStream })

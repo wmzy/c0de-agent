@@ -24,12 +24,10 @@ const request = (): ChatRequest => ({
   stream: true,
 })
 
-/** 带 usage 的最小出流（text「ok」+ 3/2 用量）。 */
 const SSE_WITH_USAGE =
   'data: {"choices":[{"delta":{"content":"ok"}}]}\n\n' +
   'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}\n\n'
 
-/** 主路由 a 恒 500、b 正常出流的两 provider 上下文（回退用例共用）。 */
 function fallOverCtx(sse: string) {
   const registry = createRegistry()
   registerProvider(registry, { name: 'a', baseURL: 'https://a', apiKey: 'k' })
@@ -46,7 +44,6 @@ function fallOverCtx(sse: string) {
   return { ctx, seen }
 }
 
-/** a 为主、逐个尝试 fallbacks 的回退链（不重试、不等待）。 */
 function chain(fallbacks: Array<{ provider: string; model: string }>) {
   return {
     primary: { provider: 'a', model: 'm1' },
@@ -59,8 +56,6 @@ function chain(fallbacks: Array<{ provider: string; model: string }>) {
 
 describe('provider chatStream', () => {
   it('streams text deltas + usage + done (separate trailing usage chunk)', async () => {
-    // Real OpenAI format: finish_reason chunk has NO usage; usage arrives in a
-    // separate trailing chunk with choices: [] when stream_options.include_usage.
     const sse = [
       'data: {"choices":[{"delta":{"content":"hel"}}]}',
       'data: {"choices":[{"delta":{"content":"lo"}}]}',
@@ -84,7 +79,6 @@ describe('provider chatStream', () => {
       | { inputTokens: number; outputTokens: number; provider?: string; model?: string }
       | undefined
     expect(usage?.inputTokens).toBe(3)
-    // usage chunk 标注产出它的路由（未回退 = 请求路由）
     expect(usage).toMatchObject({ provider: 'mock', model: 'm1' })
   })
 
@@ -114,7 +108,6 @@ describe('provider chatStream', () => {
     }
     expect(chunks.some((c) => c._tag === 'tool_call_start')).toBe(true)
     expect(chunks.some((c) => c._tag === 'tool_call_delta')).toBe(true)
-    // Exactly one tool_call_end per tool (the finalized tool-call event).
     expect(chunks.filter((c) => c._tag === 'tool_call_end')).toHaveLength(1)
     const end = chunks.find((c) => c._tag === 'tool_call_end') as
       | { argumentsFinal?: string }
@@ -122,9 +115,6 @@ describe('provider chatStream', () => {
     expect(end?.argumentsFinal).toBe('{"x":1}')
   })
   it('propagates finish_reason through the done chunk', async () => {
-    // finish_reason:"length" 表示响应被 max_tokens 截断。done chunk 必须带上
-    // finishReason，否则 agent loop 无法区分“正常说完”与“被截断”，一律当
-    // completed，导致被截断的半截回答静默成功。
     const sse = [
       'data: {"choices":[{"delta":{"content":"hel"}}]}',
       'data: {"choices":[{"delta":{},"finish_reason":"length"}]}',
@@ -141,8 +131,6 @@ describe('provider chatStream', () => {
     expect(done?.finishReason).toBe('length')
   })
   it('falls over past an unregistered fallback target instead of aborting', async () => {
-    // 与 routing.runWithFallback 同型：回退目标未注册（apiKey 跨机不可解等被
-    // 跳过注册）时应跳过它继续尝试后续目标，而非整条链被 NoRoute 击穿。
     const { ctx, seen } = fallOverCtx(SSE_WITH_USAGE)
     const chunks = []
     for await (const c of chatStream(ctx, request(), {
@@ -250,9 +238,6 @@ describe('provider chat (non-streaming)', () => {
 })
 
 describe('toInternalMessage image preservation', () => {
-  // 回归：图片消息此前在 provider 边界被降级为 `[image: <mediaType>]` 文本
-  // 占位符——base64 数据静默丢弃，模型收到的只是一行文本，多模态能力形同虚设
-  // （前端附件、会话持久化、token 估算全部就绪，唯独最后一公里丢弃数据）。
   it('preserves image parts with mediaType and base64 data', () => {
     const msg: ChatMessage = {
       role: 'user',
@@ -282,10 +267,6 @@ describe('toInternalMessage image preservation', () => {
 })
 
 describe('toInternalMessage tool-call-id preservation', () => {
-  // 回归：context.ts 对 tool 消息返回 string content + toolCallId 字段。
-  // toInternalMessage 必须在 string-content early return 之前处理 tool 消息，
-  // 否则 toolCallId 丢失 → 发给 provider 的 tool 消息没有 tool_call_id →
-  // "invalid tool_call_id"。
   it('preserves toolCallId for tool messages with string content', () => {
     const req: ChatRequest = {
       model: 'm1',

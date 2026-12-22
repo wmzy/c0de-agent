@@ -74,7 +74,6 @@ describe('mergeLearned', () => {
     entries = mergeLearned(entries, 'brand new').entries
     expect(entries).toHaveLength(LEARNED_MAX_ENTRIES)
     expect(entries[0]?.memory).toBe('brand new')
-    // newest-first 截断丢的是最旧一条（rule 99），不是 rule 0。
     expect(entries.some((e) => e.memory === 'rule 0')).toBe(true)
     expect(entries.some((e) => e.memory === 'rule 99')).toBe(false)
 
@@ -96,7 +95,6 @@ describe('appendLearned / readLearned', () => {
     const onDisk = await readFile(join(bank, 'learned.md'), 'utf-8')
     expect(onDisk).toContain('[REDACTED]')
     expect(onDisk).not.toContain('aB3dEfGh1JkLmNoP')
-    // 读回同样干净。
     const read = await readLearned(root, '/proj')
     expect(read[0]?.memory).toContain('[REDACTED]')
   })

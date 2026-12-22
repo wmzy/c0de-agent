@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// vi.mock 工厂被 hoist 到顶部，必须用 vi.hoisted 创建 mock 引用，避免 ReferenceError。
 const {
   performInstallMock,
   performHandoffMock,
@@ -33,7 +32,6 @@ vi.mock('../terminal/pty-manager.js', () => ({
 import type { ServerContext } from '../types.js'
 import { createUpdateRoute } from './update.js'
 
-/** 模块级 mock（beforeEach 统一 reset），makeCtx 复用并附到 ctx 上。 */
 const agentManagerMock = {
   pauseAll: vi.fn(),
   resume: vi.fn(),
@@ -44,10 +42,8 @@ const agentManagerMock = {
 const ptyManagerMock = {
   list: vi.fn(),
 }
-/** P3：workflow busy 映射 mock（多数用例为空 Map）。 */
 const workflowBusyMock = new Map<string, string>()
 
-/** 构造带 mock scheduler 的 ctx；getLastResult / checkNow 行为由用例控制。 */
 function makeCtx(opts: {
   lastResult?: {
     hasUpdate: boolean
@@ -82,9 +78,7 @@ function makeCtx(opts: {
     },
     agentManager: agentManagerMock,
     ptyManager: ptyManagerMock,
-    // P3：受影响会话集合含 workflow busy 发起/工作流会话。
     workflowBusyBySession: workflowBusyMock,
-    // P3-9：影响面含待确认权限数（GET / 读取 size()；P3 后按会话集合过滤）。
     permissionStore: { size: () => 0, countForSessions: () => 0 },
     db: {},
     port: 3000,
@@ -149,7 +143,6 @@ describe('GET /api/update', () => {
     expect(body.impact.runs).toHaveLength(1)
     expect(body.impact.runs[0]?.sessionId).toBe('11111111-1111-4111-8111-111111111111')
     expect(body.impact.terminalCount).toBe(2)
-    // P3-9：待确认权限数透出（mock 固定 0）
     expect(body.impact.pendingPermissionCount).toBe(0)
   })
 
@@ -232,9 +225,7 @@ describe('GET /api/update', () => {
     const res = await app.request('/')
     expect(res.status).toBe(200)
     const body = (await res.json()) as { hasUpdate: boolean }
-    // 立即返回占位（hasUpdate:false），不 await checkNow
     expect(body.hasUpdate).toBe(false)
-    // checkNow 被触发（fire-and-forget）
     expect(checkNow).toHaveBeenCalledTimes(1)
   })
 
@@ -310,7 +301,6 @@ describe('POST /api/update/apply', () => {
     expect(res.status).toBe(409)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('INSTALL_FAILED')
-    // 关键断言：install 失败 → 不触碰会话状态（旧实现先 pause 后 install，失败无回滚）
     expect(ctx.agentManager.pauseAll).not.toHaveBeenCalled()
     expect(performHandoffMock).not.toHaveBeenCalled()
   })
@@ -353,13 +343,11 @@ describe('POST /api/update/apply', () => {
     expect(body.latestVersion).toBe('0.2.0')
     expect(performInstallMock).toHaveBeenCalledTimes(1)
     expect(ctx.agentManager.pauseAll).toHaveBeenCalledTimes(1)
-    // performHandoff 第二参为 installMethod，第三参含 handoffPort
     expect(performHandoffMock).toHaveBeenCalledTimes(1)
     const methodArg = performHandoffMock.mock.calls[0]?.[1] as { kind: string }
     const optsArg = performHandoffMock.mock.calls[0]?.[2] as { handoffPort?: number }
     expect(methodArg.kind).toBe('npm')
     expect(optsArg.handoffPort).toBe(9999)
-    // 顺序：install 完成于 pause 之前
     const pauseAllMock = ctx.agentManager.pauseAll as unknown as ReturnType<typeof vi.fn>
     expect(
       (performInstallMock.mock.invocationCallOrder[0] ?? 0) <
@@ -400,7 +388,6 @@ describe('POST /api/update/apply', () => {
     )
     expect(terminalsArg[1]?.id).toBe('pty_2')
     expect(terminalsArg[1]).not.toHaveProperty('command')
-    // 仅对勾选终端查询前台命令（未勾选不查询）
     expect(captureForegroundCommandMock).toHaveBeenCalledTimes(1)
     expect(captureForegroundCommandMock).toHaveBeenCalledWith(111)
   })
@@ -416,7 +403,6 @@ describe('POST /api/update/apply', () => {
       checkNowResult: { hasUpdate: true, currentVersion: '0.1.0', latestVersion: '0.2.0' },
       handoffPort: 9999,
     })
-    // 模拟 2 个会话被成功暂停
     ;(ctx.agentManager.pauseAll as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
       paused: 2,
       forcedAbort: 0,
@@ -427,7 +413,6 @@ describe('POST /api/update/apply', () => {
     expect(res.status).toBe(500)
     const body = (await res.json()) as { error: { code: string } }
     expect(body.error.code).toBe('HOT_UPDATE_FAILED')
-    // 回滚：两个暂停会话都被 resume
     expect(ctx.agentManager.resume).toHaveBeenCalledTimes(2)
     expect(ctx.agentManager.resume).toHaveBeenCalledWith('s1')
     expect(ctx.agentManager.resume).toHaveBeenCalledWith('s2')

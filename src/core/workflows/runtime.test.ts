@@ -20,7 +20,6 @@ function makeMockParent(): AgentState {
     session: { id: 'test', title: 't', projectId: null },
     messages: [],
     config: { provider: 'x', model: 'x', tools: [], plugins: [], agentName: 'default' },
-    // running：超时中止路径要求 status 为 running/paused 才会置 stopped
     status: { _tag: 'running', turnCount: 0 },
     tools: [],
     abortController: new AbortController(),
@@ -155,8 +154,6 @@ describe('executeWorkflow', () => {
   it('returns timeout error when workflow exceeds meta.timeout', async () => {
     const registry = createWorkflowRegistry()
     const parent = makeMockParent()
-    // execute 等待 abort 信号：超时必须真正中止执行，而非仅报错后让
-    // 工作流在后台继续烧钱（P0 修复）。
     let aborted = false
     const entry: WorkflowEntry = {
       meta: { name: 'slow', description: 'sleeps', timeout: 0.1 },
@@ -195,17 +192,13 @@ describe('executeWorkflow', () => {
     expect(parent.status).toEqual({ _tag: 'stopped', reason: 'aborted' })
   })
 
-  // 回归：meta.timeout 是工作流作者声明的秒数，转毫秒后直接进 setTimeout——
-  // 声明「超长超时」（如 2^31 秒）时超过 Node 32 位上限，被钳到 1ms：工作流
-  // 刚启动就被「超时」中止并谎报时长，且 parent abort 被连带触发（同型：
-  // bash timeout / 更新检查间隔的钳制修复）。超限时长应钳到可表示上限。
   it('clamps a huge declared timeout instead of killing the workflow instantly', async () => {
     const registry = createWorkflowRegistry()
     const parent = makeMockParent()
     const entry: WorkflowEntry = {
       meta: { name: 'very-slow', description: 'long timeout', timeout: 2 ** 31 },
       source: 'builtin',
-      execute: () => new Promise(() => {}), // 永不完成：只有错误的 1ms timer 才会结束
+      execute: () => new Promise(() => {}),
     }
     registry.register(entry)
     const outcome = await Promise.race([

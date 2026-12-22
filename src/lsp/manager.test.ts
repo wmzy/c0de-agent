@@ -1,6 +1,3 @@
-// manager 生命周期测试：同 key 复用、跨 workspaceRoot 隔离、idle 回收、
-// 死亡重启（至多一次）、disposeAll。用假服务器 fixture（node 脚本）真实 spawn。
-
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -13,7 +10,6 @@ const fixtureDir = dirname(fileURLToPath(import.meta.url))
 const fakeServer = join(fixtureDir, 'fixtures', 'fake-server.mjs')
 const workRoot = await mkdtemp(join(tmpdir(), 'lsp-manager-'))
 
-/** 假服务器 def：command=process.execPath、args=[fixture]，绕过 PATH 查找。 */
 function fakeDef(): LspServerDef {
   return {
     name: 'fake-lsp',
@@ -28,7 +24,6 @@ async function newRoot(): Promise<string> {
   return mkdtemp(join(workRoot, 'ws-'))
 }
 
-/** 等 client 进入 dead 状态（进程退出是异步到达的）。 */
 async function waitDead(client: { isDead: () => boolean }, timeoutMs = 3000): Promise<void> {
   const deadline = Date.now() + timeoutMs
   while (!client.isDead()) {
@@ -80,7 +75,6 @@ describe('createLspManager', () => {
     const client = await manager.acquire(fakeDef(), root)
     await new Promise((r) => setTimeout(r, 500))
     expect(client.isDead()).toBe(true)
-    // idle 回收后同一 key 再 acquire 得到新实例。
     const revived = await manager.acquire(fakeDef(), root)
     expect(revived).not.toBe(client)
     await manager.disposeAll()

@@ -7,15 +7,12 @@ import { parseBoundedNumber } from '@/utils/format.js'
 
 interface CompactionPanelProps {
   compaction: Config['compaction']
-  /** 候选 provider 列表（用于压缩模型的 provider 下拉）。 */
   providers: ProviderConfig[]
-  /** 启用「压缩独立模型」时的默认 provider/model。 */
   defaultProvider: string
   defaultModel: string
   onCompactionChange: (patch: Partial<Config['compaction']>) => void
 }
 
-/** 上下文压缩配置：阈值/保留 token/中轮压缩，以及可选的独立压缩模型。 */
 function CompactionPanel({
   compaction,
   providers,

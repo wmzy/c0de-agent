@@ -7,9 +7,6 @@ interface AssistPanelProps {
   onAssistChange: (patch: Partial<NonNullable<Config['assist']>>) => void
 }
 
-/** 交互辅助（assist.*，oh-my-pi 口径迁移）：空输入预测 + 离场回顾。两项都默认
- *  关闭——每次触发都是一次额外计费的 LLM 请求（预测=每轮一次；回顾=空闲一次，
- *  时间线未新增时命中缓存不再计费），用户显式开启。 */
 function AssistPanel({ assist, onAssistChange }: AssistPanelProps) {
   const a = assist ?? { predictionEnabled: false, recapEnabled: false, recapIdleSeconds: 240 }
   return (

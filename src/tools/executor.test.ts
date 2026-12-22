@@ -148,10 +148,6 @@ describe('executeTool', () => {
     expect(result._tag).toBe('error')
   })
 
-  // 回归：ToolDef.timeout 声明但从未被执行——executeTool 直接 await 工具执行，
-  // websearch 声明 timeout:30_000 但后端 fetch 挂起时整个 agent run 无限期挂死
-  // （只有用户手动 abort 才能脱身）。声明必须兑现：超时中止并把派生 abort
-  // 信号传给工具，让底层 IO（fetch 等）随超时取消。
   it('enforces the declared tool timeout and aborts the underlying execution', async () => {
     let captured: AbortSignal | undefined
     const slow: ToolDef = {
@@ -163,7 +159,6 @@ describe('executeTool', () => {
       execute: async (_input, tctx) => {
         captured = tctx.abort
         return new Promise<ToolResult>((resolve) => {
-          // 模拟「挂起的 fetch」：仅当 abort 信号触发时才结束——不 abort 则永久挂起
           tctx.abort.addEventListener('abort', () => resolve({ _tag: 'success', output: 'late' }))
         })
       },
@@ -189,10 +184,6 @@ describe('executeTool', () => {
     expect(result).toEqual({ _tag: 'success', output: 'quick' })
   })
 
-  // 回归：插件声明的 timeout 超 32 位上限（2^31-1）时 Node 会把 setTimeout
-  // 延迟钳到 1ms——工具执行尚未开始就被「timed out after 2147488648ms」击毙，
-  // 每次调用恒定失败且错误信息谎报时长。声明应被钳制到可表示上限，快速完成
-  // 的工具照常成功。
   it('clamps a declared timeout above the 32-bit ceiling instead of failing instantly', async () => {
     const fast = makeTool(
       'fast',

@@ -1,17 +1,3 @@
-/**
- * CardEditDialog 标签作用域回归测试。
- *
- * 缺陷：卡片标签网格里每个标签都带一个「×」，点它会把这个标签从看板的
- * board.labels 里摘掉；保存时 updateBoard({labels}) 触发服务端「悬空引用清理」
- * （src/kanban/store.ts），把该 labelId 从**整块看板所有卡片**上删掉。
- * 实测：卡片甲里有 bug/ux，卡片乙里只有 bug；在「编辑卡片」弹窗里点 bug 的 ×
- * 并保存，卡片乙的 bug 也一起消失，且看板标签定义少了一条——弹窗标题只写着
- * 「编辑卡片」，用户无从预期跨卡片影响。
- *
- * 契约：本弹窗只表达「这张卡片带哪些标签」；标签定义的删除属于看板设置。
- * 因此 (1) 已持久化标签不渲染「×」；(2) 保存时发给 updateBoard 的 labels 恒为
- * 原 labels 的超集（只会多、不会少）。
- */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -25,7 +11,6 @@ vi.mock('@/services/kanban.js', () => ({
     updateCard: vi.fn(),
     deleteCard: vi.fn(),
   },
-  // 键 helper 与真实模块同形（失效路径断言用不到，但 import 必须可解析）
   kanbanKey: (projectId: string) => ['kanban', projectId],
   kanbanRootKey: () => ['kanban'],
 }))
@@ -69,7 +54,6 @@ describe('CardEditDialog 标签作用域', () => {
     vi.mocked(kanbanAPI.updateCard).mockResolvedValue({} as never)
     renderDialog(['lbl-bug', 'lbl-ux'])
 
-    // chip 主体是「本卡片带不带这个标签」的开关
     fireEvent.click(screen.getByRole('button', { name: 'bug' }))
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
@@ -77,7 +61,6 @@ describe('CardEditDialog 标签作用域', () => {
     expect(vi.mocked(kanbanAPI.updateCard).mock.calls[0]?.[2]).toMatchObject({
       labels: ['lbl-ux'],
     })
-    // 标签定义没变 → 不得触碰看板配置（触碰即触发全卡片的悬空引用清理）
     expect(kanbanAPI.updateBoard).not.toHaveBeenCalled()
   })
 
@@ -111,17 +94,8 @@ describe('CardEditDialog 标签作用域', () => {
   })
 })
 
-/**
- * 提交型弹窗的在飞关闭契约（Dialog 的 closeDisabled）。
- *
- * 缺陷：保存/删除请求在飞时按 Esc / 点 ✕ / 点「取消」都会卸载弹窗，而唯一的
- * 失败原因（「操作失败：…」）画在弹窗内部——PATCH 失败（409 列冲突 / 500 / 断连）
- * 时用户看到的是「弹窗自己关了」，读成已保存，卡片其实还是旧标题；删除路径同理，
- * 以为删了其实没删。与 BoardConfigDialog / CommitReviewDialog 同一口径。
- */
 describe('CardEditDialog 在飞期间不可关闭', () => {
   it('保存在飞时「取消」不关弹窗（失败原因不会被连带丢掉）', async () => {
-    // 永不 resolve：把请求固定在「在飞」
     vi.mocked(kanbanAPI.updateCard).mockImplementation(() => new Promise(() => {}))
     const onClose = vi.fn()
     renderDialog(['lbl-bug'], onClose)
@@ -133,7 +107,6 @@ describe('CardEditDialog 在飞期间不可关闭', () => {
     expect(cancel.disabled).toBe(true)
     fireEvent.click(cancel)
     expect(onClose).not.toHaveBeenCalled()
-    // 弹窗仍在：失败原因还有地方可画
     expect(screen.getByTestId('card-edit-overlay')).toBeTruthy()
   })
 
@@ -148,7 +121,6 @@ describe('CardEditDialog 在飞期间不可关闭', () => {
     expect(screen.getByRole('alert').textContent).toContain('卡片不存在')
     expect(screen.getByTestId('card-edit-overlay')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
-    // 失败后请求不再在飞 → 关闭键恢复可用
     expect((screen.getByRole('button', { name: '取消' }) as HTMLButtonElement).disabled).toBe(false)
   })
 })

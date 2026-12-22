@@ -1,5 +1,3 @@
-// filesystem 路由测试，对应 src/server/routes/filesystem.ts
-
 import { chmodSync, mkdirSync } from 'node:fs'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -16,7 +14,6 @@ let tempDir: string
 
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'fs-test-'))
-  // 创建测试目录结构
   await mkdir(join(tempDir, 'project-a'), { recursive: true })
   await mkdir(join(tempDir, 'project-b'), { recursive: true })
   await mkdir(join(tempDir, '.hidden'), { recursive: true })
@@ -54,7 +51,6 @@ describe('filesystem route', () => {
     const names = body.directories.map((d) => d.name)
     expect(names).toContain('project-a')
     expect(names).toContain('project-b')
-    // 隐藏目录不出现
     expect(names).not.toContain('.hidden')
   })
 
@@ -65,8 +61,6 @@ describe('filesystem route', () => {
     expect(body.directories.every((d) => !d.name.startsWith('.'))).toBe(true)
   })
 
-  // 回归：读不到的路径此前被吞成 200 + directories: []，选择器无法区分
-  // 「目录是空的」与「目录不存在」，把失败渲染成「（空）」。
   it('GET /browse 对不存在的路径报 404 而不是伪装成空目录', async () => {
     const { app } = await setup()
     const res = await app.request(`/browse?path=${encodeURIComponent(join(tempDir, 'nope'))}`)
@@ -83,7 +77,6 @@ describe('filesystem route', () => {
     chmodSync(locked, 0o000)
     try {
       const res = await app.request(`/browse?path=${encodeURIComponent(locked)}`)
-      // root 能读任何目录；非 root 下必须是 403 而不是空列表。
       if (process.getuid?.() === 0) return
       expect(res.status).toBe(403)
       const body = (await res.json()) as { error: { code: string } }
@@ -98,7 +91,6 @@ describe('filesystem route', () => {
     const res = await app.request('/browse?path=~')
     expect(res.status).toBe(200)
     const body = (await res.json()) as { path: string; directories: { name: string }[] }
-    // path 应展开为 home 目录
     expect(body.path).not.toBe('~')
     expect(body.path.startsWith('/')).toBe(true)
   })
@@ -129,7 +121,6 @@ describe('filesystem route', () => {
   })
 
   it('GET /search recursively matches deep directories', async () => {
-    // project-a/src/deep/nested
     await mkdir(join(tempDir, 'project-a', 'src', 'deep', 'nested'), { recursive: true })
     const { app } = await setup()
     const res = await app.request(
@@ -137,7 +128,6 @@ describe('filesystem route', () => {
     )
     expect(res.status).toBe(200)
     const body = (await res.json()) as { items: string[] }
-    // 命中深层目录（相对路径）
     expect(body.items.some((p) => p.includes('nested'))).toBe(true)
     expect(body.items.some((p) => p.includes('src/deep/nested'))).toBe(true)
   })
@@ -149,14 +139,12 @@ describe('filesystem route', () => {
     const { app } = await setup()
     const res = await app.request(`/search?directory=${encodeURIComponent(tempDir)}&q=src`)
     const body = (await res.json()) as { items: string[] }
-    // 命中 real，但不出现 node_modules/.git 内部
     expect(body.items.some((p) => p.includes('real'))).toBe(true)
     expect(body.items.every((p) => !p.includes('node_modules'))).toBe(true)
     expect(body.items.every((p) => !p.includes('.git'))).toBe(true)
   })
 
   it('GET /search respects limit', async () => {
-    // 创建 6 个匹配目录，limit=3 截断
     for (const name of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6']) {
       await mkdir(join(tempDir, 'project-a', name), { recursive: true })
     }
@@ -167,7 +155,6 @@ describe('filesystem route', () => {
   })
 
   it('GET /search rejects garbage limit instead of honoring its digits', async () => {
-    // 4 个匹配目录；limit=2abc 的 parseInt 会折成 2 静默截断——垃圾参数应回落默认上限。
     for (const name of ['zz1', 'zz2', 'zz3', 'zz4']) {
       await mkdir(join(tempDir, 'project-a', name), { recursive: true })
     }
@@ -190,10 +177,6 @@ describe('filesystem route', () => {
   })
 })
 
-// 回归：walk 守卫是 `depth > maxDepth`——到达第 N 层的 walk 仍会处理其条目，
-// 把第 N+1 层目录推入结果（maxDepth=1 实测返回 ['a','a/b']）。守卫语义与
-// 「限深 N」契约差一层：深层目录多一层意味着每次多一层 readdir（目录自动补全
-// 在深层树上多遍历一整层，结果也越界）。修复后第 N 层是收集的最后一级。
 describe('searchDirectories 深度上限', () => {
   it('maxDepth=N 只收集到第 N 层目录', async () => {
     const root = join(tempDir, 'deep')

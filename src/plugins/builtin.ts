@@ -1,4 +1,3 @@
-// src/plugins/builtin.ts
 import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { activatePlugin } from './lifecycle.js'

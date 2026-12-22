@@ -7,7 +7,6 @@ interface ToolsPanelProps {
   onToolsChange: (patch: Partial<Config['tools']>) => void
 }
 
-/** 工具配置：启用 / 禁用工具名（逗号分隔）。 */
 function ToolsPanel({ tools, onToolsChange }: ToolsPanelProps) {
   return (
     <div className={section}>

@@ -6,8 +6,6 @@ import type { Message, MessageContent } from '../shared/types/message.js'
 import { createAdvisorRuntime } from './runtime.js'
 import type { AdvisorNote } from './types.js'
 
-/** fire-and-forget 链冲刷：onTurnEnd 同步返回，微任务链在两个 macrotask
- *  之内必然 settle（串行链无真实定时器）。 */
 function settle(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0))
 }
@@ -36,7 +34,6 @@ interface CapturedCall {
 
 const EMPTY_RESULT: MemoryToolCallResult = { toolCalls: [], finishReason: 'stop' }
 
-/** 结果队列 fake：每次调用弹出一条返回值（耗尽后复用末条）；记录收到的 input/config。 */
 function llmQueue(results: (MemoryToolCallResult | Error)[]) {
   const calls: CapturedCall[] = []
   let index = 0
@@ -47,7 +44,6 @@ function llmQueue(results: (MemoryToolCallResult | Error)[]) {
     index += 1
     if (result instanceof Error) throw result
     if (result) return result
-    // 队列耗尽且末条是 Error：静默空结果（审查失败路径已被覆盖测试）。
     for (let i = results.length - 1; i >= 0; i--) {
       const r: MemoryToolCallResult | Error = results[i] as MemoryToolCallResult | Error
       if (!(r instanceof Error)) return r
@@ -93,7 +89,7 @@ describe('createAdvisorRuntime', () => {
       adviseResult([
         { note: 'concrete concern about error handling' },
         { note: 'invalid severity falls back', severity: 'urgent' },
-        { note: 'Looks good.' }, // 噪声：不注入
+        { note: 'Looks good.' },
         { note: 'real blocker here', severity: 'blocker' },
       ]),
     ])
@@ -110,7 +106,6 @@ describe('createAdvisorRuntime', () => {
       { note: 'invalid severity falls back', severity: 'nit' },
       { note: 'real blocker here', severity: 'blocker' },
     ])
-    // 输入文本：增量块 + 工作目录 + turn 结束状态
     expect(calls[0]?.input).toContain('please fix the bug')
     expect(calls[0]?.input).toContain('Working directory: /repo')
     expect(calls[0]?.input).toContain('The turn has ended')
@@ -147,7 +142,6 @@ describe('createAdvisorRuntime', () => {
     runtime.onTurnEnd({ sessionId: 's1', cwd: '/r', messages: [msg('first')], willContinue: false })
     await settle()
     expect(notes).toEqual([])
-    // 首趟失败不拖垮后续审查
     runtime.onTurnEnd({
       sessionId: 's1',
       cwd: '/r',
@@ -183,7 +177,7 @@ describe('createAdvisorRuntime', () => {
       willContinue: false,
     })
     await settle()
-    expect(order).toEqual(['first-start']) // 第二趟仍在等第一趟
+    expect(order).toEqual(['first-start'])
     releaseFirst?.()
     await settle()
     await settle()
@@ -210,7 +204,7 @@ describe('createAdvisorRuntime', () => {
       willContinue: false,
     })
     await settle()
-    expect(notes).toEqual([{ note: 'hard blocker', severity: 'blocker' }]) // nit 被冷却
+    expect(notes).toEqual([{ note: 'hard blocker', severity: 'blocker' }])
     runtime.onTurnEnd({
       sessionId: 's1',
       cwd: '/r',
@@ -233,7 +227,6 @@ describe('createAdvisorRuntime', () => {
     runtime.onTurnEnd({ sessionId: 's1', cwd: '/r', messages: [msg('x')], willContinue: false })
     await settle()
     expect(calls[0]?.model).toEqual({ provider: 'reviewer', model: 'strong-model' })
-    // config 原样透传：不再伪造 memory.sharpshooter 视图。
     expect(calls[0]?.config.memory).toBeUndefined()
 
     const { llmCall: llm2, calls: calls2 } = llmQueue([adviseResult([])])

@@ -9,7 +9,6 @@ const SELECTION_KEY = 'c0de-agent:modelSelection'
 const AGENT_KEY = 'c0de-agent:selectedAgent'
 const TOOLS_KEY = 'c0de-agent:enabledTools'
 
-/** 按项目分桶的存储键；旧全局键做回退迁移（项目首次打开沿用全局选择一次）。 */
 function selectionKey(projectId?: string): string {
   return projectId ? `${SELECTION_KEY}:${projectId}` : SELECTION_KEY
 }
@@ -22,21 +21,16 @@ function toolsKey(projectId?: string): string {
   return projectId ? `${TOOLS_KEY}:${projectId}` : TOOLS_KEY
 }
 
-/** 读取持久化的模型选择（项目键优先，旧全局键回退一次做迁移）；JSON 损坏/无记录
- *  → 默认空选择。初始化与切项目重载共用同一读取口径——此前两份内联副本，
- *  全局键回退只有初始化那份有，切项目路径静默少一次回退。 */
 function readSelection(projectId?: string): ModelSelection {
   const saved = storageGet(selectionKey(projectId))
   const fallback = saved ?? storageGet(SELECTION_KEY)
   if (fallback) {
     const parsed = parseStoredJson<ModelSelection>(fallback)
-    // JSON 损坏（parsed 为 null）回退到默认值
     if (parsed) return parsed
   }
   return { provider: '', model: '' }
 }
 
-/** 读取持久化的工具白名单；null = 未显式选择（缺记录/JSON 损坏/形状违规）。 */
 function readTools(projectId?: string): Set<string> | null {
   const raw = storageGet(toolsKey(projectId))
   const parsed = parseStoredJson<unknown>(raw)
@@ -44,23 +38,11 @@ function readTools(projectId?: string): Set<string> | null {
   return new Set(parsed)
 }
 
-/** 读取持久化的 agent 名（项目键优先，旧全局键回退）。 */
 function readAgent(projectId?: string): string {
   return storageGet(agentKey(projectId)) ?? storageGet(AGENT_KEY) ?? 'default'
 }
 
-/**
- * Composer 的默认 model 选择与启用工具白名单状态。
- * ChatSession（已有会话）与 DraftSession（草稿新会话）共用，避免重复实现默认值校正逻辑。
- *
- * P2：model/agent 选择按项目分桶持久化——此前全局单键，项目 A 切的模型泄漏到项目 B。
- * 旧全局键作为首访回退（迁移后写项目键，全局键不再更新）。
- *
- * 校正规则：defaultProvider 可能是 protocol 名（如 openai-compat），直传后端会 NoRoute；
- * 故不在已配置列表时回退首个已配置 provider。model 取 config.defaultModel。
- */
 export function useComposerDefaults(projectId?: string) {
-  // P1-1：按项目读取配置——defaultModel/默认 provider 来自该项目合并配置。
   const { config } = useConfig(projectId)
   const { data: providersData } = useQuery({
     ...providersQueryOptions(projectId),
@@ -69,8 +51,6 @@ export function useComposerDefaults(projectId?: string) {
 
   const providers = providersData?.providers ?? []
   const [selection, setSelection] = useState<ModelSelection>(() => readSelection(projectId))
-  // 用户是否在本次项目会话中操作过模型选择（输入/点选/切换 provider）。
-  // 校正逻辑只作用于「未操作过」的选择值（持久化恢复/默认填充），避免与自由输入互搏。
   const selectionTouchedRef = useRef(false)
   const setAndPersistSelection = useCallback(
     (v: ModelSelection) => {
@@ -81,7 +61,6 @@ export function useComposerDefaults(projectId?: string) {
     [projectId],
   )
 
-  /** 程序化校正/默认填充：同样落盘，但不视为用户操作（后续校正仍可继续）。 */
   const applyCorrectedSelection = useCallback(
     (v: ModelSelection) => {
       storageSet(selectionKey(projectId), JSON.stringify(v))
@@ -89,16 +68,12 @@ export function useComposerDefaults(projectId?: string) {
     },
     [projectId],
   )
-  // P1-6：启用工具白名单按项目持久化——此前纯组件状态，切换会话/刷新
-  // 静默回滚为「全部启用」。安全相关状态的无提示回滚比偏好丢失更危险。
-  // null = 未显式选择（后端默认集）；Set = 显式选择（含空集 = 全禁用）。
   const [enabledTools, setEnabledToolsState] = useState<Set<string> | null>(() =>
     readTools(projectId),
   )
   const setEnabledTools = useCallback(
     (v: Set<string> | null) => {
       setEnabledToolsState(v)
-      // 存储不可用（隐私模式等）时降级：本次会话内仍生效
       if (v === null) storageRemove(toolsKey(projectId))
       else storageSet(toolsKey(projectId), JSON.stringify(Array.from(v)))
     },
@@ -110,10 +85,6 @@ export function useComposerDefaults(projectId?: string) {
     setAgentNameState(name)
   }
 
-  // P1-6/P2：切换项目时重载该项目的持久化选择（selection/enabledTools/agentName）。
-  // ChatPage 在项目间导航时组件实例复用，不重载会让上一个项目的工具白名单
-  // 泄漏到当前项目（安全相关状态跨项目串味）。
-  // P1-2：重载后的选择来自持久化/默认值（非用户操作），允许后续默认值校正。
   useEffect(() => {
     selectionTouchedRef.current = false
     setSelection(readSelection(projectId))
@@ -121,13 +92,6 @@ export function useComposerDefaults(projectId?: string) {
     setAgentNameState(readAgent(projectId))
   }, [projectId])
 
-  // P1-2：默认值校正（provider 与 model 都要校正，此前只校正 provider）：
-  // - provider：选择值/defaultProvider 不在已配置列表时回退首个已配置 provider；
-  // - model：所选 provider 在 config 中声明了模型清单、且当前模型不在其中
-  //   （典型首跑：defaultModel 仍是默认 'gpt-4o'，用户只配置了 Anthropic）→
-  //   回退清单首项；未声明清单的 provider（自建网关）保持自由输入原值。
-  // 仅在「用户未操作过」时校正（持久化恢复/默认填充）；用户输入期间不干预。
-  // providersData 缺失（列表加载中）时跳过，避免用空列表误清持久化选择。
   useEffect(() => {
     if (!providersData || selectionTouchedRef.current) return
     const def = providersData.defaultProvider

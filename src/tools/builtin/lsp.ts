@@ -1,10 +1,3 @@
-// lsp / lsp_rename 工具：把语言服务器能力（诊断/hover/定义/引用/符号/rename）
-// 暴露给 agent。协议与生命周期在 src/lsp/（client/manager/servers），本文件只做
-// 入参解析、symbol→列号定位、结果格式化与（rename 的）落盘。
-//
-// 定位口径：LSP 位置 0-based、character 为 UTF-16 code unit——JS string 原生即
-// UTF-16，行切分后 char 索引直用。symbol 匹配规则见 parseSymbolSpec/resolveSymbolPosition。
-
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, resolve } from 'node:path'
 import { loadConfig } from '../../core/config.js'
@@ -32,8 +25,6 @@ import { displayPath } from '../../shared/utils/path.js'
 import { errorMessage } from '../../shared/utils/string.js'
 import { fail, run } from './tool-result.js'
 
-// ── 常量 ──
-
 const LSP_ACTIONS = [
   'diagnostics',
   'definition',
@@ -44,7 +35,6 @@ const LSP_ACTIONS = [
   'status',
 ] as const
 type LspAction = (typeof LSP_ACTIONS)[number]
-/** definition/typeDefinition/references/hover 需要 file+line+symbol 三元组。 */
 const POSITION_ACTIONS: ReadonlySet<string> = new Set([
   'definition',
   'type_definition',
@@ -55,12 +45,9 @@ const POSITION_ACTIONS: ReadonlySet<string> = new Set([
 const DEFAULT_TIMEOUT_S = 30
 const MIN_TIMEOUT_S = 5
 const MAX_TIMEOUT_S = 120
-/** references 空结果/仅声明命中时的重试（服务器冷启动索引未就绪）。 */
 const REFERENCES_RETRIES = 2
 const REFERENCES_RETRY_DELAY_MS = 250
 const MAX_REFERENCE_RESULTS = 50
-/** 诊断新鲜度等待上限：独立于请求超时——从不 publish 的服务器不该让每次
- *  diagnostics 调用都等满 30s，10s 未采信即按「可能过期」返回缓存。 */
 const MAX_DIAGNOSTICS_WAIT_MS = 10_000
 
 const SEVERITY_NAMES: Record<number, string> = { 1: 'error', 2: 'warning', 3: 'info', 4: 'hint' }
@@ -93,7 +80,6 @@ const SYMBOL_KIND_NAMES: Record<number, string> = {
   26: 'TypeParameter',
 }
 
-/** timeout 秒 → 毫秒，clamp 到 [5,120]；缺省 30。 */
 function clampTimeoutMs(timeout: unknown): number {
   if (timeout === undefined || timeout === null) return DEFAULT_TIMEOUT_S * 1000
   const s = typeof timeout === 'number' ? timeout : Number(timeout)
@@ -101,25 +87,15 @@ function clampTimeoutMs(timeout: unknown): number {
   return Math.min(MAX_TIMEOUT_S, Math.max(MIN_TIMEOUT_S, s)) * 1000
 }
 
-// ── symbol → 列号定位 ──
-
 const BARE_IDENTIFIER_RE = /^[$A-Za-z_][\w$]*$/
 const IDENTIFIER_CHAR_RE = /[A-Za-z0-9_$]/
 
-/**
- * 解析 `name` / `name#N`：#N 表示该行第 N 次出现（1-based）。贪婪 `.+` 使
- * `#field#2` 解析为 symbol `#field`、occurrence 2（TS 私有字段名）。
- */
 function parseSymbolSpec(spec: string): { symbol: string; occurrence: number } {
   const m = spec.match(/^(.+)#(\d+)$/)
   if (!m) return { symbol: spec, occurrence: 1 }
   return { symbol: m[1] as string, occurrence: Math.max(1, Number.parseInt(m[2] as string, 10)) }
 }
 
-/**
- * symbol 在行内的全部匹配列号：裸标识符要求前后是词边界（`foo` 不匹配
- * `foobar`）；含非标识符字符（`obj.prop`、`#field` 等）退化为子串匹配。
- */
 function findSymbolMatchIndexes(lineText: string, symbol: string): number[] {
   if (symbol.length === 0) return []
   const wordMode = BARE_IDENTIFIER_RE.test(symbol)
@@ -140,7 +116,6 @@ function findSymbolMatchIndexes(lineText: string, symbol: string): number[] {
   return indexes
 }
 
-/** 读文件并把 symbol 定位到 0-based (line, character)。失败时抛带行内容的错。 */
 async function resolveSymbolPosition(
   absPath: string,
   line: number,
@@ -159,8 +134,6 @@ async function resolveSymbolPosition(
     throw new Error(`line ${line} is out of range: ${absPath} has ${lines.length} line(s)`)
   }
   const { symbol, occurrence } = parseSymbolSpec(symbolSpec)
-  // 大小写精确优先；精确无命中再放宽到大小写不敏感（toLowerCase 对代码内
-  // ASCII 标识符长度不变，索引可直接用于原文）。
   const exact = findSymbolMatchIndexes(lineText, symbol)
   const matches =
     exact.length > 0 ? exact : findSymbolMatchIndexes(lineText.toLowerCase(), symbol.toLowerCase())
@@ -176,9 +149,6 @@ async function resolveSymbolPosition(
   return { line0, character0: matches[occurrence - 1] as number }
 }
 
-// ── 输出格式化 ──
-
-/** ±1 行上下文（`    N | text`）；文件不可读返回 []（如已删除的定义位置）。 */
 async function contextLines(absPath: string, line0: number): Promise<string[]> {
   try {
     const lines = (await readFile(absPath, 'utf8')).split('\n')
@@ -199,7 +169,6 @@ async function formatLocation(loc: LspLocation, cwd: string): Promise<string> {
   return ctx.length > 0 ? `${head}\n${ctx.join('\n')}` : head
 }
 
-/** hover contents（string | MarkedString | MarkupContent | 数组）摊平为纯文本。 */
 function extractHoverText(contents: unknown): string {
   if (typeof contents === 'string') return contents
   if (Array.isArray(contents)) {
@@ -218,8 +187,6 @@ function symbolKindName(kind: unknown): string {
   return typeof kind === 'number' && SYMBOL_KIND_NAMES[kind] ? SYMBOL_KIND_NAMES[kind] : 'Unknown'
 }
 
-/** documentSymbol 结果扁平化：DocumentSymbol（有 selectionRange）按层级缩进，
- *  SymbolInformation（有 location）平铺；输出 `name kind line` 缩进树。 */
 function flattenSymbols(symbols: unknown, depth: number, out: string[]): void {
   if (!Array.isArray(symbols)) return
   for (const s of symbols) {
@@ -244,12 +211,10 @@ function severityName(sev: unknown): string {
   return typeof sev === 'number' && SEVERITY_NAMES[sev] ? SEVERITY_NAMES[sev] : 'info'
 }
 
-/** severity 缺省按 info（rank 3）参与排序。 */
 function severityRank(sev: unknown): number {
   return typeof sev === 'number' && sev >= 1 && sev <= 4 ? sev : 3
 }
 
-/** 按 severity（error>warning>info>hint）→ 位置 排序；range+source+message 去重。 */
 function sortDedupeDiagnostics(list: LspDiagnostic[]): LspDiagnostic[] {
   const seen = new Set<string>()
   const out: LspDiagnostic[] = []
@@ -285,8 +250,6 @@ function formatDiagnostics(list: LspDiagnostic[]): string[] {
   return out
 }
 
-// ── 服务器解析 ──
-
 type ServerTarget = { server: LspServerDef; workspaceRoot: string }
 
 function noServerMessage(servers: LspServerDef[], absPath: string): string {
@@ -302,10 +265,6 @@ function noServerMessage(servers: LspServerDef[], absPath: string): string {
   ].join('\n')
 }
 
-/**
- * 解析 absPath 可用的服务器：按扩展名匹配 + 二进制定位（node_modules/.bin
- * 优先，其次 PATH）。全缺失时抛带安装指引的错；每个 target 附 workspaceRoot。
- */
 async function acquireTargets(
   servers: LspServerDef[],
   absPath: string,
@@ -353,7 +312,6 @@ function positionParams(
   }
 }
 
-/** references 重试条件：空结果，或唯一命中即查询点自身（声明处）——多为索引未就绪。 */
 function isOnlyDeclarationSite(
   locations: LspLocation[],
   uri: string,
@@ -371,8 +329,6 @@ function isOnlyDeclarationSite(
     (e.line > pos.line0 || e.character >= pos.character0)
   )
 }
-
-// ── lsp 工具 ──
 
 const lspDescription = `Query language servers (LSP) for code intelligence.
 Provide the triple (file, line, symbol): line is 1-based; symbol is the text on that line — bare identifiers must match a whole word (foo does not match foobar), anything else matches as a substring; case-sensitive matches win over case-insensitive ones; append #N to pick the Nth occurrence on the line (name#2).
@@ -495,7 +451,6 @@ const lspTool: ToolDef = {
           : sections.join('\n\n')
       }
 
-      // 位置类 action：definition / type_definition / references / hover
       const pos = await resolveSymbolPosition(absPath, i.line as number, i.symbol as string)
       for (const { server, client } of targets) {
         const rec = await client.reconcileFromDisk(absPath)
@@ -549,7 +504,6 @@ function countBySeverity(list: LspDiagnostic[]): string {
     .join(', ')
 }
 
-/** references：空结果或仅声明命中时重试（服务器索引未就绪），间隔 250ms。 */
 async function queryReferences(
   client: LspClient,
   base: Record<string, unknown>,
@@ -591,9 +545,6 @@ function formatStatus(servers: LspServerDef[], cwd: string): string {
   return lines.join('\n')
 }
 
-// ── lsp_rename 工具 ──
-
-/** WorkspaceEdit → 按文件分组的文本编辑 + 不支持的资源操作列表。 */
 function flattenRenameEdits(edit: LspWorkspaceEdit): {
   byFile: Map<string, LspTextEdit[]>
   unsupported: string[]
@@ -623,7 +574,6 @@ function flattenRenameEdits(edit: LspWorkspaceEdit): {
   return { byFile, unsupported }
 }
 
-/** 从后往前按 range 应用编辑（UTF-16 char 索引直用；跨行编辑做行拼接）。 */
 function applyTextEditsToString(content: string, edits: LspTextEdit[]): string {
   const lines = content.split('\n')
   const sorted = edits
@@ -707,7 +657,6 @@ const lspRenameTool: ToolDef = {
         : resolve(ctx.cwd, i.file as string)
       const targets = await acquireTargets(servers, absPath)
       const pos = await resolveSymbolPosition(absPath, i.line as number, i.symbol as string)
-      // rename 用首个可用服务器（内置各服务器 fileTypes 无交集，多命中罕见）。
       const primary = targets[0] as (typeof targets)[number]
       const rec = await primary.client.reconcileFromDisk(absPath)
       const result = await primary.client.request(
@@ -749,7 +698,6 @@ const lspRenameTool: ToolDef = {
         const text = await readFile(path, 'utf8')
         await writeFile(path, applyTextEditsToString(text, edits), 'utf8')
       }
-      // 落盘后对每个改动文件 reconcile（编辑改变了磁盘内容，需 didChange 同步）。
       const resynced: string[] = []
       for (const path of byFile.keys()) {
         for (const server of pickServersForFile(servers, path)) {

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { costUsdForCall, type ModelCatalog, resolveModelCatalogEntry } from './model-catalog.js'
 
-/** Minimal injected catalog: resolver tests must not depend on the bundled
- *  generated data (which legitimately changes on every regeneration). */
 const testCatalog: ModelCatalog = {
   openai: {
     models: {
@@ -62,9 +60,6 @@ describe('resolveModelCatalogEntry provider matching', () => {
   })
 
   it('prefers the explicit provider id over the baseURL host', () => {
-    // Provider explicitly named anthropic on an OpenAI host: the id resolves to
-    // the anthropic bucket and the host alias is never consulted — so an
-    // openai-only model misses instead of being priced with OpenAI rates.
     expect(resolve('anthropic', 'gpt-4o', 'https://api.openai.com/v1')).toBeNull()
   })
 
@@ -100,9 +95,7 @@ describe('resolveModelCatalogEntry model matching', () => {
   })
 
   it('strips vendor prefixes (openrouter-style ids)', () => {
-    // openrouter bucket keys keep the `vendor/` prefix — exact hit
     expect(resolve('openrouter', 'anthropic/claude-sonnet-4-5')?.inputPricePerMTok).toBe(3)
-    // the same id sent to a vendor-direct provider — prefix stripped
     expect(resolve('anthropic', 'anthropic/claude-sonnet-4-5')?.inputPricePerMTok).toBe(3)
   })
 
@@ -126,7 +119,6 @@ describe('costUsdForCall precedence', () => {
       { inputTokens: 1000, outputTokens: 1000 },
       testCatalog,
     )
-    // configured: 0.002 + 0.008 = 0.01 — not the catalog's 2.5/10 per 1M
     expect(cost).toBeCloseTo(0.01, 10)
   })
 

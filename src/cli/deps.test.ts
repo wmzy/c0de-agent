@@ -53,11 +53,6 @@ describe('buildRegistryFromConfig', () => {
     }
   })
 
-  // 复现：config.json 手改/旧版/编辑器写入的畸形条目（null 条目、baseURL 非字符串）
-  // 在 CLI 侧无守卫——`p.name` 读 null 抛 TypeError、`p.baseURL.replace` 对数字抛
-  // TypeError，buildAgentDeps 直接调用本函数且无 try/catch：c0de chat / print / acp
-  // 启动即崩溃。server 侧同名实现有「畸形条目跳过」守卫（读取侧自愈兜底），
-  // 两处实现漂移——CLI 路径漏网。
   it('畸形条目（null / baseURL 非字符串）跳过而非击穿启动（与 server 侧同口径）', () => {
     expect(() =>
       buildRegistryFromConfig({ ...config, providers: [null] } as unknown as Config),
@@ -68,7 +63,6 @@ describe('buildRegistryFromConfig', () => {
         providers: [{ name: 'x', protocol: 'openai', apiKey: '', baseURL: 42 }],
       } as unknown as Config),
     ).not.toThrow()
-    // 合法条目仍照常注册（跳过畸形不得波及正常 provider）
     const reg = buildRegistryFromConfig(config)
     expect(resolveRoute(reg, 'demo', 'demo-model').route).toBeTruthy()
   })
@@ -103,7 +97,6 @@ describe('nonInteractiveSafeChecker', () => {
     )
     expect(res._tag).toBe('deny')
     if (res._tag !== 'deny') return
-    // 拒绝原因必须给出两条出路：加 -y 放行，或改用 serve 交互确认
     expect(res.reason).toContain('-y')
     expect(res.reason).toContain('serve')
     expect(res.reason).toContain('bash')

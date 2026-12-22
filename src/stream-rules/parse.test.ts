@@ -78,7 +78,6 @@ describe('parseStreamRule', () => {
     const result = parse('---\ncondition: "[unclosed"\n---\nb')
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toContain('正则非法')
-    // 多条件时任一非法也整条跳过
     expect(parse('---\ncondition:\n  - ok\n  - "(?P<x>bad)"\n---\nb').ok).toBe(false)
   })
 

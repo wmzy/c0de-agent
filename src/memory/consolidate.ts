@@ -1,10 +1,3 @@
-// 整合阶段：队列 delta → 三个决策文件的整文件重写。
-//
-// 到期检查（指数退避 clamp [1min, 6h]）→ bank 锁内读三文件现状 + 项目文档
-// （6000 token 上限）+ 全部队列 delta 按会话分组渲染 → 单次 LLM 调用强制
-// replace_memory_files 整文件重写 → 校验/脱敏/行数上限 → 原子应用 → 消费
-// delta 文件 → 写 state.json。apply 与 unlink 之间崩溃只是重投（整合幂等）。
-
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -42,24 +35,17 @@ import {
 
 const logger = getLogger('memory.consolidate')
 
-/** 项目文档（AGENTS.md/CLAUDE.md）进整合输入的近似 token 上限：
- *  只用于「已文档化 → 排除」判重，6000 token 足够覆盖开头约定部分。 */
 const PROJECT_DOC_TOKEN_LIMIT = 6000
 
-/** 单次整合回复的输出预算上限：三文件在 maxFileLines 行天花板下的完整重写。 */
 const CONSOLIDATION_MAX_TOKENS = 32_768
 
-/** prompt 塞满上下文时保底的最小输出预算。 */
 const MIN_CONSOLIDATION_MAX_TOKENS = 1024
 
-/** 工具 schema 与消息框架的固定补贴（本地 token 估算不含这些）。 */
 const PROMPT_FRAMING_TOKENS = 1024
 
-/** 整合失败后的重试退避上下限。 */
 const MIN_RETRY_BACKOFF_MS = 60_000
 const MAX_RETRY_BACKOFF_MS = 6 * 60 * 60_000
 
-/** replace_memory_files 工具的 JSON Schema（整合的唯一出口）。 */
 export const REPLACE_MEMORY_FILES_TOOL: ChatTool = {
   name: 'replace_memory_files',
   description:
@@ -96,7 +82,6 @@ interface ReplacementFile {
   content: string
 }
 
-/** 队列 delta 按会话分组渲染进整合输入：会话最旧在前，组内按 ts 升序。 */
 export function renderSessions(groups: readonly SharpshooterSessionDeltas[]): string {
   return [...groups]
     .sort((a, b) => (a.deltas[0]?.delta.ts ?? 0) - (b.deltas[0]?.delta.ts ?? 0))
@@ -122,16 +107,12 @@ export function renderSessions(groups: readonly SharpshooterSessionDeltas[]): st
     .join('\n\n')
 }
 
-/** 自上次成功以来的连续失败数；早于上次成功的错误是陈旧记录，不计数。 */
 export function consecutiveFailures(state: SharpshooterState): number {
   const error = state.lastError
   if (!error || error.at < state.lastConsolidatedAt) return 0
   return error.failures ?? 1
 }
 
-/** 非强制整合最早可跑的时刻：上次成功 + interval；连续失败后再叠加
- *  interval×2^(failures-1) 的退避（clamp [1min, 6h]）——失败的 bank 不会
- *  每个调度 tick 都把全部输入重发一遍。 */
 export function nextConsolidationAt(state: SharpshooterState, intervalMinutes: number): number {
   const intervalMs = Math.max(0, intervalMinutes) * 60_000
   const next = state.lastConsolidatedAt + intervalMs
@@ -144,8 +125,6 @@ export function nextConsolidationAt(state: SharpshooterState, intervalMinutes: n
   return Math.max(next, state.lastError.at + backoffMs)
 }
 
-/** 按模型能力与 prompt 体量算输出预算：min(32k, maxOutput, 上下文剩余)，
- *  下限 1024；上下文预留按估算 +10% + 1024 框架补贴（本地估算 ≠ 模型分词）。 */
 export function consolidationMaxTokens(
   caps: { contextWindow: number; maxOutput: number },
   promptTokens: number,
@@ -159,28 +138,23 @@ export function consolidationMaxTokens(
   return Math.max(MIN_CONSOLIDATION_MAX_TOKENS, budget)
 }
 
-/** 近似 token 截断（omp 口径：token≈4 字符，省略号计入上限；CJK 下偏保守
- *  即安全）。切片经共享 truncateHead 收进安全边界，不拆代理对。 */
 export function truncateApproxTokens(text: string, tokenLimit: number): string {
   return truncateHead(text, Math.max(0, tokenLimit * 4), '…')
 }
 
-/** 运行一次整合（到期检查 + 全流程）。返回结构化结果，绝不向调用方抛错——
- *  失败一律落进 state.lastError 供退避与诊断。 */
-export async function runConsolidation(opts: {
+type ConsolidationOptions = {
   registry: Registry
   config: MemoryLlmConfig
   memoriesRoot: string
   cwd: string
   force?: boolean
-  /** 依赖注入（测试 fake）；缺省走真实 LLM。 */
   llmCall?: MemoryLlmCall
-  /** 成功应用后的回调（backend 借此失效注入缓存）。 */
   onApplied?: () => void
-  /** 整合调用的用量回调（侧信道记账）。 */
   onUsage?: LlmUsageListener
   signal?: AbortSignal
-}): Promise<ConsolidationResult> {
+}
+
+export async function runConsolidation(opts: ConsolidationOptions): Promise<ConsolidationResult> {
   try {
     await fs.mkdir(bankDir(opts.memoriesRoot, opts.cwd), { recursive: true })
   } catch (error) {
@@ -196,17 +170,7 @@ export async function runConsolidation(opts: {
   }
 }
 
-async function consolidateLocked(opts: {
-  registry: Registry
-  config: MemoryLlmConfig
-  memoriesRoot: string
-  cwd: string
-  force?: boolean
-  llmCall?: MemoryLlmCall
-  onApplied?: () => void
-  onUsage?: LlmUsageListener
-  signal?: AbortSignal
-}): Promise<ConsolidationResult> {
+async function consolidateLocked(opts: ConsolidationOptions): Promise<ConsolidationResult> {
   const { memoriesRoot, cwd } = opts
   const settings = resolveMemorySettings(opts.config)
   const state = readState(memoriesRoot, cwd)
@@ -220,7 +184,6 @@ async function consolidateLocked(opts: {
 
     const groups = await listDeltas(memoriesRoot, cwd)
     if (groups.length === 0) {
-      // 空队列也推进窗口：否则队列恒空的 bank 每 tick 都重跑到期检查。
       await writeState(memoriesRoot, cwd, { ...state, lastConsolidatedAt: Date.now() })
       return { ran: false, reason: 'empty' }
     }
@@ -314,8 +277,6 @@ function isMemoryFileName(value: unknown): value is SharpshooterMemoryFile {
   )
 }
 
-/** 整合输出的严格校验：恰好一次 replace_memory_files、名字合法且不重复、
- *  content 逐文件脱敏、行数不超上限、全空输出拒绝清空非空记忆。 */
 export function parseReplacementFiles(
   toolCalls: readonly { name: string; arguments: unknown }[],
   currentFiles: Readonly<Record<SharpshooterMemoryFile, string>>,
@@ -363,7 +324,6 @@ export function parseReplacementFiles(
   return files
 }
 
-/** 原子应用：先写同目录临时文件再 rename，读侧任何时刻看到的都是完整旧/新文件。 */
 async function applyReplacementFiles(
   dir: string,
   files: readonly ReplacementFile[],
@@ -395,7 +355,6 @@ async function recordConsolidationError(
       lastError: { at: Date.now(), message, failures: consecutiveFailures(state) + 1 },
     })
   } catch (error) {
-    // 原始整合错误比二次写 state 失败更有诊断价值，只留日志。
     logger.warn(`consolidation error state write failed: ${errorMessage(error)}`)
   }
 }

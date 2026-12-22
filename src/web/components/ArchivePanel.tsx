@@ -106,15 +106,11 @@ const TYPE_LABEL: Record<CompactionArchive['archiveType'], string> = {
   clear: '清空',
 }
 
-/** 归档条目 → 可读文本（role + 内容摘要；工具调用/结果转 JSON 片段）。 */
 function entryToText(entry: SessionEntry): { role: string; text: string } {
   if ('_tag' in entry) {
-    // compaction/squash/branch_summary 带 summary；steering 带 content。
     if ('summary' in entry) return { role: entry._tag, text: entry.summary }
     return { role: entry._tag, text: entry.content }
   }
-  // Message：content 是判别联合，按 _tag 收敛到各 part 的可读文本
-  //（tool_result 部分此前被宽松类型的 tool 分支吞掉，只显示 input，从不显示 output）。
   const text = entry.content
     .map((part) => {
       switch (part._tag) {
@@ -136,7 +132,6 @@ function entryToText(entry: SessionEntry): { role: string; text: string } {
   return { role: entry.role, text }
 }
 
-/** 会话归档面板：compaction/squash/shake/clear 的原始内容浏览与搜索（只读）。 */
 export function ArchivePanel({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState<string | null>(null)
@@ -159,9 +154,6 @@ export function ArchivePanel({ sessionId, onClose }: { sessionId: string; onClos
       />
       <div className={list}>
         {isLoading ? <div className={empty}>加载中…</div> : null}
-        {/* 拉不到 ≠ 没有：此前失败与空态合并成「暂无归档」，用户据此认定
-            /clear、Shake、压缩的历史内容丢了（实测注入 500，稳定显示这句）。
-            与 RecycleBin / KanbanView 同一套三段式：标题 + 后端原因 + 重试。 */}
         {isError ? (
           <LoadError
             center
@@ -173,11 +165,6 @@ export function ArchivePanel({ sessionId, onClose }: { sessionId: string; onClos
           />
         ) : null}
         {!isLoading && !isError && archives.length === 0 ? (
-          // 「搜不到」与「没有归档」是两件事：搜索无命中时此前渲染的是空态那句
-          // 「暂无归档（/clear、Shake、压缩产生的内容会保留在这里）」——用户刚在
-          // 列表里看到两条归档，输入一个不存在的词就被告诉「暂无归档」，只会认定
-          // 历史内容已经被清了，进而去翻备份。与侧栏会话搜索 / 回收站搜索 /
-          // 文件面板同口径：有查询词时说的是「没有匹配」。
           q.trim() ? (
             <div className={empty} data-testid="archive-no-match">
               {`没有匹配「${q.trim()}」的归档`}

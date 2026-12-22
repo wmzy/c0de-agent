@@ -32,18 +32,12 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          # OIDC trusted publishing：npm 通过 GITHUB_TOKEN 自动认证，无需 NPM_TOKEN。
-          # 需在 npmjs.com 包设置里把本仓库配为 trusted publisher（用户已配置 OIDC）。
 
       - run: pnpm install --frozen-lockfile
 
-      # 测试已在 ci.yml 的 PR/push 阶段覆盖；release 只需 build 产出 dist/ 后发布。
       - name: Build
         run: npm run build
 
-      # 发布产物必须包含前端（package.json files 含 dist-web；根路径服务该目录）。
-      # prepublishOnly 也会构建，这里显式执行保证 semantic-release 不触发 npm
-      # 生命周期时产物同样完整。
       - name: Build web (dist-web)
         run: pnpm build:web
 

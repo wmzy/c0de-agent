@@ -36,7 +36,6 @@ const EXT_LANG: Record<string, string> = {
   sql: 'sql',
 }
 
-/** 文件扩展名 → shiki 语言；未知返回 'text'。 */
 export function extToLang(filename: string): string {
   const ext = filename.split('.').pop()?.toLowerCase() ?? ''
   return EXT_LANG[ext] ?? 'text'

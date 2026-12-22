@@ -1,5 +1,3 @@
-// src/plugins/builtin.test.ts
-
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
 import { createRegistry as createLLMRegistry } from '../llm/registry.js'
@@ -86,7 +84,6 @@ describe('createWriteGuard', () => {
     registerPlugin(registry, createWriteGuard())
     await activatePlugin(registry, createWriteGuard(), services)
 
-    // Use a file we know exists: package.json
     await hookRunner.runHooks('tool:before', {
       tool: 'write',
       input: { path: 'package.json' },

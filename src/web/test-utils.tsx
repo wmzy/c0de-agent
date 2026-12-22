@@ -1,11 +1,62 @@
-// 共享测试辅助：QueryClient 工厂 + 带查询上下文的 render 包装。
-// 此前 6 个组件测试各持一份同形 renderWithClient 且已现漂移（AddProjectDialog
-// 版是裸 new QueryClient，失败用例吃默认 3 次重试；CommitButton 版漏配
-// mutations），收敛于此单一出处。需要自持 client 的用例（如 FilePreview 主动
-// invalidate 后观察重取）用 makeQueryClient 复用同一默认配置。
+import type { Config } from '@shared/types/config.js'
 import { QueryClient, type QueryClientConfig, QueryClientProvider } from '@tanstack/react-query'
 import { render } from '@testing-library/react'
 import type { ReactElement } from 'react'
+import { vi } from 'vitest'
+
+export const webTestConfig: Config = {
+  providers: [
+    {
+      name: 'sensenova',
+      protocol: 'openai-compat',
+      apiKey: 'sk-xxx',
+      baseURL: 'https://api.sensenova.cn/compatible-mode/v1',
+      models: {
+        'SenseChat-5': {},
+        'SenseChat-Vision': { enabled: true },
+        'SenseChat-Reasoning': { enabled: false },
+      },
+    },
+    {
+      name: 'openai',
+      protocol: 'openai',
+      apiKey: 'sk-oai',
+      baseURL: 'https://api.openai.com/v1',
+      models: { 'gpt-4o': {} },
+    },
+  ],
+  defaultProvider: 'sensenova',
+  defaultModel: 'SenseChat-5',
+  roleRouting: {},
+  fallback: { enabled: false, maxRetries: 2, retryDelay: 1000 },
+  compaction: { enabled: true, threshold: 0.8, reserveTokens: 1000, keepRecentTokens: 500 },
+  tools: { enabled: ['*'], disabled: [] },
+  plugins: { enabled: [] },
+  mcpServers: [],
+  slashCommands: { enabled: ['*'] },
+  contextFiles: { enabled: true, extra: [] },
+  magicKeywords: { enabled: true, ultrathink: true, orchestrate: true, workflow: true },
+  lsp: { servers: {} },
+  toolMetrics: { enabled: true, threshold: 0.8, minSamples: 5 },
+  security: { authEnabled: false, allowedOrigins: [] },
+  websearch: { provider: 'auto' },
+  agents: { subagentConcurrency: 3 },
+  permission: { defaultMode: 'default' },
+  update: { enabled: false, intervalMs: 3_600_000, initialDelayMs: 10_000 },
+  usage: { monthlyBudgetUsd: 0 },
+  theme: 'light',
+}
+
+export function makeProviderApiMock() {
+  const providerAPI = { list: vi.fn() }
+  return {
+    providerAPI,
+    providersQueryOptions: (projectId?: string) => ({
+      queryKey: ['providers', projectId],
+      queryFn: () => providerAPI.list(projectId),
+    }),
+  }
+}
 
 export function makeQueryClient(overrides?: QueryClientConfig) {
   return new QueryClient({

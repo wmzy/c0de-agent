@@ -87,18 +87,15 @@ describe('queue', () => {
     const groups = await listDeltas(root, '/proj')
     expect(groups).toHaveLength(1)
     expect(groups[0]?.deltas).toHaveLength(1)
-    // 损坏文件仍在（留给人工检查），消费只删合法那枚。
     await consumeDeltas([join(dir, 'ok-session', '00000001-aaaa.json')])
     const rest = await listDeltas(root, '/proj')
     expect(rest).toHaveLength(0)
     const { readdirSync, existsSync } = await import('node:fs')
     expect(existsSync(join(dir, 'ok-session', '00000002-bbbb.json'))).toBe(true)
-    // 会话目录掏空后被清掉。
     expect(readdirSync(join(dir, 'ok-session'))).toHaveLength(1)
   })
 
   it('sanitizeSessionId 剥路径敌对字符并兜底空串', () => {
-    // 连续非法字符折叠为单个 '-'（与 omp 口径一致）。
     expect(sanitizeSessionId('abc/../../etc')).toBe('abc-etc')
     expect(sanitizeSessionId('---')).toBe('session')
     expect(sanitizeSessionId('uuid-123_ABC')).toBe('uuid-123_ABC')
@@ -110,7 +107,6 @@ describe('state', () => {
     expect(readState(root, '/proj')).toEqual({ v: 1, lastConsolidatedAt: 0 })
     await writeState(root, '/proj', { v: 1, lastConsolidatedAt: 42 })
     expect(readState(root, '/proj').lastConsolidatedAt).toBe(42)
-    // 损坏 state 回退 epoch。
     writeFileSync(join(bankDir(root, '/proj'), 'state.json'), 'nope')
     expect(readState(root, '/proj')).toEqual({ v: 1, lastConsolidatedAt: 0 })
   })
@@ -131,13 +127,11 @@ describe('bank lock', () => {
   it('不同名锁互不干扰；超龄锁可被偷走', async () => {
     const learn = await acquireBankLock(root, '/proj', 'learn')
     expect(learn).not.toBeNull()
-    // consolidate 锁与 learn 锁是两个文件。
     const consolidate = await acquireBankLock(root, '/proj', 'consolidate')
     expect(consolidate).not.toBeNull()
     await learn?.release()
     await consolidate?.release()
 
-    // 手工放置 11 分钟前的超龄锁文件（写者崩溃遗留）→ 可被偷走。
     const stalePath = join(bankDir(root, '/proj'), 'consolidate.lock')
     writeFileSync(stalePath, 'dead-pid')
     const old = new Date(Date.now() - 11 * 60_000)

@@ -11,7 +11,6 @@ import { catalogAPI, catalogProviderModelsKey, catalogProvidersKey } from '@/ser
 import { inputStyle } from '@/styles/tokens.js'
 import { messageOf } from '@/utils/errors.js'
 
-/** 只声明调参量（宽/内边距/字号/focus）；边框/圆角/背景/文字色来自 inputStyle。 */
 const searchBar = css`
   width: 100%;
   padding: 8px 10px;
@@ -68,8 +67,6 @@ const modelCount = css`
   padding: 2px 8px;
   border-radius: 10px;
 `
-
-/** 读取失败的整段占位收敛在 LoadErrorNotice（stacked 变体）。 */
 
 const actions = css`
   display: flex;
@@ -150,14 +147,12 @@ const catalogItemHead = css`
   margin-bottom: 8px;
 `
 
-/** 「选中项被搜索过滤掉但仍有效」的说明行。 */
 const keptSelection = css`
   margin-top: 6px;
   font-size: 12px;
   color: var(--haze-color-text-secondary);
 `
 
-/** 根据 models.dev 的 npm 字段推断 protocol。 */
 function npmToProtocol(npm?: string): ProviderProtocol {
   if (!npm) return 'openai-compat'
   if (npm.includes('anthropic')) return 'anthropic'
@@ -166,8 +161,6 @@ function npmToProtocol(npm?: string): ProviderProtocol {
   return 'openai-compat'
 }
 
-/** 把 models.dev 的 CatalogModel 映射为 ModelOverride（capabilities 供 registry 使用）。
- *  models.dev cost 单位是 $/1M tokens，转换为 costPer1k（$/1k tokens）。 */
 function toModelOverride(m: CatalogModel): ModelOverride {
   return {
     ...(m.context > 0 ? { contextWindow: m.context } : {}),
@@ -180,7 +173,6 @@ function toModelOverride(m: CatalogModel): ModelOverride {
   }
 }
 
-/** 把选中的 catalog provider 转成 ProviderConfig，附带模型 capabilities。 */
 function toProviderConfig(p: CatalogProvider, models: CatalogModel[]): ProviderConfig {
   const config: ProviderConfig = {
     name: p.name,
@@ -196,11 +188,9 @@ function toProviderConfig(p: CatalogProvider, models: CatalogModel[]): ProviderC
 
 type ProviderCatalogDialogProps = {
   onClose: () => void
-  /** 选中 provider 后回调（通常用于追加到 config.providers）。 */
   onSelect: (provider: ProviderConfig) => void
 }
 
-/** 「从 models.dev 目录选择 Provider」弹窗。 */
 export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDialogProps) {
   const [query, setQuery] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -224,7 +214,6 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
     error: modelsErr,
     refetch: refetchModels,
   } = useQuery({
-    // selectedId 为 null 时查询被 enabled 关住，占位段不影响缓存身份。
     queryKey: catalogProviderModelsKey(selectedId ?? ''),
     queryFn: () => catalogAPI.getProviderModels(selectedId ?? ''),
     enabled: !!selectedId,
@@ -241,22 +230,11 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
     )
   }, [providersData, query])
 
-  // 选中项从**完整列表**解析，而不是从搜索过滤后的列表：否则输入一个不包含它的
-  // 搜索词就把选中态静默作废——底部「选择此 Provider」无声禁用、右侧详情标题从
-  // Provider 名退化成裸 id、API/文档链接整块消失，而右侧内容还停留在旧 Provider 的
-  // 模型列表上，用户只会以为是自己没选中。搜索是「看什么」，选择是「要什么」，两者独立。
   const selectedProvider = providersData?.providers.find((p) => p.id === selectedId) ?? null
 
   const handleSelect = () => {
     if (!selectedProvider) return
-    // 模型清单读失败时不能按「零个模型」落盘：toProviderConfig 只在 models.length>0
-    // 时写 models 字段，于是会追加一个没有任何模型/capabilities/定价的 Provider——
-    // 用户以为「已按目录配置好」，实际这个 Provider 下什么都选不了、也无法补全。
-    // 失败必须挡住确认键并给出原因，而不是静默写进配置。
     if (modelsError) return
-    // 同理，**加载中**也不能落盘：模型清单还在飞时 modelsData 尚未到达，`?? []`
-    // 会把它当成「零个模型」，落一个空 capabilities 的 Provider。失败态已挡，加载
-    // 这一窗口此前没挡——右手边还在显示「加载模型列表…」，点确认就写进配置。
     if (modelsLoading || !modelsData) return
     onSelect(toProviderConfig(selectedProvider, modelsData.models))
     onClose()
@@ -292,8 +270,6 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
         data-testid="catalog-search"
       />
       {selectedProvider && !filtered.some((p) => p.id === selectedId) ? (
-        // 选中项被当前搜索词过滤掉时，列表里找不到它，但选择仍然有效——不说明的话
-        // 用户看到「确认」还是可点的会困惑「我到底选了什么」。
         <div className={keptSelection} data-testid="catalog-kept-selection">
           {`已选择「${selectedProvider.name}」，不受当前搜索影响`}
         </div>
@@ -303,9 +279,6 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
           {providersLoading ? (
             <div className={catalogHint}>加载中…</div>
           ) : providersError ? (
-            // 目录读失败此前渲染成 filtered.length===0 的「没有匹配「」的 Provider」——
-            // 把一次网络/500 失败说成「你搜的 Provider 不存在」，用户改搜索词、
-            // 重开弹窗都找不到原因。此处与设置页其余面板同口径：原因 + 重试。
             <LoadErrorNotice
               message={`Provider 目录加载失败：${messageOf(providersErr)}`}
               onRetry={() => void refetchProviders()}
@@ -313,8 +286,6 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
               testId="catalog-providers-error"
             />
           ) : filtered.length === 0 ? (
-            // 搜索无命中此前是一片空白，与「加载中…」视觉上无从区分，用户得不到
-            // 「确实没有这个 Provider」的反馈。
             <div className={catalogHint} data-testid="catalog-no-match">
               {`没有匹配「${query.trim()}」的 Provider`}
             </div>
@@ -346,8 +317,6 @@ export function ProviderCatalogDialog({ onClose, onSelect }: ProviderCatalogDial
           ) : modelsLoading ? (
             <div className={catalogHint}>加载模型列表…</div>
           ) : modelsError ? (
-            // 模型清单读失败此前渲染成「Provider 头部照常显示 + 模型区一片空白」，
-            // 且底部「选择此 Provider」仍可点——点了就把零模型的 Provider 写进配置。
             <LoadErrorNotice
               message={`模型列表加载失败：${messageOf(modelsErr)}`}
               onRetry={() => void refetchModels()}

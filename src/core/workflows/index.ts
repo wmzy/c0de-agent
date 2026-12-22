@@ -7,13 +7,4 @@ export type { WorkflowRegistry } from './registry.js'
 export { createAndPopulateRegistry, createWorkflowRegistry, reloadRegistry } from './registry.js'
 export { resolveWorkflow } from './resolve.js'
 export { executeWorkflow, workflowSessionTitle } from './runtime.js'
-export type {
-  WorkflowAgentResult,
-  WorkflowContext,
-  WorkflowEntry,
-  WorkflowMeta,
-  WorkflowModule,
-  WorkflowResult,
-  WorkflowSource,
-  WorkflowUtils,
-} from './types.js'
+export type * from './types.js'

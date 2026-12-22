@@ -24,7 +24,6 @@ describe('cliTokenAllowedPath — CLI 凭据的最小权限面', () => {
     ['/api/tools/confirm', true],
     ['/api/projects/from-directory', true],
     ['/api/projects/p1/trust', true],
-    // 前缀陷阱与越界路径
     ['/api/sessions-x', false],
     ['/api/chatbot', false],
     ['/api/permissions', false],

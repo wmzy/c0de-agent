@@ -87,10 +87,8 @@ describe('loadContext', () => {
       getRegistry: fakeRegistry,
       llmCall: llmReturning([]),
     })
-    // 注入缓存是模块级共享（同 root 同 bank），空/有内容两段用不同 bank 隔离。
     expect(await backend.loadContext('/proj-empty')).toBeNull()
 
-    // 新 backend 读有内容的 bank。
     writeBankFile('/proj', 'architecture.md', '## Decisions\n- Postgres over sqlite')
     writeBankFile('/proj', 'learned.md', '- Use biome formatting\n  - corrected twice')
     const fresh = createSharpshooterBackend(fakeConfig(), {
@@ -122,7 +120,6 @@ describe('loadContext', () => {
     )
     writeBankFile('/proj', 'style.md', 'x'.repeat(200))
     const text = await backend.loadContext('/proj')
-    // 10 token ≈ 40 字符：头 + 截断标记。
     expect(text).not.toBeNull()
     expect((text ?? '').length).toBeLessThanOrEqual(41)
     expect(text).toContain('…')
@@ -137,12 +134,9 @@ describe('注入缓存失效', () => {
       llmCall: llmReturning([EXTRACT_TOOL_CALL]),
     })
     expect(await backend.loadContext('/proj')).toBeNull()
-    // 缓存命中：外部写盘不可见（同进程失效只在 delta/整合路径触发）。
     writeBankFile('/proj', 'architecture.md', 'external write')
     expect(await backend.loadContext('/proj')).toBeNull()
 
-    // 提取入队 delta → 缓存失效。重算会看到外部写入的文件（失效即重算，
-    // 队列 delta 本身不进注入文本，等整合落到文件后才可见）。
     backend.startExtractor({
       sessionId: 's1',
       projectId: null,
@@ -155,7 +149,6 @@ describe('注入缓存失效', () => {
     const afterDelta = await backend.loadContext('/proj')
     expect(afterDelta).toContain('external write')
 
-    // 整合应用 → onApplied 失效 → 新文件内容可见。
     const consolidating = createSharpshooterBackend(fakeConfig(), {
       memoriesRoot: root,
       getRegistry: fakeRegistry,
@@ -211,7 +204,6 @@ describe('startExtractor', () => {
     })
     await backend.flushExtraction()
     expect(calls).toBe(1)
-    // 第二次提取照常发起（失败不粘住管线）。
     backend.startExtractor({
       sessionId: 's1',
       projectId: null,
@@ -240,7 +232,6 @@ describe('learn 工具', () => {
     const text = await backend.loadContext('/proj')
     expect(text).toContain('Use biome formatting (corrected twice)')
 
-    // 空 memory 拒绝。
     const bad = await tool.execute({ memory: '  ' }, { cwd: '/proj' } as Parameters<
       typeof tool.execute
     >[1])
@@ -265,7 +256,6 @@ describe('startScheduler', () => {
       getRegistry: fakeRegistry,
       llmCall: llm as unknown as MemoryLlmCall,
     })
-    // 预置：队列 1 条 delta + state 恒过期（lastConsolidatedAt=0）。
     await appendDelta(root, '/proj', {
       v: 1,
       kind: 'constraint',
@@ -276,11 +266,8 @@ describe('startScheduler', () => {
       sessionId: 's1',
       ts: 1,
     })
-    // 活跃 cwd 注册（loadContext 见过即注册）。
     await backend.loadContext('/proj')
 
-    // 真实定时器 + 5ms tick：到期整合是幂等的（成功后 5 分钟内不再到期），
-    // 多 tick 也不会重复打 LLM，断言稳定。
     const stop = startScheduler(backend, { intervalMs: 5 })
     await sleep(30)
     stop()
@@ -299,7 +286,6 @@ describe('startScheduler', () => {
       getRegistry: fakeRegistry,
       llmCall: llm as unknown as MemoryLlmCall,
     })
-    // 空队列 + state 记录「刚刚整合过」→ not_due。
     const { writeState } = await import('./storage.js')
     await writeState(root, '/proj', { v: 1, lastConsolidatedAt: Date.now() })
     await backend.loadContext('/proj')

@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fileAPI } from '@/services/file.js'
 
-/** 读最近一次 fetch 请求的 URL（fetch-fun 可能透传字符串或 URL 对象）。 */
 function lastFetchUrl(): string {
   const calls = vi.mocked(fetch).mock.calls
   const last = calls[calls.length - 1]?.[0]

@@ -1,13 +1,5 @@
 import { css } from '@linaria/core'
 
-// linaria v5: 每个全局选择器单独用 :global(...)，不嵌套 :global() { block }。
-// 设计令牌来自 haze-ui（--haze-color-* 等），由 main.tsx 挂载 spacing/typography/motion
-// 静态类、ThemeContext 切换 haze-colors__lightTheme/darkTheme 颜色类。
-//
-// 原生控件基础样式只作用于非 haze 控件（:not([class*='haze-'])）：haze 的
-// Input/Select/Textarea/Button 自带完整样式与焦点环，全局规则不再叠加。
-// 保留原生外观的领域控件（ModelSelector/DirectoryPicker 自由输入、配对码、
-// JsonConfigEditor 等）继续吃这套基础样式。
 const NATIVE = ':not([class*="haze-"])'
 
 export const globalStyle = css`

@@ -1,4 +1,3 @@
-// 交互辅助纯逻辑（core/assist.ts）：对话裁剪、prompt 构建、回复清洗。
 import { describe, expect, it } from 'vitest'
 import type { Message } from '../shared/types/message.js'
 import {

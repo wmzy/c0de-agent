@@ -1,10 +1,3 @@
-// 记忆配置解析（接线用单一出口）：config.memory → 收紧后的运行时设置。
-//
-// 不直接读 config.memory 的原因：DEFAULT_CONFIG 合并后理应有完整结构，但
-// 手改/旧版 config.json、测试自构 Config、部分覆写（只写 memory.backend）都会
-// 产生缺字段/非法值——提取/整合是后台 fire-and-forget 管线，任何一处 NaN 传播
-// 都会变成静默失效。这里集中兜底 + clamp，非法值回退默认。
-
 import type { Config, MemoryConfig } from '../shared/types/config.js'
 import { resolveModelOverride } from './llm-call.js'
 import { SHARPSHOOTER_MAX_FILE_LINES } from './types.js'
@@ -14,7 +7,6 @@ export interface SharpshooterSettings {
   minPromptLength: number
   injectionTokenLimit: number
   maxFileLines: number
-  /** 提取/整合模型覆盖；未设置回退 defaultProvider/defaultModel。 */
   model?: { provider: string; model: string }
 }
 
@@ -36,7 +28,6 @@ function positiveInt(value: unknown, fallback: number): number {
     : fallback
 }
 
-/** config.memory → 运行时设置（缺省/非法字段回退默认，backend 只认 'sharpshooter'）。 */
 export function resolveMemorySettings(config: Pick<Config, 'memory'>): MemorySettings {
   const memory = config?.memory as Partial<MemoryConfig> | undefined
   const raw = memory?.sharpshooter as Partial<MemorySettings['sharpshooter']> | undefined

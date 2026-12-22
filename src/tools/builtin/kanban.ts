@@ -1,17 +1,7 @@
-// kanban tool: project-scoped task board for agent collaboration.
-// Mirrors the todo tool's ToolDef pattern but persists to DB (per-project)
-// instead of in-memory session state. Agents can add, move, update, delete
-// tasks and view the full board — enabling human↔agent and agent↔agent
-// coordination via a shared kanban board.
-
 import type { JSONSchema } from '../../shared/types/base.js'
 import { KANBAN_PRIORITIES, type KanbanPriority } from '../../shared/types/kanban.js'
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 import { errorMessage, headChars } from '../../shared/utils/string.js'
-
-// =============================================================================
-// Types
-// =============================================================================
 
 type KanbanInput =
   | { op: 'view' }
@@ -34,11 +24,6 @@ type KanbanInput =
   | { op: 'move'; id: string; columnId: string; position?: number }
   | { op: 'delete'; id: string }
 
-// =============================================================================
-// Summary formatter
-// =============================================================================
-
-/** Priority display symbol for compact board summary. */
 const PRIORITY_SYMBOL: Record<KanbanPriority, string> = {
   high: '🔴',
   medium: '🟡',
@@ -69,7 +54,6 @@ function formatBoardSummary(
       const sym = PRIORITY_SYMBOL[card.priority] ?? ''
       lines.push(`  ${sym} [${shortId}] ${card.title}`)
       if (card.description) {
-        // headChars 内收切点：截断不落在 emoji 代理对中间产出孤立码元。
         const preview =
           card.description.length > 80 ? `${headChars(card.description, 77)}…` : card.description
         lines.push(`      ${preview}`)
@@ -78,8 +62,6 @@ function formatBoardSummary(
     if (cards.length === 0) lines.push('  (empty)')
   }
 
-  // P1 修复：历史幽灵卡片（列 id 不在当前列配置，旧版本脏数据）单独列出并附
-  // 完整 id——否则对 agent 完全不可见（且 Total 与列之和恒对不上），无法清理。
   const colIds = new Set(board.columns.map((c) => c.id))
   const orphans = board.cards.filter((c) => !colIds.has(c.columnId))
   if (orphans.length > 0) {
@@ -99,10 +81,6 @@ function formatBoardSummary(
   return lines.join('\n')
 }
 
-// =============================================================================
-// Schema
-// =============================================================================
-
 const kanbanParameters: JSONSchema = {
   type: 'object',
   description: 'Apply a single kanban board operation',
@@ -121,7 +99,6 @@ const kanbanParameters: JSONSchema = {
     },
     priority: {
       type: 'string',
-      // 枚举值与 store/REST 校验共用 KANBAN_PRIORITIES 单一来源（防三副本漂移）。
       enum: [...KANBAN_PRIORITIES],
       description: 'Priority level (for add, update)',
     },
@@ -139,13 +116,6 @@ const kanbanParameters: JSONSchema = {
   additionalProperties: false,
 }
 
-// =============================================================================
-// Tool definition
-// =============================================================================
-
-/** kanban tool: project-scoped task board for human↔agent collaboration.
- *  Permission: auto (operates on the project's kanban board, no system side effects).
- *  State persists in DB via ctx.kanbanStore (dependency-reversal, like todoState). */
 export const kanbanTool: ToolDef = {
   name: 'kanban',
   description: `Manage the project's shared kanban task board. 5 operations:
@@ -260,8 +230,6 @@ The board is shared across all sessions and agents in the same project — use i
       errors.push(errorMessage(e))
     }
 
-    // Errors are surfaced in output text (like todo tool) so the LLM can read
-    // and retry. Return success to avoid skewing tool metrics.
     const board = await store.getBoard()
     return {
       _tag: 'success',

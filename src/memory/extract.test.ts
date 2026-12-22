@@ -43,7 +43,6 @@ describe('extraction gate', () => {
   it('grapheme 计数而非 UTF-16 长度', () => {
     expect(countGraphemes('👍👍')).toBe(2)
     expect(countGraphemes('你好')).toBe(2)
-    // 8 个 emoji 按 .length 计 16，但 grapheme 只有 8 —— 不该过 16 门槛。
     expect(passesExtractionGate('👍'.repeat(8), 16)).toBe(false)
     expect(passesExtractionGate('👍'.repeat(16), 16)).toBe(true)
   })

@@ -1,5 +1,3 @@
-// src/web/components/TerminalPanel.tsx
-
 import { css } from '@linaria/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PaneSplitContainer } from '@/components/PaneSplitContainer.js'
@@ -9,27 +7,11 @@ import { lockBodyCursor, restoreBodyCursor } from '@/utils/drag-cursor.js'
 
 interface TerminalPanelProps {
   terminal: UseTerminalReturn
-  /** 新终端的默认工作目录（通常为项目 worktree）。未提供时使用服务端默认。 */
   cwd?: string
-  /** 当前项目 id：自动创建标记按项目重置（见下），切项目后面板打开时同样能建首个终端。 */
   projectId: string
-  /**
-   * cwd 拿不到时的失败原因（读取项目信息失败）与重试入口。
-   *
-   * cwd 为 undefined 有两种截然不同的来路：「项目信息还在加载」与「读取失败」，
-   * 此前共用同一种表现——面板不自动建首个终端、空态里的「新建终端」按钮随之消失
-   * （按 cwd 门控），只剩工具栏那个不显眼的 +。读失败时用户看到的是一个没有任何
-   * 说明的空面板：既不知道「项目目录没读到」，也没有重试入口。
-   *
-   * 刻意不禁用 + / 分屏：服务端在没拿到 cwd 时会按 projectId 回落到项目 worktree
-   * （src/server/routes/terminal.ts 的 P2-13），它们仍能建出正确目录的终端——那
-   * 正是失败时唯一可用的自救入口，堵掉它只会把「点一下就好」变成「无法操作」。
-   */
   cwdLoadError?: { message: string; retry: () => void } | null
 }
 
-// 面板外层：flex-shrink 允许在视口高度不足时收缩（正常 900px 视口无赤字、不影响布局），
-// min-height 兜底保证标签工具栏（36px 头 + 边框）永远不会被整行裁掉。
 const panelStyle = css`
   display: flex;
   flex-direction: column;
@@ -70,19 +52,6 @@ const tabsStyle = css`
   }
 `
 
-/**
- * 标签外壳：视觉上的「药丸」（背景/边框/圆角/hover/内边距都在这一层）。
- *
- * 之所以把样式从 role="tab" 元素本身挪到外层壳：关闭按钮此前是 role="tab"
- * 的**后代**（axe nested-interactive serious，WCAG 4.1.2 名不副实）——
- * tab 角色要求「选中即切换标签」，读屏会播报一个既非标签又非按钮的嵌套控件，
- * 且 tab 内可聚焦后代让「标签只占一个 Tab 停靠点」的 tablist 约定失效：
- * 实测键盘 Tab 到标签后下一停直接落到里面的「关闭终端标签」按钮上。
- *
- * 现在壳（role=presentation，只管视觉与点击）→ [role=tab 标签文本] +
- * [关闭按钮] 平级。关闭按钮仍是壳的子元素，hover/点击行为与几何完全不变，
- * 点击关闭钮 e.stopPropagation() 已在 handleCloseTab 里，不会误触发切标签。
- */
 const tabWrapStyle = css`
   display: inline-flex;
   align-items: center;
@@ -105,15 +74,6 @@ const tabWrapStyle = css`
   }
 `
 
-/**
- * 标签切换按钮：只装标签文本与分屏数徽标。
- *
- * 从 div 改成 button 后要显式清掉控件默认外观：全局 `:where(button)` 与
- * haze 控件基线给裸按钮加了 padding:8px 12px / min-height:44px，36px 高的
- * 标签栏里直接溢出（实测标签壳 46px vs 标签栏 36px，药丸被裁掉上下边缘）。
- * 这里把 padding/min-height/边框底色全部归零，高度由外壳的 flex 决定；
- * 背景与颜色继承外壳，hover 效果仍在外壳上。
- */
 const tabStyle = css`
   display: inline-flex;
   align-items: center;
@@ -267,8 +227,6 @@ const connectingStyle = css`
   font-size: 13px;
 `
 
-/** 空态里的「新建终端」：此前空区只有一句「终端未连接」。
- *  没有终端时并没有东西在连接，用户也不知道该做什么——面板里必须有行动点。 */
 const emptyNewBtnStyle = css`
   padding: 2px 10px;
   font: inherit;
@@ -285,13 +243,11 @@ const emptyNewBtnStyle = css`
   }
 `
 
-/** 恢复失败的原因行：与 connectingStyle 的次要色区分开，明确是错误而非空态。 */
 const restoreFailTextStyle = css`
   color: var(--haze-color-danger);
   font-size: 12px;
 `
 
-/** 新建/分屏失败条：贴在工具栏下方，已有关闭终端时也能看见（分屏失败就在这条路径上）。 */
 const createFailRowStyle = css`
   display: flex;
   align-items: center;
@@ -319,12 +275,6 @@ const createFailDismissStyle = css`
   }
 `
 
-/**
- * 分隔条尺寸调整的单一实现（此前拖拽 onMove 与键盘 onDividerKeyDown 两份手写，
- * 边界保护与最小 pane 约束各持一份已现漂移风险）。对 sizes 中相邻两 pane
- * （leftIdx / leftIdx+1）施加 deltaFraction（与 sizes 同单位，左增右减）；
- * 索引越界或任一侧低于 minFlex 时返回 null，调用方放弃本次调整。
- */
 function resizePair(
   sizes: number[],
   leftIdx: number,
@@ -343,34 +293,17 @@ function resizePair(
   return newSizes
 }
 
-/** 分隔条拖拽的发起参数。sizes 是按下时刻的 pane 尺寸快照：拖拽期间每次 onMove
- *  都从同一份快照叠加 delta——若读「已被本拖拽改写过的当前值」会越拖越快。 */
 interface DividerDrag {
   tabId: string
   leftIdx: number
   direction: SplitDirection
-  /** 按下时刻的指针位置（client 坐标），onMove 的 delta 相对它计算。 */
   startX: number
   startY: number
-  /** 分隔条所在容器的像素宽/高，像素位移 → flex 比例换算用。 */
   totalSize: number
   sizes: number[]
 }
 
-/**
- * 指针拖拽会话：面板高度与分屏分隔条两套拖拽共用的骨架——按下只把发起参数
- * 存进 state，document 的 pointermove/pointerup 监听与全局光标锁都挂在依赖该
- * state 的 effect 上，结束/卸载由 effect cleanup 摘除与恢复。
- *
- * 此前分隔条拖拽在事件处理器里直接 addEventListener、只在 onUp 移除（光标锁
- * 同样只在 onUp 恢复）：拖拽中组件卸载（终端关闭、路由切换）时监听器永久
- * 泄漏、全站光标停在 col/row-resize 且 user-select 永久禁用；高度拖拽的
- * effect 骨架（挂/摘监听 + 光标锁独立 cleanup）才是正本，收敛于此。
- * onMove/cursor 经 ref 取最新闭包，session 只作 effect 依赖——React 18 严格
- * 模式 effect 双挂载时 cleanup 先摘旧监听再重挂，幂等。
- */
 function usePointerDragSession<S>(opts: {
-  /** 拖拽期间锁定的全局光标（lockBodyCursor 的入参）。 */
   cursor: (session: S) => string
   onMove: (e: PointerEvent, session: S) => void
 }) {
@@ -393,15 +326,6 @@ function usePointerDragSession<S>(opts: {
   return setSession
 }
 
-/**
- * 终端面板：底部可拖拽调整高度的容器，支持多标签页和 VSCode 风格分屏。
- *
- * - 标签栏：切换 / 新建(+) / 关闭(×)
- * - 分屏：split 按钮在当前标签内创建新 pane（水平/垂直方向）
- * - pane 间可拖拽分隔条调整大小
- * - 高度拖拽：上拉/下拉调整，记忆到 localStorage
- * - 隐藏时整块 display:none（仅显示拖拽条），避免隐藏控件排布到视口外仍可聚焦
- */
 export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: TerminalPanelProps) {
   const {
     sessions,
@@ -433,8 +357,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     minPaneFlex,
   } = terminal
 
-  // 拖拽调整面板高度：按下只记起点与当时高度，监听挂/摘与光标锁由
-  // usePointerDragSession 的 effect 驱动（见其注释）。
   const beginHeightDrag = usePointerDragSession<{ startY: number; startHeight: number }>({
     cursor: () => 'row-resize',
     onMove: (e, s) => setHeight(s.startHeight + (s.startY - e.clientY)),
@@ -442,20 +364,8 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null
 
-  // 面板打开时自动创建首个终端（等待项目目录 cwd 就绪后再创建，
-  // 避免在进程启动目录而非项目目录打开 shell）。
-  // 仅在本轮「打开」周期内创建一次：用户主动关掉最后一个标签后不重建。
   const autoCreatedRef = useRef(false)
-  // 标签切换按钮的 DOM 引用：toolbar 内方向键切换活动标签时同步移动焦点，
-  // 否则读屏播报的位置与实际高亮的标签不一致。
   const tabRefs = useRef(new Map<string, HTMLButtonElement>())
-  // 切换项目时重置自动创建标记，允许新项目在面板打开时创建首个终端。
-  // 必须在渲染期完成（effect 都在渲染之后跑）：写成一个 effect 会晚于下面的
-  // 自动创建 effect 生效，标记先被读到旧值、这次切换就白重置了。
-  // 此前这里是 `useEffect(() => { autoCreatedRef.current = false }, [])`——
-  // 空依赖只在挂载时跑一次，而挂载时它本就是 false，等于死代码：实测在项目 A
-  // 打开过终端面板（自动建过 shell）后切到项目 B，再打开面板只剩空区与
-  // 「终端未连接」，同一个操作在 A 有 shell、在 B 没有。
   const autoCreatedProjectRef = useRef(projectId)
   if (autoCreatedProjectRef.current !== projectId) {
     autoCreatedProjectRef.current = projectId
@@ -465,8 +375,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     if (!open || restoring) {
       return
     }
-    // 恢复读取失败时不自动建 shell：磁盘上那份布局还没恢复，此时建出的终端既
-    // 掩盖了失败，也不会被持久化（本轮禁止回写），刷新即消失。
     if (restoreError) {
       return
     }
@@ -476,7 +384,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     }
   }, [open, restoring, restoreError, tabs.length, cwd, createTerminal])
 
-  // 活动标签打开时，自动选中第一个 pane
   useEffect(() => {
     if (
       open &&
@@ -488,9 +395,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     }
   }, [open, activeTab, activePaneId, setActivePaneId])
 
-  // 活动 tab 内所有未连接的 pane 自动连接。dead 的 pane 跳过：PTY 已不存在，
-  // 重连永远不会成功（此前每轮 tabs 变化都会再试一次，服务端被无延迟地反复
-  // WS upgrade，pane 永远黑屏）；它改由 pane 状态条说明并提供新建入口。
   useEffect(() => {
     if (!activeTabId || !open) return
     const tab = tabs.find((t) => t.id === activeTabId)
@@ -502,7 +406,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     }
   }, [activeTabId, open, tabs, connect])
 
-  // 拖拽调整面板高度
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLElement>) => {
       e.preventDefault()
@@ -515,10 +418,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     void createTerminal(cwd ? { cwd } : undefined)
   }, [createTerminal, cwd])
 
-  /**
-   * 终端控制帧 → 连接终态。PTY 退出 / 挂载被拒时 WS 随即关闭，不在此判停的话
-   * 自动重连会无延迟地一轮接一轮重试同一条必然失败的连接。
-   */
   const handlePaneControl = useCallback(
     (paneId: string, control: TerminalControlMessage) => {
       if (control.type === 'exit') {
@@ -542,10 +441,7 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
   const handleCloseTab = useCallback(
     (tabId: string, e: React.MouseEvent) => {
       e.stopPropagation()
-      // 关闭标签内所有 pane
       const tabPanes = sessions.filter((s) => s.tabId === tabId)
-      // 收起面板只在 pane 真的都关掉之后：kill 失败时 pane 还在（见 closeError），
-      // 收起面板等于把唯一能重试的控件藏起来，用户以为关掉了、实际 PTY 还在跑。
       void Promise.all(tabPanes.map((pane) => closeTerminal(pane.id))).then((closed) => {
         if (closed.every(Boolean) && tabs.length === 1 && open) {
           toggleOpen()
@@ -558,7 +454,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
   const handleClosePane = useCallback(
     async (paneId: string) => {
       const closed = await closeTerminal(paneId)
-      // 关闭最后一个 pane（即最后一个标签的最后一个终端）时收起面板
       if (closed && sessions.length === 1 && open) {
         toggleOpen()
       }
@@ -573,7 +468,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     [resize],
   )
 
-  // 分隔条拖拽：与高度拖拽同款骨架（usePointerDragSession），按下只记参数。
   const beginDividerDrag = usePointerDragSession<DividerDrag>({
     cursor: (s) => (s.direction === 'horizontal' ? 'col-resize' : 'row-resize'),
     onMove: (ev, s) => {
@@ -614,7 +508,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
     [tabs, beginDividerDrag],
   )
 
-  // 分隔条键盘调整：ArrowLeft/Up 缩小左/上 pane，ArrowRight/Down 放大（±5% 总宽）
   const onDividerKeyDown = useCallback(
     (tabId: string, leftIdx: number, delta: number) => {
       const tab = tabs.find((t) => t.id === tabId)
@@ -629,9 +522,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
 
   return (
     <>
-      {/* 分隔条只在展开时存在：收起态下高度不可见，留着它等于给键盘用户一个
-          可聚焦、方向键也能动、却看不到任何效果的死控件（terminal 面板本体
-          display:none 后已移除可达性，这里同理）。 */}
       {open && (
         <hr
           className={resizeHandleStyle}
@@ -653,17 +543,7 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
           tabIndex={0}
         />
       )}
-      {/* 收起时整块 display:none：不再以 height:0 布局隐藏内容——那样工具栏仍会
-          排布在视口之外（y900+）且可被 Tab 聚焦却不可达；none 同时移除几何与焦点。
-          xterm 实例保持挂载（与非活动标签相同的隐藏方式），重新展开时重算 fit。 */}
       <div className={panelStyle} style={open ? { height } : { display: 'none' }}>
-        {/* 标签栏：role="toolbar" 而非 "tablist"。
-            tablist 的必需子元素只有 tab（axe aria-required-children critical），
-            而每个终端标签是「切换按钮 + 关闭按钮」两个平级控件——tab 角色装不下
-            关闭钮（只能塞成后代 → nested-interactive），中间加壳又会违反
-            aria-required-children。toolbar 允许任意按钮混排，正是「一组切换按钮」
-            的正确语义；每个标签用 aria-pressed 表达「当前显示的是哪个」，
-            方向键在同一 toolbar 内切换焦点，键盘可达性与读屏播报都正确。 */}
         <div className={headerStyle}>
           <div className={tabsStyle} role="toolbar" aria-label="终端标签">
             {tabs.map((tab) => (
@@ -698,13 +578,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
                     const next = tabs[nextIdx]
                     if (next) {
                       setActiveTabId(next.id)
-                      // toolbar 内方向键应同时移动焦点，否则读屏播报的位置与
-                      // 实际高亮的标签不一致。
-                      //
-                      // 必须延到下一帧：Terminal 的 visible 副作用在新标签变为可见
-                      // 后才 focus xterm（切回来时好让用户直接输入），同步 focus 会被
-                      // 它抢走——实测方向键切换后焦点恒落在 "Terminal input"，
-                      // 再按方向键就打到终端里去而不是继续切标签。
                       const el = tabRefs.current.get(next.id)
                       requestAnimationFrame(() => el?.focus())
                     }
@@ -719,8 +592,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
                     <span className={tabBadgeStyle}>{tab.panes.length}</span>
                   )}
                 </button>
-                {/* 关闭钮与切换按钮平级（不再是 role="tab" 的后代）：消除
-                    nested-interactive；标签本身仍只占一个 Tab 停靠点。 */}
                 <button
                   className={tabCloseStyle}
                   onClick={(e) => handleCloseTab(tab.id, e)}
@@ -732,7 +603,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
               </div>
             ))}
           </div>
-          {/* 分屏按钮 */}
           <button
             className={iconBtnStyle}
             onClick={() => handleSplit('horizontal')}
@@ -772,10 +642,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
             ▾
           </button>
         </div>
-        {/* 项目信息读取失败：面板拿不到 cwd，于是既不自动建首个终端、空态里的
-            「新建终端」按钮也随之消失（按 cwd 门控），用户落在一个没有出口的空面板上。
-            原因与重试必须落在面板里——失败时唯一还能用的工具栏 + 仍然保留（服务端会按
-            projectId 落到项目 worktree），但「为什么这里空着」只有这里能回答。 */}
         {cwdLoadError && (
           <div className={createFailRowStyle} role="alert" data-testid="terminal-cwd-error">
             <span>{`无法读取项目目录：${cwdLoadError.message}`}</span>
@@ -790,8 +656,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
             </button>
           </div>
         )}
-        {/* 新建/分屏失败：原因必须落在面板里。放在工具栏下、渲染区上，
-            已有终端时（分屏失败）同样可见——此前两者都只有一次静默的点击。 */}
         {createError && (
           <div className={createFailRowStyle} role="alert" data-testid="terminal-create-error">
             <span>{createError}</span>
@@ -807,9 +671,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
             </button>
           </div>
         )}
-        {/* 关闭终端失败：DELETE 失败时 pane 刻意留在界面上（PTY 还在后台跑，移除
-            pane 会让它没有任何入口）。原因必须落在面板里——否则用户看到的是「点了 ×
-            没反应」。pane 头上的 × 仍是重试入口。 */}
         {closeError && (
           <div className={createFailRowStyle} role="alert" data-testid="terminal-close-error">
             <span>{closeError}</span>
@@ -825,10 +686,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
             </button>
           </div>
         )}
-        {/* 终端渲染区 — 所有标签同时挂载，非活动标签用 display:none 隐藏。
-            这样切换标签时 xterm 实例不会被销毁/重建，避免输入丢失和输出闪烁。
-            每块带 id 与标签按钮的 aria-controls 对应；隐藏态 display:none 自动
-            退出无障碍树，读屏不会遍历到不可见的终端。 */}
         <div className={termAreaStyle}>
           {tabs.map((tab) => (
             <div
@@ -859,9 +716,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
           {tabs.length === 0 && (
             <div className={connectingStyle}>
               {restoreError ? (
-                // 读不到 PTY 列表 ≠ 没有终端：此前这里只写「尚无终端」，
-                // 而磁盘上那份布局还在（未被覆盖），用户既看不出是失败、
-                // 也没有恢复入口，只能一直以为终端被清空了。
                 <>
                   <span className={restoreFailTextStyle} role="alert">
                     {restoreError}
@@ -882,8 +736,6 @@ export function TerminalPanel({ terminal, cwd, projectId, cwdLoadError }: Termin
                     <button
                       type="button"
                       className={emptyNewBtnStyle}
-                      // 恢复轮次进行中禁用：此时建的会话会被恢复流的 setSessions(restored)
-                      // 整体回抹——前端丢引用、PTY 成后端孤儿。等恢复落地后再建。
                       disabled={restoring}
                       onClick={() => void createTerminal({ cwd })}
                       title="在当前项目目录打开一个 shell"

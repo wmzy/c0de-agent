@@ -2,7 +2,12 @@ import { css } from '@linaria/core'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { DangerConfirmDialog } from '@/components/DangerConfirmDialog.js'
-import { updateAPI, updateStatusKey } from '@/services/update.js'
+import {
+  type UpdateRun,
+  type UpdateTerminal,
+  updateAPI,
+  updateStatusKey,
+} from '@/services/update.js'
 import { ellipsisCss } from '@/styles/shared.js'
 import { storageGet, storageSet } from '@/utils/storage.js'
 
@@ -43,8 +48,6 @@ const rerunOption = css`
   }
 `
 
-// 紧凑单行窄条（高 28px ≤ 32px）：中性 --bg-secondary 底 + 1px 底边框 + 小圆点强调，
-// 取代全宽高饱和蓝，降低视觉压制；文字 --text 对 --bg-secondary 明暗主题均 ≥ 12:1（AA）。
 const banner = css`
   display: flex;
   align-items: center;
@@ -58,7 +61,6 @@ const banner = css`
   flex-shrink: 0;
 `
 
-// 6px 版本提示圆点：整条横幅唯一的彩色强调，纯装饰不承担文字对比度
 const dot = css`
   width: 6px;
   height: 6px;
@@ -80,8 +82,6 @@ const actions = css`
   flex-shrink: 0;
 `
 
-// 反色中性实心按钮：底 --text / 字 --bg，明暗主题对比度均 ≥ 16:1（AA），
-// 取代旧「白字压 rgba(255,255,255,.18)」的约 3.8:1。
 const btn = css`
   background: var(--haze-color-text);
   color: var(--haze-color-bg);
@@ -108,7 +108,6 @@ const btn = css`
   }
 `
 
-// 次级文字按钮「稍后」：--text-secondary 对 --bg-secondary 为 5.3:1（亮）/ 5.6:1（暗），≥ AA
 const linkBtn = css`
   background: transparent;
   color: var(--haze-color-text-secondary);
@@ -127,10 +126,8 @@ const linkBtn = css`
   }
 `
 
-const POLL_INTERVAL = 5 * 60 * 1000 // 5 分钟轮询一次后台缓存
+const POLL_INTERVAL = 5 * 60 * 1000
 
-/** 「稍后」dismissal 记录：值为版本号，存 localStorage（该版本号跨会话不再提示，
- *  出现新版本时重新展示）。P2-8：原 sessionStorage 每次重开标签页都再弹，低频用户被同一版本持续打扰。 */
 const DISMISS_KEY = 'c0de-agent:updateDismissed'
 
 function loadDismissed(): string | null {
@@ -138,38 +135,17 @@ function loadDismissed(): string | null {
 }
 
 function saveDismissed(version: string): void {
-  // 存储不可用（隐私模式等）时静默降级：仅本次组件实例内生效
   storageSet(DISMISS_KEY, version)
 }
 
-/**
- * 顶部更新提示横幅（spec §18.1 步骤 2：发现新版本 → 通知前端）。
- *
- * 紧凑形态：28px 单行窄条，中性底色 + 小圆点强调，不再占用大面积高饱和蓝。
- *
- * 数据源是后端 scheduler 缓存的版本检查结果，因此轮询本身不打外网。
- * 发现 hasUpdate 时展示横幅；用户可"立即应用"触发 POST /api/update/apply
- * （后端序列化快照 + npm 自更新 + spawn 新实例 + handoff 端口接管），
- * 或"稍后"关闭——dismissed 版本号记入 localStorage，该版本跨标签页会话
- * 不再展示，出现新版本号时重新提示。
- *
- * 应用后预期旧实例 handoff 退出、新实例接管端口。进行中的 SSE 流会中断
- * （会话显示 interrupted，可重发上一条消息继续）；后续请求自动落到新实例。
- * B1：页面仍在运行旧版前端 JS——apply 成功后横幅提示「刷新页面」完成界面切换，
- * 避免旧前端 + 新后端的混版本行为异常。
- */
 export function UpdateBanner() {
   const [dismissedVersion, setDismissedVersion] = useState<string | null>(loadDismissed)
-  // P1-1/P3：热更新影响面分级确认弹层（替代 window.confirm）——
-  // 列出将被中断的对话与将被关闭的终端（含标题），输入版本号确认。
   const [confirmOpen, setConfirmOpen] = useState(false)
-  // P3-7：用户勾选「更新后自动重启」的终端 id（仅对检测到前台命令的终端展示）。
   const [rerunIds, setRerunIds] = useState<Set<string>>(new Set())
   const { data } = useQuery({
     queryKey: updateStatusKey(),
     queryFn: updateAPI.status,
     refetchInterval: POLL_INTERVAL,
-    // 错误静默：版本检查失败不影响主界面。
     retry: false,
   })
 
@@ -177,13 +153,8 @@ export function UpdateBanner() {
     mutationFn: updateAPI.apply,
   })
 
-  // P0-2：无法自动安装（未知安装方式）或安装失败 → 显示手动更新指引。
-  // 新流程：install 失败发生在 pause 之前，服务端不等待、不会自动滚动切换；
-  // 用户手动安装后需自行重启 c0de serve（数据持久化，会话无需快照即可恢复）。
   const applyErr = apply.error as unknown as { code?: string; details?: { command?: string } }
   const errCode = applyErr?.code
-  // P2-8：dev 模式无 handoff server——区分「不支持」与「失败」，给出正确指引而非
-  // 「请稍后重试或使用 c0de update --apply」这种对 dev 用户无解的建议。
   const devUnavailable = errCode === 'HOT_UPDATE_UNAVAILABLE'
   const manual = apply.isError
     ? (() => {
@@ -194,7 +165,6 @@ export function UpdateBanner() {
       })()
     : null
 
-  // 无数据、无更新、或已 dismissed 当前版本 → 不渲染。
   if (!data?.hasUpdate) return null
   if (dismissedVersion === data.latestVersion) return null
 
@@ -226,8 +196,6 @@ export function UpdateBanner() {
       )}
       <span className={actions}>
         {apply.isSuccess && (
-          // B1：页面仍在运行旧版前端 JS——刷新才加载新版本界面，
-          // 避免「更新成功但界面行为异常」的混版本困惑。
           <button
             type="button"
             className={btn}
@@ -252,12 +220,6 @@ export function UpdateBanner() {
           </button>
         )}
         {applying ? (
-          // 在途锁：横幅是这次应用**唯一**的结果呈现面（失败原因 / 手动指引 /
-          // 成功后回头的「刷新页面」入口），而「稍后」会把它整条卸载并把版本号
-          // 写进 localStorage。在途点下去，用户既看不到这次应用成没成，也没有
-          // 任何入口回到「刷新页面」，页面就永久停在「新服务端 + 旧前端 JS」的
-          // 混版本状态（正是上面那条注释要避免的事）。与「立即应用」同口径：
-          // 在途期间不可交互，结果落地后再决定。
           <button
             type="button"
             className={linkBtn}
@@ -268,9 +230,6 @@ export function UpdateBanner() {
             稍后
           </button>
         ) : apply.isSuccess ? null : (
-          // 已应用：不再提供「稍后」——此刻已经没有「稍后」可言，唯一的后续动作
-          // 是刷新页面；留着它只会把刷新入口一起卸掉（dismissal 落 localStorage，
-          // 该版本号在重新打开页面时也不会再提示）。
           <button type="button" className={linkBtn} onClick={dismiss} data-testid="update-dismiss">
             稍后
           </button>
@@ -313,10 +272,6 @@ export function UpdateBanner() {
   )
 }
 
-/** 影响面清单：逐项列出将被中断的对话与将被关闭的终端（P1：含标题，可判断是否重要）。
- *  P3-9：待确认的权限请求会在更新后静默失效（隐含按拒绝处理），一并明示。
- *  P2-9：run 标注运行态——正在执行工具的 run 超时未暂停将被强制中止（其子进程
- *  会被终止），用户据此判断被中断的代价。 */
 function ImpactList({
   runs,
   terminals,
@@ -324,14 +279,8 @@ function ImpactList({
   rerunIds,
   onToggleRerun,
 }: {
-  runs: Array<{
-    sessionId: string
-    title: string
-    agentType?: string
-    status?: string
-    currentTool?: string
-  }>
-  terminals: Array<{ id: string; title: string; shell: string; cwd: string; command?: string }>
+  runs: UpdateRun[]
+  terminals: UpdateTerminal[]
   pendingPermissionCount: number
   rerunIds: Set<string>
   onToggleRerun: (id: string) => void

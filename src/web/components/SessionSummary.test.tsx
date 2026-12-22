@@ -1,8 +1,3 @@
-/**
- * SessionSummary 组件测试。
- * 归并建议：本文件为新增「会话信息总结面板」组件的单元测试，与 LLMDetail.test.tsx
- * 同属「会话上下文展示」组件族；若后续合并展示组件，可并入对应测试文件。
- */
 import type { LLMSegment } from '@shared/types/agent.js'
 import type { Message, Session } from '@shared/types/message.js'
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
@@ -17,7 +12,6 @@ vi.mock('@/services/session.js', () => {
     messages: vi.fn(),
     llmDetails: vi.fn(),
   }
-  // 查询选项 helper 与真实模块同形：键结构一致、queryFn 走被 mock 的 sessionAPI
   return {
     sessionAPI,
     sessionMetaQueryOptions: (id: string) => ({
@@ -28,9 +22,7 @@ vi.mock('@/services/session.js', () => {
       queryKey: ['session', id, 'llm-details'],
       queryFn: () => sessionAPI.llmDetails(id),
     }),
-    // 键 helper 与真实模块同形（真 useSession.useMessages 在图内，渲染时要调）
     sessionMessagesKey: (id: string) => ['session', id, 'messages'],
-    // 键 helper 与真实模块同形（会话集合/回收站/搜索域）
     sessionsRootKey: () => ['sessions'],
     deletedSessionsKey: (projectId?: string) =>
       projectId ? ['sessions', 'deleted', projectId] : ['sessions', 'deleted'],
@@ -152,19 +144,12 @@ describe('SessionSummary', () => {
       expect(screen.getByTestId('session-summary-grid').textContent).toContain('测试会话')
     })
     const text = screen.getByTestId('session-summary-grid').textContent ?? ''
-    // 标题
     expect(text).toContain('测试会话')
-    // 消息数 3
     expect(text).toMatch(/消息数\s*3/)
-    // 聚合 token：input=400 output=130 cacheRead=700 total=1230
     expect(text).toContain('1,230')
-    // 使用率：1230/100000 ≈ 1%
     expect(text).toContain('1%')
-    // 上下文限制
     expect(text).toContain('100,000')
-    // 成本 0.02+0.03=0.05
     expect(text).toContain('US$0.05')
-    // 提供商/模型取自最后一次调用
     expect(text).toContain('zhipu')
     expect(text).toContain('glm-5.2')
   })
@@ -181,7 +166,6 @@ describe('SessionSummary', () => {
     expect(text).toMatch(/助手消息\s*1/)
   })
 
-  // FP 舍入回归：1.005 直接 toFixed 会显示 US$1.00（少一分钱），roundTo 后为 US$1.01。
   it('成本按十进制舍入展示', async () => {
     const base = segments[0]
     const call = base?.calls[0]
@@ -203,7 +187,6 @@ describe('SessionSummary', () => {
       expect(screen.getByTestId('session-summary-grid').textContent).toContain('测试会话')
     })
     const text = screen.getByTestId('session-summary-grid').textContent ?? ''
-    // cacheRead=700，写为 0
     expect(text).toMatch(/缓存 token（读\/写）\s*700 \/ 0/)
   })
 
@@ -214,7 +197,6 @@ describe('SessionSummary', () => {
     await waitFor(() => {
       const text = screen.getByTestId('session-summary-grid').textContent ?? ''
       expect(text).toContain('总 token')
-      // 提供商/模型/上下文限制/使用率无数据时为 —
       expect(text).toContain('—')
     })
   })
@@ -229,20 +211,10 @@ describe('SessionSummary', () => {
     const text = screen.getByTestId('session-summary-grid').textContent ?? ''
     expect(text).toContain('创建时间')
     expect(text).toContain('最后活动')
-    // 格式化后含「年」「月」字样
     expect(text).toMatch(/年/)
   })
 })
 
-/**
- * 拉不到 ≠ 0。
- *
- * 缺陷：面板只解构 llm-details 的 data。请求 500 时 segments 为 undefined，
- * computeStats 拿 [] 累加，照常渲染一整套精确的 0 与 US$0.00（实测注入 500，
- * 「总 token 0 / 总成本（估算）US$0.00」原样出现）。用户据此认为这个会话
- * 真的一次调用都没发生、花了 0 美元——比报错更糟的是它看起来完全可信。
- * 消息数与时间戳来自另两个查询，不受影响。
- */
 describe('SessionSummary 调用明细读失败态', () => {
   afterEach(() => {
     cleanup()
@@ -271,7 +243,6 @@ describe('SessionSummary 调用明细读失败态', () => {
   it('不把读不到渲染成 0 token / US$0.00', async () => {
     await openWithFailedLlm()
     const text = screen.getByTestId('session-summary-grid').textContent ?? ''
-    // 这些字段全部由 segments 推导，读不到时必须是「读不到」而非 0
     expect(text).toMatch(/总 token\s*读不到/)
     expect(text).toMatch(/总成本（估算）\s*读不到/)
     expect(text).toMatch(/输入 token\s*读不到/)
@@ -295,15 +266,6 @@ describe('SessionSummary 调用明细读失败态', () => {
   })
 })
 
-/**
- * 另两条查询（messages / session）的「拉不到 ≠ 0」。
- *
- * 缺陷：面板只对 llm-details 解构了 isError，另两条读了 data 就算完。
- * 首载失败时 messages 为 undefined，computeStats 拿 [] 算出 messageCount /
- * userMessages / assistantMessages 三个精确的 0；session 为 undefined 时标题
- * 退化成「（未命名会话）」、创建时间/最后活动退化成「—」。用户打开「会话信息」
- * 想确认这轮对话还在不在，看到的却是「0 条消息、没有名字」，据此认定内容已丢失。
- */
 describe('SessionSummary 消息/会话元信息读失败态', () => {
   afterEach(() => {
     cleanup()
@@ -328,7 +290,6 @@ describe('SessionSummary 消息/会话元信息读失败态', () => {
     expect(text).toMatch(/消息数\s*读不到/)
     expect(text).toMatch(/用户消息\s*读不到/)
     expect(text).toMatch(/助手消息\s*读不到/)
-    // 调用明细这次读到了，照常显示真实值
     expect(text).toMatch(/总 token\s*1,230/)
   })
 
@@ -351,17 +312,13 @@ describe('SessionSummary 消息/会话元信息读失败态', () => {
     expect(text).not.toContain('（未命名会话）')
     expect(text).toMatch(/创建时间\s*读不到/)
     expect(text).toMatch(/最后活动\s*读不到/)
-    // 消息列表这次读到了，计数照常
     expect(text).toMatch(/消息数\s*3/)
   })
 
   it('任一查询尚未落地都显示「加载中…」——不把还没到的数据渲染成 0', async () => {
     ;(sessionAPI.get as Mock).mockResolvedValue(session)
-    // messages 永不 resolve（模拟慢查询）
     ;(sessionAPI.messages as Mock).mockImplementation(() => new Promise(() => {}))
     ;(sessionAPI.llmDetails as Mock).mockResolvedValue(segments)
-    // 自建 QueryClient：靠查询状态确认「另两条已落地」，而不是靠首次渲染的
-    // 短暂「加载中…」——否则本用例在旧实现下也会通过（那时初帧同样是加载中）。
     const qc = makeQueryClient()
     renderWithClient(<SessionSummary sessionId="s1" />, qc)
     fireEvent.click(screen.getByTestId('session-summary-toggle'))

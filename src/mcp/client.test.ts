@@ -50,7 +50,6 @@ describe('createMCPClient', () => {
       params: { protocolVersion: '2025-03-26' },
     })
 
-    // 乱序响应也要按 id 配对
     fake.emit({ jsonrpc: '2.0', id: fake.sent[1]?.id ?? 0, result: { tools: [] } })
     fake.emit({
       jsonrpc: '2.0',
@@ -82,7 +81,6 @@ describe('createMCPClient', () => {
     const assertion = expect(p).rejects.toThrow(/timed out after 1000ms/)
     await vi.advanceTimersByTimeAsync(1000)
     await assertion
-    // 超时后的迟到响应不抛未处理错误
     fake.emit({ jsonrpc: '2.0', id: fake.sent[0]?.id ?? 0, result: {} })
   })
 

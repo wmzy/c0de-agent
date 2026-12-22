@@ -1,8 +1,3 @@
-// 终端命令块输入跟踪（纯函数）。
-// 回归：onTermData 逐字符累积此前把 DEL(0x7f) 当可打印字符直接拼进命令文本、
-// 退格(0x08)被忽略不删字符、方向键等转义序列的可见片段（如 ↑ 的 "[A"）也被
-// 累积——Add to Chat 的命令标签混入控制垃圾且编辑后的命令失真。
-
 import { describe, expect, it } from 'vitest'
 import { trackCommandInput } from '@/components/terminal-input.js'
 
@@ -23,7 +18,6 @@ describe('trackCommandInput', () => {
 
   it('DEL(0x7f) 删除光标前字符——此前被当可打印字符拼进文本', () => {
     expect(trackCommandInput('npm instal', '\x7f')).toEqual({ text: 'npm insta', commands: [] })
-    // 删除后重打正确字符：结果不残留被删字符也不带 DEL 控制码
     expect(trackCommandInput('npm insta', 'l')).toEqual({ text: 'npm instal', commands: [] })
   })
 
@@ -34,7 +28,6 @@ describe('trackCommandInput', () => {
 
   it('方向键转义序列整体跳过——此前 ↑ 的 "[A" 片段被拼进命令', () => {
     expect(trackCommandInput('npm i', '\x1b[D\x1b[C')).toEqual({ text: 'npm i', commands: [] })
-    // SS3 形式（↑ = ESC O A）
     expect(trackCommandInput('npm i', '\x1bOA\x1bOB')).toEqual({ text: 'npm i', commands: [] })
   })
 

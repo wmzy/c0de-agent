@@ -73,9 +73,6 @@ describe('consumeSSEBuffer', () => {
     expect(rest).toBe('data: {"_tag":"text_delta","text":"b"}')
   })
 
-  // 复现：流结束时最后一条事件无尾随空行（服务器发完直接关流）——
-  // 此前该帧滞留 rest 被丢弃：done 事件丢失 → 前端把正常结束误判为
-  // 「连接中断」，显示错误的中断横幅。
   it('flush 模式：无尾空行的最后一帧被解析为事件', () => {
     const buf = 'data: {"_tag":"done"}'
     const { events, rest } = consumeSSEBuffer(buf, true)

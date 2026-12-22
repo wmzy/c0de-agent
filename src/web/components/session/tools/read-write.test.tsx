@@ -14,7 +14,6 @@ describe('ReadToolView', () => {
         status="completed"
       />,
     )
-    // FileCodeBlock 渲染出代码区（pre 或 CodeBlock 高亮容器）
     expect(container.querySelector('pre, [class]')).not.toBeNull()
   })
 

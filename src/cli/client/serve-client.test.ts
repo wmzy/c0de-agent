@@ -30,13 +30,10 @@ type FakeState = {
   confirmations: Array<{ toolCallId: string; approved: boolean }>
   aborts: number
   deletedIds: string[]
-  /** POST /api/sessions 的请求体（创建契约断言）。 */
   creationBodies: Array<Record<string, unknown>>
-  /** POST /api/projects/from-directory 调用次数（CLI 会话创建不得替用户注册项目）。 */
   fromDirectoryCalls: number
   emptyTrashCalls: number
   restoreCalls: Array<{ id: string; body: Record<string, unknown> }>
-  /** DELETE /api/sessions/:id/empty 的目标 id（斜杠命令空会话清理）。 */
   emptyDeletes: string[]
 }
 
@@ -71,18 +68,14 @@ type ChatMode =
   | 'open'
   | 'heartbeat'
   | 'silent'
-  /** 首个未带 confirmSegmentBreak 的请求返回 409 SEGMENT_BREAK_REQUIRED（与真实路由同型）。 */
   | 'segment-break'
-  /** 每个聊天请求都返回 409 TRUST_REQUIRED（不得重试的 409 家族）。 */
   | 'trust-blocked'
-  /** 权限请求后先发 permission_timeout（宽限期内仍接受答复），其余同 approve 流程。 */
   | 'permission-timeout'
 
 type FakeServe = {
   dataDir: string
   state: FakeState
   setChatMode: (mode: ChatMode) => void
-  /** approve 流程逐个请求确认的工具清单（缺省 ['write']；toolCallId = t1, t2…）。 */
   setPermissionTools: (tools: string[]) => void
   close: () => Promise<void>
 }
@@ -104,7 +97,6 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
   let mode: ChatMode = 'approve'
   let permissionTools: string[] = ['write']
   const pendingConfirms = new Map<string, (approved: boolean) => void>()
-  // 假服务里的定时器统一登记，close 时清空（否则会拖到用例结束后才触发）。
   const timers = new Set<ReturnType<typeof setTimeout>>()
   const later = (ms: number, fn: () => void): void => {
     const t = setTimeout(() => {
@@ -131,8 +123,6 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
         id: 's1',
         title: typeof body.title === 'string' ? body.title : 't',
         projectId: 'p1',
-        // 与真实路由同口径：worktreePath 来自请求体（此前假服务凭空填 '/w'，
-        // 掩盖了客户端从不发送该字段的缺陷）。
         worktreePath: typeof body.worktreePath === 'string' ? body.worktreePath : null,
         source: (body.source as 'cli' | 'web' | undefined) ?? null,
         agentType: (body.agentType as string | undefined) ?? null,
@@ -144,7 +134,6 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
     if (url.pathname === '/api/sessions' && req.method === 'GET') {
       return json(res, state.sessions)
     }
-    // 静态路径必须先于 /:id 匹配（'deleted' 也是合法 [^/]+）。
     if (url.pathname === '/api/sessions/deleted' && req.method === 'DELETE') {
       state.emptyTrashCalls += 1
       return json(res, { ok: true, deleted: 2 })
@@ -215,18 +204,16 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
           _tag: 'status_change',
           status: { _tag: 'paused', pauseReason: 'budget exceeded' },
         })
-        return // 保持连接：客户端应主动 abort 并断开
+        return
       }
       if (mode === 'open') {
         sse(res, 'text_delta', { _tag: 'text_delta', text: 'partial' })
-        return // 保持连接：等待客户端 abort（ACP cancel 路径）
+        return
       }
       if (mode === 'silent') {
-        return // 保持连接但不发任何字节：客户端空闲看门狗应触发
+        return
       }
       if (mode === 'heartbeat') {
-        // 只发 SSE 注释行心跳（无 data，不产出事件）约 600ms 后才给结果——
-        // 看门狗必须把心跳算作活动，否则长工具调用期间会被误判空闲。
         res.write(': ping\n\n')
         const beats = 12
         for (let i = 1; i <= beats; i++) {
@@ -242,14 +229,11 @@ async function startFakeServe(seed?: { sessions?: SessionDto[] }): Promise<FakeS
         }
         return
       }
-      // 权限问答：对 permissionTools 逐个发 permission_required，等客户端回传确认
       for (const [i, tool] of permissionTools.entries()) {
         const toolCallId = `t${i + 1}`
         const input = { path: 'a.txt' }
         sse(res, 'permission_required', { _tag: 'permission_required', toolCallId, tool, input })
         if (mode === 'permission-timeout') {
-          // 服务端紧接着发超时提示（真实场景：该请求早已发出并超时，如经其他通道
-          // 挂起）；pending 在宽限期内仍接受答复
           sse(res, 'permission_timeout', {
             _tag: 'permission_timeout',
             toolCallId,
@@ -342,7 +326,6 @@ describe('discoverServe', () => {
       const endpoint = await discoverServe()
       expect(endpoint?.baseUrl).toContain('127.0.0.1')
       expect(endpoint?.token).toBe(TOKEN)
-      // 凭据确实生效（假服务对非健康端点强制 401）
       const sessions = await remoteRequest<unknown[]>(endpoint as never, 'GET', '/api/sessions')
       expect(Array.isArray(sessions)).toBe(true)
     } finally {
@@ -379,7 +362,6 @@ describe('discoverServe', () => {
     process.env.C0DE_DB_DIR = fake.dataDir
     process.env.C0DE_AUTH_TOKEN = 'bootstrap-token-from-serve-env'
     try {
-      // 假服务只认 cli-token：凭 bootstrap 调用会 401
       const endpoint = await discoverServe()
       expect(endpoint?.token).toBe(TOKEN)
       const sessions = await remoteRequest<unknown[]>(endpoint as never, 'GET', '/api/sessions')
@@ -390,9 +372,6 @@ describe('discoverServe', () => {
   })
 })
 
-// serve-info.host 是 serve 的监听地址，未必是 CLI 可连的地址：通配地址走回环、
-// 裸 IPv6 加方括号、`localhost` 原样保留（改写成 127.0.0.1 在只解析到 ::1 的
-// 机器上探活失败，客户端模式静默失效）。
 describe('discoverServe — serve-info.host → 可连地址', () => {
   it.each([
     [undefined, '127.0.0.1'],
@@ -443,11 +422,8 @@ describe('runRemotePrint（客户端 chat）', () => {
       const body = fake.state.chatBodies[0]
       expect(body?.sessionId).toBe('s1')
       expect(body?.message).toBe('hi')
-      // 新会话带一次性 CLI 语义
       expect(fake.state.sessions[0]?.source).toBe('cli')
       expect(fake.state.sessions[0]?.agentType).toBe('print')
-      // 创建契约：worktreePath = 发起目录（工具执行目录 + --continue 目录校验依据）；
-      // 不带 projectId、也不替用户注册项目（cwd 已注册与否由服务端判定）。
       expect(fake.state.creationBodies).toEqual([
         { title: 'cli-print', worktreePath: '/w', source: 'cli', agentType: 'print' },
       ])
@@ -532,7 +508,6 @@ describe('runRemotePrint（客户端 chat）', () => {
     process.env.C0DE_DB_DIR = fake.dataDir
     try {
       const endpoint = await discoverServe()
-      // 看门狗 300ms < 心跳持续 600ms：心跳若不计活动，第 300ms 就会被掐断
       const text = await runRemotePrint(endpoint as never, 'hi', {
         cwd: '/w',
         permission: 'approve-all',
@@ -686,7 +661,6 @@ describe('runChatCommand（客户端模式）', () => {
       const endpoint = await discoverServe()
       const { promise, err } = run(endpoint, '/help')
       await promise
-      // 服务端要求 sessionId，会话仍会先创建；命令处理完即物理删除（不留 30 天空壳）
       expect(fake.state.creationBodies).toHaveLength(1)
       expect(fake.state.emptyDeletes).toEqual(['s1'])
       expect(err.join('')).not.toContain('一次性会话')
@@ -778,7 +752,6 @@ describe('runSessionsCommandRemote', () => {
         write: (s) => out.push(s),
       })
       expect(fake.state.fromDirectoryCalls).toBe(1)
-      // 不带 restoreMode 时服务端会先按会话 worktreePath 复活原项目、把 --project 当回落
       expect(fake.state.restoreCalls[0]?.body).toEqual({
         projectId: 'p1',
         restoreMode: 'current-project',

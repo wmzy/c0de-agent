@@ -1,14 +1,9 @@
-// 目录选择器领域逻辑：移植自 opencode 的 directory-picker-domain，
-// 适配 c0de-agent 的 filesystemAPI（listDir/searchDir 注入）。
-// 框架无关，可独立单测。参见 docs/superpowers/specs/2026-06-28-directory-picker-design.md
 import fuzzysort from 'fuzzysort'
 
-/** 取路径最后一段（目录/文件名），跨平台以 `/` 切分。 */
 function getFilename(path: string): string {
   return path.replace(/\\/g, '/').split('/').filter(Boolean).pop() ?? ''
 }
 
-/** 清洗输入：取首行、去控制字符、trim。 */
 export function cleanPickerInput(value: string) {
   const first = (value ?? '').split(/\r?\n/)[0] ?? ''
   return first
@@ -21,7 +16,6 @@ export function cleanPickerInput(value: string) {
     .trim()
 }
 
-/** 路径分隔符归一为 `/`，折叠多余斜杠（保留 `//server/share` UNC 前缀）。 */
 export function normalizePickerPath(input: string) {
   const value = input.replaceAll('\\', '/')
   if (value.startsWith('//') && !value.startsWith('///'))
@@ -29,21 +23,18 @@ export function normalizePickerPath(input: string) {
   return value.replace(/\/+/g, '/')
 }
 
-/** 规范化盘符：`C:` → `C:/`。 */
 export function normalizePickerDrive(input: string) {
   const value = normalizePickerPath(input)
   if (/^[A-Za-z]:$/.test(value)) return `${value}/`
   return value
 }
 
-/** 去尾斜杠（保留根 `/`、`//`、`C:/`）。 */
 export function trimPickerPath(input: string) {
   const value = normalizePickerDrive(input)
   if (value === '/' || value === '//' || /^[A-Za-z]:\/$/.test(value)) return value
   return value.replace(/\/+$/, '')
 }
 
-/** 拼接 base + relative，处理斜杠。 */
 export function joinPickerPath(base: string | undefined, relative: string) {
   const root = trimPickerPath(base ?? '')
   const path = trimPickerPath(relative).replace(/^\/+/, '')
@@ -53,7 +44,6 @@ export function joinPickerPath(base: string | undefined, relative: string) {
   return `${root}/${path}`
 }
 
-/** 解析路径的根：`/`、`//server/share`、`C:/` 或空（相对路径）。 */
 export function pickerRoot(input: string) {
   const value = normalizePickerDrive(input)
   if (value.startsWith('//')) {
@@ -66,7 +56,6 @@ export function pickerRoot(input: string) {
   return ''
 }
 
-/** 解析父目录。 */
 export function pickerParent(input: string) {
   const value = trimPickerPath(input)
   const root = pickerRoot(value)
@@ -79,7 +68,6 @@ export function pickerParent(input: string) {
   return value.slice(0, index)
 }
 
-/** 规范化路径：解析 `.` / `..`。 */
 export function canonicalPickerPath(path: string) {
   const value = normalizePickerDrive(path)
   const root = pickerRoot(value)
@@ -96,7 +84,6 @@ export function canonicalPickerPath(path: string) {
   return joinPickerPath(root, resolved.join('/'))
 }
 
-/** 相对路径：path 相对 base，不在 base 下返回 undefined。 */
 export function pickerRelativePath(base: string | undefined, path: string) {
   if (!base) return
   const rootPath = canonicalPickerPath(base)
@@ -110,7 +97,6 @@ export function pickerRelativePath(base: string | undefined, path: string) {
   return targetPath.slice(prefix.length)
 }
 
-/** 绝对路径转 `~` 显示（在 home 下时）。 */
 function pickerTilde(absolute: string, home: string) {
   const path = trimPickerPath(absolute)
   if (!home) return ''
@@ -121,7 +107,6 @@ function pickerTilde(absolute: string, home: string) {
   return ''
 }
 
-/** 显示路径：home 下用 `~`；Windows 路径用 `\`。 */
 export function displayPickerPath(path: string, _input: string, home: string) {
   const value = trimPickerPath(path)
   if (/^[A-Za-z]:\//.test(trimPickerPath(home)) || /^[A-Za-z]:\//.test(value))
@@ -129,14 +114,12 @@ export function displayPickerPath(path: string, _input: string, home: string) {
   return pickerTilde(value, home) || value
 }
 
-/** 输入转绝对路径（支持 `~`、相对 base）。 */
 export function pickerAbsoluteInput(input: string, home: string, current: string) {
   const value = normalizePickerDrive(input).replace(/^~(?=\/|$)/, normalizePickerDrive(home))
   const absolute = pickerRoot(value) ? value : joinPickerPath(current, value)
   return canonicalPickerPath(absolute)
 }
 
-/** 从搜索结果取当前 query 对应的建议。 */
 export function currentPickerSuggestions<T>(
   result: { query: string; items: readonly T[] } | undefined,
   query: string,
@@ -145,37 +128,22 @@ export function currentPickerSuggestions<T>(
   return result.items
 }
 
-/** 建议列表上下移动索引（循环）。 */
 export function nextSuggestionIndex(current: number, delta: -1 | 1, count: number) {
   if (count === 0) return -1
   return (((current + delta) % count) + count) % count
 }
 
-/** 标记一次导航请求是否仍为最新（防止竞态）。 */
 export function activeTreeNavigation(request: number, current: number) {
   return request === current
 }
 
-/** 目录搜索访问接口（生产注入 filesystemAPI，测试注入 mock）。 */
 type DirectorySearchAccess = {
-  /** 列出目录的直接子目录（已规范化为绝对路径）。 */
   listDir: (directory: string) => Promise<Array<{ name: string; absolute: string }>>
-  /** 递归搜索目录（返回相对 directory 的目录路径）。 */
   searchDir: (directory: string, query: string, limit: number) => Promise<string[]>
-  /** home 绝对路径。 */
   home: () => string
-  /** 默认基目录。 */
   base: () => string | undefined
 }
 
-/**
- * 创建目录搜索函数。移植自 opencode 的同名实现。
- *
- * - 纯名字输入（无 `/`、无 `~`、非绝对）→ searchDir 递归搜索整树。
- * - 路径输入 → 分段 fuzzysort 模糊匹配，支持 `..`，目录列表缓存，竞态取消。
- *
- * 返回 `async (filter) => string[]`（绝对路径数组）。
- */
 export function createDirectorySearch(args: DirectorySearchAccess) {
   const cache = new Map<string, Promise<Array<{ name: string; absolute: string }>>>()
   let current = 0
@@ -226,7 +194,6 @@ export function createDirectorySearch(args: DirectorySearchAccess) {
     const pathInput = raw.startsWith('~') || !!pickerRoot(raw) || raw.includes('/')
     const query = normalizePickerDrive(input.path)
     if (!pathInput) {
-      // 纯名字：服务端递归搜索
       const results = await args
         .searchDir(input.directory, query, 50)
         .then((items) => items ?? [])
@@ -234,7 +201,6 @@ export function createDirectorySearch(args: DirectorySearchAccess) {
       if (!active()) return []
       return results.map((path) => joinPickerPath(input.directory, path)).slice(0, 50)
     }
-    // 路径输入：分段模糊匹配
     const segments = query.replace(/^\/+/, '').split('/')
     const head = segments.slice(0, -1).filter((part) => part && part !== '.')
     const tail = segments.at(-1) ?? ''

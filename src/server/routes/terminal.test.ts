@@ -1,5 +1,3 @@
-// src/server/routes/terminal.test.ts
-
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createRegistry } from '../../llm/registry.js'
@@ -19,9 +17,7 @@ function setup() {
 describe('terminal route', () => {
   const createdIds: string[] = []
 
-  afterEach(() => {
-    // 清理在测试中创建的 PTY
-  })
+  afterEach(() => {})
 
   it('GET / returns empty terminal list initially', async () => {
     const { app } = setup()
@@ -101,7 +97,6 @@ describe('terminal route', () => {
     const body = (await res.json()) as Record<string, unknown>
     expect(body.ok).toBe(true)
 
-    // 再 GET 应 404
     const getRes = await app.request(`/${created.id}`)
     expect(getRes.status).toBe(404)
   })

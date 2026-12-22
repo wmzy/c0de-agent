@@ -1,4 +1,3 @@
-// src/plugins/registry.test.ts
 import { describe, expect, it } from 'vitest'
 import { createHookRunner } from './hooks.js'
 import { createPluginRegistry, registerPlugin } from './registry.js'

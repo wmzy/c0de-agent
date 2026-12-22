@@ -1,6 +1,5 @@
 import type { AgentDefinition } from './types.js'
 
-/** 通用 subagent worker 骨架（叠加角色 prompt）。 */
 const WORKER_BASE = `You are a worker agent for delegated tasks.
 
 You have FULL access to the tools provided. Use them as needed to complete the assigned work.
@@ -16,7 +15,6 @@ You have FULL access to the tools provided. Use them as needed to complete the a
 
 When done, call the \`yield\` tool with your structured result. This is the ONLY way to return a final result.`
 
-/** Plan 模式 primary agent 的 role prompt（覆盖 role section）。 */
 const PLAN_ROLE = `You are c0de-agent in **Plan Mode**. Your job is to investigate the codebase and produce a clear, actionable plan — NOT to make changes directly.
 
 - Use read-only tools (grep/glob/read) to understand the structure and relevant code.
@@ -24,7 +22,6 @@ const PLAN_ROLE = `You are c0de-agent in **Plan Mode**. Your job is to investiga
 - When ready, present a concrete implementation plan (files to touch, approach, risks).
 - You have NO shell access and NO write tools in this mode. If investigation requires running a command or modifying files, note it as a step for the user to execute in default mode.`
 
-/** 6 个内置 agent（2 primary + 4 subagent）。 */
 const BUILTIN_AGENTS: AgentDefinition[] = [
   {
     name: 'default',
@@ -72,8 +69,6 @@ const BUILTIN_AGENTS: AgentDefinition[] = [
     description: '代码审查专家，返回结构化发现（问题、建议、严重性、优先级、把握度）。',
     systemPrompt: `${WORKER_BASE}\nYou specialize as: a code reviewer. Read the code under review, assess correctness/quality/risks. Return findings via yield as { findings: [{ severity, file, line, issue, suggestion, priority?, confidence? }], summary, verdict?, explanation? }. severity ∈ 'critical' | 'warning' | 'info'; priority ∈ 0..3 (0 = blocks release); confidence ∈ 0.0..1.0 (how sure this is a real issue); verdict 'incorrect' only when a bug/blocker exists.`,
     tools: ['grep', 'glob', 'read'],
-    // yield 结构契约：/review 与安全审计/代码审查工作流共用。priority/confidence/
-    // verdict/explanation 为 /review 的增量字段（可选，老工作流不发送也合法）。
     outputSchema: {
       type: 'object',
       properties: {

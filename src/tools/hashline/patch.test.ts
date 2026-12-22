@@ -6,8 +6,6 @@ function firstPatch(patches: ParsedPatch[]): ParsedPatch {
   return patches[0]
 }
 
-// hashline 补丁语言（spec §16）：内容哈希锚定的行级补丁，BLK 语法块操作待 AST。
-
 describe('computeHash', () => {
   it('returns 4-char hex', () => {
     const h = computeHash('hello')
@@ -61,9 +59,6 @@ describe('parsePatch', () => {
     ])
   })
 
-  // 回归：补丁省略 `---`（块尾终止，解析器显式支持的路径）时，split('\n') 的
-  // 尾部空串被 collectContent 收进最后一个操作的内容——SWAP 多替换一行空行、
-  // INS.* 多插入一行空行，模型编辑的文件静默累积幽灵空行。
   it('content at block end (no ---) does not gain a phantom trailing empty line', () => {
     const patches = parsePatch('[f.ts#0000]\nSWAP 1-1\nX\n')
     expect(patches[0]?.operations).toEqual([{ _tag: 'SWAP', start: 1, end: 1, content: 'X' }])
@@ -86,8 +81,6 @@ describe('parsePatch', () => {
     expect(() => parsePatch('not a header\nDEL 1\n---\n')).toThrow()
   })
 
-  // 回归：Number('1.5') 通过 inBounds 后被 splice 静默截断、Number('0x10')=16、
-  // Number('1e2')=100——垃圾行号静默命中错误行。行号必须是十进制整数。
   it('throws on non-integer line numbers', () => {
     expect(() => parsePatch('[a.ts#abcd]\nSWAP 1.5-2\nx\n---\n')).toThrow()
     expect(() => parsePatch('[a.ts#abcd]\nINS.PRE 1.5\nx\n---\n')).toThrow()
@@ -95,9 +88,6 @@ describe('parsePatch', () => {
     expect(() => parsePatch('[a.ts#abcd]\nDEL 1e2\n---\n')).toThrow()
   })
 
-  // 回归：SWAP 内容里的 `[path#hash]` 形行被块头扫描误判为新块——内容被
-  // 拦腰截断、残余行被当作操作解析（unknown operation 抛错），以 --- 终止的
-  // 操作内任何行都是内容，不得参与块头判定。
   it('SWAP content line looking like a block header stays content (--- terminated)', () => {
     const patches = parsePatch('[f.ts#abcd]\nSWAP 1-1\n[a.md#1234]\nsecond line\n---\n')
     expect(patches).toHaveLength(1)
@@ -111,8 +101,6 @@ describe('parsePatch', () => {
     expect(patches[0]?.operations).toEqual([{ _tag: 'INS_TAIL', content: '[x.ts#2222]' }])
   })
 
-  // 回归：省略 --- 的多操作补丁里，DEL 会把后续操作行当「要跳过的内容」整体
-  // 吞掉——INS.TAIL 静默不执行，文件只删不增，工具仍报成功。
   it('DEL without --- does not swallow the following operation', () => {
     const patches = parsePatch('[f.ts#0000]\nDEL 2\nINS.TAIL\nX\n')
     expect(patches[0]?.operations).toEqual([
@@ -121,8 +109,6 @@ describe('parsePatch', () => {
     ])
   })
 
-  // 回归：省略 --- 的多操作补丁里，SWAP 把后续操作行整段吸进替换内容，
-  // 原定操作静默变成「写入一条操作语法文本」。
   it('SWAP without --- stops its content at the next operation line', () => {
     const patches = parsePatch('[f.ts#0000]\nSWAP 1-1\nA\nDEL 3\nINS.HEAD\nH\n')
     expect(patches[0]?.operations).toEqual([
@@ -132,9 +118,6 @@ describe('parsePatch', () => {
     ])
   })
 
-  // 回归：`---` 只做全等比较——尾随空白（`--- `、`---\t`）/缩进（` --- `）变体
-  // 被收进替换内容（文件凭空多出 "--- " 一行），后续操作静默变成内容/被跳过，
-  // 工具仍报 success。空白变体与 `---` 视觉等价，必须是同一终止符。
   it('treats whitespace-padded --- as a separator, not content', () => {
     const patches = parsePatch('[f.ts#0000]\nSWAP 1-1\nX\n--- \nDEL 3\n')
     expect(patches[0]?.operations).toEqual([
@@ -158,8 +141,6 @@ describe('applyPatch', () => {
     expect(result).toEqual({ _tag: 'success', content: 'line1\nREPLACED\nline3\n' })
   })
 
-  // 回归：最后一个操作省略 `---`（模型常见——以文件尾作块尾）时，尾部空行
-  // 被收进 SWAP 内容：替换行后凭空多出一行空行。
   it('SWAP without trailing --- does not insert a phantom blank line', () => {
     const file = 'line1\nline2\nline3\n'
     const hash = computeHash(file)
@@ -176,7 +157,6 @@ describe('applyPatch', () => {
     expect(result).toEqual({ _tag: 'success', content: 'mid\nTAIL\n' })
   })
 
-  // 内容里「合法结尾空行」仍须保留：`---` 前显式空行是替换内容的一部分。
   it('explicit blank line before --- remains part of SWAP content', () => {
     const file = 'a\nb\n'
     const hash = computeHash(file)
@@ -211,8 +191,6 @@ describe('applyPatch', () => {
     expect(applyPatch(file, firstPatch(patches))).toEqual({ _tag: 'success', content: 'a\nc\n' })
   })
 
-  // 回归：SWAP 内容包含 [path#hash] 形行时，块被提前截断——内容行丢失且
-  // 后续行被当作操作解析（edit 工具报 unknown operation，合法编辑失败）。
   it('SWAP applies header-like content lines verbatim', () => {
     const file = 'old line\nkeep\n'
     const hash = computeHash(file)
@@ -221,8 +199,6 @@ describe('applyPatch', () => {
     expect(result).toEqual({ _tag: 'success', content: '[a.md#1234]\nmore\nkeep\n' })
   })
 
-  // 回归：DEL 无 --- 时后续 INS.TAIL 被整体吞掉——删除生效、追加静默丢失，
-  // 工具仍报 success（模型以为两个操作都完成）。
   it('DEL without --- still applies the following INS.TAIL', () => {
     const file = 'a\nb\nc\n'
     const hash = computeHash(file)
@@ -231,7 +207,6 @@ describe('applyPatch', () => {
     expect(result).toEqual({ _tag: 'success', content: 'a\nc\nX\n' })
   })
 
-  // 回归：SWAP 无 --- 时后续操作行被整段吸进替换内容，操作静默变成文本。
   it('SWAP without --- still applies the following operations', () => {
     const file = 'l1\nl2\nl3\nl4\n'
     const hash = computeHash(file)
@@ -240,8 +215,6 @@ describe('applyPatch', () => {
     expect(result).toEqual({ _tag: 'success', content: 'H\nA\nl2\nl4\n' })
   })
 
-  // 回归：`--- ` 尾随空白不被识别为终止符——SWAP 把 `--- ` 与后续操作行
-  // 整段吸进替换内容，原定 DEL 静默变成「写入两行文本」，工具报 success。
   it('applies ops separated by whitespace-padded ---', () => {
     const file = 'a\nb\nc\n'
     const hash = computeHash(file)
@@ -271,7 +244,6 @@ describe('applyPatch', () => {
   })
 
   it('applies multiple ops using original line anchors (descending)', () => {
-    // 两个 SWAP，行号都基于原文件；高行号先应用，低行号不受影响
     const file = 'l1\nl2\nl3\nl4\n'
     const hash = computeHash(file)
     const patches = parsePatch(`[f.ts#${hash}]\nSWAP 1-1\nONE\n---\nSWAP 4-4\nFOUR\n---\n`)
@@ -281,8 +253,6 @@ describe('applyPatch', () => {
     })
   })
 
-  // 回归：CRLF 文件按 \n 拆分后行 token 残留 \r——SWAP 替换整行（含其 \r），
-  // 替换行静默丢失 \r，与未触碰行混成 CRLF/LF 混合行尾。
   it('preserves CRLF line endings on SWAP', () => {
     const file = 'line1\r\nline2\r\nline3\r\n'
     const hash = computeHash(file)
@@ -293,8 +263,6 @@ describe('applyPatch', () => {
     })
   })
 
-  // 回归：INS.PRE/POST 插入的行此前用 \n 连接——CRLF 文件中插入的行
-  // 与两侧行尾不一致。
   it('uses CRLF for inserted lines in CRLF files', () => {
     const file = 'a\r\nb\r\n'
     const hash = computeHash(file)
@@ -315,8 +283,6 @@ describe('applyPatch', () => {
     })
   })
 
-  // 回归：内容行剥离 \r 只在文件为 CRLF 时生效——LF 文件 + CRLF 补丁内容
-  //（模型粘贴 Windows 文本）时插入/替换行残留 \r，与其余行混成 CRLF/LF 混合行尾。
   it('normalizes CRLF patch content into LF files', () => {
     const file = 'a\nb\nc\n'
     const hash = computeHash(file)
@@ -327,7 +293,6 @@ describe('applyPatch', () => {
     })
   })
 
-  // 回归：无 \n 结尾的孤立 \r 是文件内容而非行尾——LF 判定下不得剥离。
   it('keeps lone CR characters in LF files untouched', () => {
     const file = 'a\nb\r'
     const hash = computeHash(file)
@@ -338,9 +303,6 @@ describe('applyPatch', () => {
     })
   })
 
-  // 回归：同锚点操作按补丁顺序（稳定排序）应用——插入操作先于「消耗该锚点」的
-  // SWAP/DEL 执行时，插入内容被替换/删除操作吞掉：顶部插入的一行被 SWAP 1-1
-  // 当成第 1 行替换掉，而原第 1 行反而保留（两个操作都没有生效）。
   it('同锚点的 INS.HEAD 与 SWAP 1-1：先替换后插入（插入内容不被吞掉）', () => {
     const file = '1\n2\n3\n'
     const hash = computeHash(file)
@@ -392,11 +354,6 @@ describe('applyPatch', () => {
   })
 })
 
-/**
- * 行级变更回调（PatchHunk）：edit 工具据此把变更回传给 UI —— hashline 模式没有
- * oldText/newText，不回报变更的话时间线上只剩一块空 diff。行号相对**原文件**，
- * 所以回调读到的 removed 必须是原始行（高锚点操作先应用，不影响低锚点区间的行）。
- */
 describe('applyPatch 的 onHunk 行级变更', () => {
   function collect(file: string, patchText: string) {
     const patches = parsePatch(patchText)
@@ -429,7 +386,6 @@ describe('applyPatch 的 onHunk 行级变更', () => {
       file,
       `[f.ts#${computeHash(file)}]\nINS.TAIL\ntail\n---\nINS.PRE 2\nhead\n---\nSWAP 3-3\nC2\n---\n`,
     )
-    // 回调按锚点降序（应用顺序）触发：INS.TAIL(4) → SWAP 3 → INS.PRE 2
     expect(hunks).toEqual([
       { _tag: 'INS_TAIL', start: 3, end: 3, removed: [], added: ['tail'] },
       { _tag: 'SWAP', start: 3, end: 3, removed: ['c'], added: ['C2'] },

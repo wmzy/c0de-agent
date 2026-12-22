@@ -53,7 +53,6 @@ const rowWrap = css`
   }
 `
 
-/** M3：中断轮次分隔条——半截内容前显式提示，避免与正常对话混淆。 */
 const unfinishedDivider = css`
   margin: 6px 0;
   padding: 4px 10px;
@@ -64,7 +63,6 @@ const unfinishedDivider = css`
   border-radius: 4px;
 `
 
-/** M3：未完成轮次的消息行置灰，弱化「已经发生过」的视觉权重。 */
 const unfinishedRow = css`
   opacity: 0.55;
 `
@@ -117,7 +115,6 @@ const pre = css`
   overflow: auto;
 `
 
-/** 向上查找最近的可滚动祖先，作为虚拟化的滚动容器（stream 区域）。 */
 function useNearestScrollParent<T extends HTMLElement>(
   ref: RefObject<T | null>,
 ): HTMLElement | null {
@@ -136,15 +133,6 @@ function useNearestScrollParent<T extends HTMLElement>(
   return el
 }
 
-/**
- * 时间线聊天视图：按段分组渲染。
- * - 每段：非首段 trigger≠initial 时渲染 SegmentBreak → 段内消息 → SegmentFooter。
- * - call 行不渲染（groupBySegment 已滤除）。
- * - 每条消息右上角局部 { } 切换原始 JSON（仅序列化该消息自身）。
- * - showAllJson 全局强制 JSON。
- * - 段组经 useVirtualizer 窗口化渲染，滚动容器复用父级 stream 区域；estimateSize 为
- *   初始估值，measureElement 会按真实高度动态校正。
- */
 export function TimelineChat({ rows, showAllJson }: { rows: TimelineRow[]; showAllJson: boolean }) {
   const [localJson, setLocalJson] = useState<Set<string>>(new Set())
 
@@ -172,7 +160,6 @@ export function TimelineChat({ rows, showAllJson }: { rows: TimelineRow[]; showA
     getItemKey: (i) => groups[i]?.segment.id ?? i,
   })
 
-  /** 渲染单个段组的内部内容（不含定位 wrapper）。 */
   const renderGroupContent = (g: SegmentGroup) => {
     const hasSegmentData = g.segment.id !== '__implicit__'
     return (
@@ -182,10 +169,7 @@ export function TimelineChat({ rows, showAllJson }: { rows: TimelineRow[]; showA
           const key = `m:${message.id}`
           const isJson = showAllJson || localJson.has(key)
           const prevUnfinished = idx > 0 ? (g.messages[idx - 1]?.unfinished ?? false) : false
-          // M3：未完成轮次（中断 run 的半截回复/工具结果）——置灰 + 首条前插分隔条，
-          // 明确告知该内容已从上下文剔除、重发后将被忽略。
           const showDivider = unfinished && !prevUnfinished
-          // 空壳消息：仅在 JSON 模式下露出（否则美化态无内容可显示）。
           if (isEmptyMessage(message) && !isJson) return null
           return (
             <Fragment key={key}>
@@ -201,9 +185,6 @@ export function TimelineChat({ rows, showAllJson }: { rows: TimelineRow[]; showA
                   onClick={() => toggle(key)}
                   data-testid={`row-json-${key}`}
                   aria-label={isJson ? '切换美化' : '切换 JSON'}
-                  // 视图开关：当前显示的是 JSON 还是美化态，只靠 { } / ✦ 字形区分，
-                  // 读屏两者都读不出来。aria-pressed 把「正在看原始 JSON」这件事
-                  // 播报出来，与同仓终端标签/看板优先级的切换组口径一致。
                   aria-pressed={isJson}
                   title={isJson ? '切回美化视图' : '查看该消息原始 JSON'}
                 >
@@ -223,7 +204,6 @@ export function TimelineChat({ rows, showAllJson }: { rows: TimelineRow[]; showA
     )
   }
 
-  // 无滚动容器（测试环境或异常布局）时回退到非虚拟化全量渲染，避免白屏。
   const useVirtual = scrollParent !== null
 
   return (

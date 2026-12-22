@@ -66,9 +66,6 @@ describe('runServeCommand', () => {
     expect(opens[0]).toBe('http://localhost:7310?token=tok-abc')
   })
 
-  // 回归：非回环判定用 host.startsWith('127.')——以 127. 开头的**域名**
-  //（127.example.com 等，可解析到任意公网地址）被误判为回环，非回环绑定
-  // 的安全警告被静默跳过。只有点分 IPv4 字面量（首段 127）才是回环。
   describe('非回环监听警告', () => {
     let warns: string[]
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation((...args) => {

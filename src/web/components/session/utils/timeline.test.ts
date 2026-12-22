@@ -89,7 +89,6 @@ describe('buildTimeline', () => {
   })
 
   it('混合：失败调用（无对应消息）作为孤立 call 行保留', () => {
-    // call@50 无 assistant 消息（模拟 hadError 只记 call）；call@100 配 message@100
     const rows = buildTimeline(
       [msg('m', 100)],
       [
@@ -289,8 +288,6 @@ describe('userMessageText', () => {
   })
 })
 
-// 回归：纯图片消息没有可读文本，滞留条此前显示「(空消息)」，
-// 用户看到的是一条看似空白的消息，无法确认自己发过什么。
 describe('userMessageText 图片', () => {
   it('纯图片消息返回 (图片) 而非空串', () => {
     const m: Message = {

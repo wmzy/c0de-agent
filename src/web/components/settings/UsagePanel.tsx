@@ -37,18 +37,10 @@ const budgetWarn = css`
   margin-top: 6px;
 `
 
-/** P1-4：本月口径由服务端下发（summary.currentMonth），客户端不再自行按时区计算。 */
 function currentMonthCost(summary: UsageSummary | undefined): number {
   return summary?.currentMonth?.cost ?? 0
 }
 
-/**
- * 用量与成本面板（P2 成本聚合视图）：
- * - 总量 + 按月 + 按模型统计（成本按配置价目估算，与会话信息面板口径一致）；
- * - 月度预算告警：当前月成本超过 monthlyBudgetUsd 时醒目提示（0 = 不限制）。
- * P1：projectId 提供时统计与预算均为本项目口径（项目配置的预算配本项目成本），
- * 其他项目的花费不再触发本项目的预算告警。
- */
 function UsagePanel({
   budget,
   budgetAction,
@@ -78,28 +70,6 @@ function UsagePanel({
   onGlobalTokenBudgetChange?: (v: number) => void
   onTokenBudgetActionChange?: (v: 'warn' | 'pause' | 'abort') => void
   projectId?: string
-  /**
-   * 设置页顶部的写入作用域（保存时随 PATCH 一起提交）。
-   *
-   * 本分区的每个控件都必须落在与**分区口径**一致的写入作用域里，否则必然出事：
-   * - 分区是全局口径（无路由 projectId：统计含所有项目 + 未归属调用），控件是
-   *   globalMonthlyBudgetUsd / globalMonthlyTokenBudget，而这两个键在项目作用域
-   *   会被服务端直接拒绝（400 GLOBAL_BUDGET_IN_PROJECT_SCOPE）——此前默认作用域
-   *   就是「项目」，于是在 /settings 上改一次全局预算 = 整次保存失败，连同这次
-   *   保存里其他无关改动一起丢；
-   * - 分区是项目口径（有 projectId），控件是 usage.monthlyBudgetUsd 等项目键，
-   *   而项目作用域之外（全局作用域）保存会把它们写进 ~/.c0de/config.json——
-   *   mergeConfig 对 usage 只浅合并一层，等于把这个项目的预算变成所有项目的预算。
-   *
-   * 作用域上的「字段去哪了」必须说清楚（同 SecurityPanel 的 security-scope-hint
-   * 口径：锁定 + 给出正解路径），因此锁定态渲染 data-testid="usage-scope-hint"。
-   *
-   * 只锁**预算数值**这两个字段：它们是唯一一组「同一含义、两个作用域各有专属键」
-   * 的配置（monthlyBudgetUsd ↔ globalMonthlyBudgetUsd），写错作用域要么被拒要么
-   * 变成别人的预算。超支动作（budgetAction/tokenBudgetAction）没有全局专属对应键，
-   * 它跟着当前作用域写是合法且有意义的（全局文件里的值就是各项目的默认动作），
-   * 因此不加锁。
-   */
   scope: 'global' | 'project'
 }) {
   const {
@@ -114,16 +84,9 @@ function UsagePanel({
   })
 
   const monthCost = currentMonthCost(summary)
-  // 分区口径由路由上下文决定（与上面的统计口径、下面的告警判定同一来源）：
-  // 有 projectId = 本项目口径；无 projectId = 全局口径。
   const panelScope: 'global' | 'project' = projectId ? 'project' : 'global'
-  // 写入作用域必须与分区口径一致才能编辑（见 scope 的注释）。
   const scopeLocked = scope !== panelScope
-  // token 口径与预算暂停判定同源（input+output+cacheRead）。
   const monthTokens = monthTokenSum(summary?.currentMonth)
-  // 预算派生状态与顶栏徽标共用 budgetStatus 单一实现：项目视图取项目预算、全局
-  // 视图取全局预算（P1-3 两者并存，任一超支即触发动作）；token 预算同口径
-  // （价格独立护栏，兜底 cost=$0 的自建网关），80% 告警阈值单点定义。
   const { effectiveBudget, overBudget, nearBudget, effectiveTokenBudget, overTokenBudget } =
     budgetStatus({
       projectId,
@@ -134,14 +97,11 @@ function UsagePanel({
       monthlyTokenBudget: tokenBudget,
       globalMonthlyTokenBudget: globalTokenBudget,
     })
-  // token 预算动作独立于金额预算（缺省回退 budgetAction），用于告警文案与选择器。
   const tokenAction = (() => {
     const v = (tokenBudgetAction ?? budgetAction) as string | undefined
     return v === 'pause' || v === 'abort' ? v : 'warn'
   })()
-  // H2：价格未知的调用按 $0 计入，显式提示成本可能低估。
   const unknownCostTotal = summary?.totals.unknownCostCalls ?? 0
-  // L2：无时间戳调用归入「未知」月份，不参与本月预算比较——同样需要提示。
   const unknownMonth = summary?.byMonth.find((m) => m.month === '未知')
   const unassigned = summary?.unassigned
 
@@ -310,9 +270,6 @@ function UsagePanel({
           )}
         </div>
       )}
-      {/* 读不到 ≠ 没有：失败时 data 为 undefined，成本/Token 全部回落成 0，面板会
-          照常渲染「本月 $0.00、无超支」的精确数字——用 ListErrorBox（stacked：
-          标题 + 后端原因 + 重试）与空态区分，且下面统计表整段不渲染。 */}
       {isError ? (
         <ListErrorBox
           variant="stacked"
@@ -327,8 +284,6 @@ function UsagePanel({
           retryTestId="usage-retry"
         />
       ) : null}
-      {/* 统计表整段以「真的读到数据」为前提：失败时既不渲染表头也不渲染空行，
-          免得零行账本本身被读成「这个月一次调用都没发生」。 */}
       {summary ? (
         <>
           {unknownMonth && unknownMonth.calls > 0 && (

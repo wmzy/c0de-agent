@@ -1,4 +1,3 @@
-// src/plugins/lifecycle.test.ts
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_CONFIG } from '../core/config.js'
 import { createRegistry as createLLMRegistry } from '../llm/registry.js'

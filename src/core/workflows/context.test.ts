@@ -40,6 +40,31 @@ function makeMockParent(): AgentState {
   } as unknown as AgentState
 }
 
+type RunSubAgentFn = NonNullable<Parameters<typeof buildWorkflowContext>[0]['runSubAgentFn']>
+
+function countingRunSubAgent(failAtCall?: number): RunSubAgentFn {
+  let callCount = 0
+  return vi.fn().mockImplementation(() => {
+    callCount++
+    if (callCount === failAtCall) return Promise.reject(new Error('boom'))
+    return Promise.resolve({
+      _tag: 'success' as const,
+      output: `result-${callCount}`,
+      sessionId: `s-${callCount}`,
+    })
+  }) as RunSubAgentFn
+}
+
+function makeContext(runSubAgentFn: RunSubAgentFn) {
+  return buildWorkflowContext({
+    deps: makeMockDeps(),
+    parent: makeMockParent(),
+    args: '',
+    onProgress: () => {},
+    runSubAgentFn,
+  })
+}
+
 describe('buildWorkflowContext', () => {
   it('creates context with project info', () => {
     const ctx = buildWorkflowContext({
@@ -88,13 +113,7 @@ describe('buildWorkflowContext', () => {
       _tag: 'error',
       error: 'agent failed',
     } satisfies SubAgentResult)
-    const ctx = buildWorkflowContext({
-      deps: makeMockDeps(),
-      parent: makeMockParent(),
-      args: '',
-      onProgress: () => {},
-      runSubAgentFn,
-    })
+    const ctx = makeContext(runSubAgentFn)
     const result = await ctx.runSubagent('coder', { assignment: 'fail task' })
     expect(result.ok).toBe(false)
     if (!result.ok) {
@@ -103,22 +122,8 @@ describe('buildWorkflowContext', () => {
   })
 
   it('runSubagents runs all tasks and returns ordered results', async () => {
-    let callCount = 0
-    const runSubAgentFn = vi.fn().mockImplementation(() => {
-      callCount++
-      return Promise.resolve({
-        _tag: 'success' as const,
-        output: `result-${callCount}`,
-        sessionId: `s-${callCount}`,
-      })
-    })
-    const ctx = buildWorkflowContext({
-      deps: makeMockDeps(),
-      parent: makeMockParent(),
-      args: '',
-      onProgress: () => {},
-      runSubAgentFn,
-    })
+    const runSubAgentFn = countingRunSubAgent()
+    const ctx = makeContext(runSubAgentFn)
     const results = await ctx.runSubagents('coder', [
       { assignment: 'task1' },
       { assignment: 'task2' },
@@ -129,40 +134,19 @@ describe('buildWorkflowContext', () => {
   })
 
   it('runSubagents isolates a throwing task from its siblings (no fail-fast abort)', async () => {
-    let callCount = 0
-    const runSubAgentFn = vi.fn().mockImplementation(() => {
-      callCount++
-      // 中间任务抛异常（不是返回 error，而是 reject）
-      if (callCount === 2) {
-        return Promise.reject(new Error('boom'))
-      }
-      return Promise.resolve({
-        _tag: 'success' as const,
-        output: `result-${callCount}`,
-        sessionId: `s-${callCount}`,
-      })
-    })
-    const ctx = buildWorkflowContext({
-      deps: makeMockDeps(),
-      parent: makeMockParent(),
-      args: '',
-      onProgress: () => {},
-      runSubAgentFn,
-    })
+    const runSubAgentFn = countingRunSubAgent(2)
+    const ctx = makeContext(runSubAgentFn)
     const results = await ctx.runSubagents('coder', [
       { assignment: 'task1' },
       { assignment: 'task2-throws' },
       { assignment: 'task3' },
     ])
-    // 1. 所有任务都有结果（未被 fail-fast 终止）
     expect(results.length).toBe(3)
     expect(runSubAgentFn).toHaveBeenCalledTimes(3)
-    // 2. 抛异常的任务变为 { ok: false, error }
     expect(results[1]?.ok).toBe(false)
     if (!results[1]?.ok) {
       expect(results[1]?.error).toBe('boom')
     }
-    // 3. 其余任务保持正常结果
     expect(results[0]?.ok).toBe(true)
     expect(results[2]?.ok).toBe(true)
     if (results[0]?.ok) {
@@ -184,7 +168,6 @@ describe('buildWorkflowContext', () => {
       return { _tag: 'success' as const, output: 'ok', sessionId: 's' }
     })
 
-    // 串行上限（1）：配置为 1 时绝不允许重叠
     const serialCtx = buildWorkflowContext({
       deps: makeMockDeps({ agents: { subagentConcurrency: 1 } }),
       parent: makeMockParent(),
@@ -199,7 +182,6 @@ describe('buildWorkflowContext', () => {
     ])
     expect(maxInFlight).toBe(1)
 
-    // 提高上限（4）：三个任务全部并发
     inFlight = 0
     maxInFlight = 0
     const parallelCtx = buildWorkflowContext({
@@ -258,14 +240,10 @@ describe('buildWorkflowContext', () => {
     })
     const files = await ctx.utils.glob('src/**/*.ts')
     expect(files.sort()).toEqual(['src/a.ts', 'src/nested/b.ts'].sort())
-    // 单段 * 不跨目录
     const shallow = await ctx.utils.glob('src/*.ts')
     expect(shallow).toEqual(['src/a.ts'])
   })
 
-  // 发散回归：workflow 自带 glob 翻译器与 glob 工具语义不一致——字符类/花括号
-  // 被当作字面量转义，`src/*.{ts,tsx}`、`src/file[0-9].ts` 静默零命中，
-  // 工作流拿到「无文件」错误结论。
   it('utils.glob 支持花括号与字符类（与 glob 工具同语义）', async () => {
     await mkdir(join(tmpDir, 'src'), { recursive: true })
     await writeFile(join(tmpDir, 'src', 'a.ts'), 'x')
@@ -314,9 +292,6 @@ describe('buildWorkflowContext', () => {
     expect(content).not.toContain('l5')
   })
 
-  // 回归：range 未经校验直接进 slice(start - 1, end)——start=0 时 slice(-1, end)
-  // 静默返回文件最后一行（0 基与 1 基口径错位的最坏形态），小数行号被 slice
-  // 静默截断错行。与内置 read 工具同口径：非法 range 显式抛错让工作流作者自纠。
   it('utils.read range start=0 → 显式报错而非静默返回最后一行', async () => {
     await writeFile(join(tmpDir, 'zero.txt'), 'l1\nl2\nl3\nl4\nl5')
     const ctx = buildWorkflowContext({
@@ -381,8 +356,6 @@ describe('buildWorkflowContext', () => {
   })
 
   it('utils.splitByDirectory with depth=2 partitions by nested directories', async () => {
-    // Structure: root/a/b/, root/a/c/, root/d/
-    // depth=2 should produce modules: "a/b", "a/c", "d"
     await mkdir(join(tmpDir, 'a', 'b'), { recursive: true })
     await mkdir(join(tmpDir, 'a', 'c'), { recursive: true })
     await mkdir(join(tmpDir, 'd'), { recursive: true })
@@ -401,12 +374,10 @@ describe('buildWorkflowContext', () => {
     const names = modules.map((m) => m.name).sort()
     expect(names).toEqual(['a/b', 'a/c', 'd'])
 
-    // "d" has no subdir at level 2, so it becomes a module itself
     const dMod = modules.find((m) => m.name === 'd')
     expect(dMod).toBeDefined()
     expect(dMod?.files).toEqual(['d/d1.ts'])
 
-    // files collected recursively within each module's directory
     const abMod = modules.find((m) => m.name === 'a/b')
     expect(abMod).toBeDefined()
     expect(abMod?.files.sort()).toEqual(['a/b/b1.ts', 'a/b/sub/b2.ts'])
@@ -426,11 +397,9 @@ describe('buildWorkflowContext', () => {
       args: '',
       onProgress: () => {},
     })
-    // no depth option -> defaults to 1: only immediate subdirectory "x"
     const modules = await ctx.utils.splitByDirectory(tmpDir)
     const names = modules.map((m) => m.name)
     expect(names).toEqual(['x'])
-    // recursive collection still grabs nested files
     expect(modules[0]?.files.sort()).toEqual(['x/x1.ts', 'x/y/y1.ts'])
   })
 
@@ -447,7 +416,6 @@ describe('buildWorkflowContext', () => {
     expect(results[0]?.text).toContain('hello')
   })
 
-  // 回归：CRLF 文件行尾 \r 使 ^...$ 锚定匹配恒失败（与内置 grep 工具同型）。
   it('utils.grep CRLF 文件的 ^...$ 锚定匹配不因行尾 \\r 失败', async () => {
     await writeFile(join(tmpDir, 'crlf.ts'), 'const hello = "world"\r\nconst foo = "bar"\r\n')
     const ctx = buildWorkflowContext({
@@ -461,9 +429,6 @@ describe('buildWorkflowContext', () => {
     expect(results[0]?.line).toBe(1)
   })
 
-  // utils.parseJsonArray：内置工作流内嵌源码经 ctx.utils 调用的容错 JSON 提取
-  // ——ok 结果取 KEY 数组字段；error 结果与非 JSON 输出跳过（告警不抛错），
-  // 缺字段回落空数组。一条畸形输出绝不击穿整个 run。
   it('utils.parseJsonArray extracts the key field, skipping failed and non-JSON results', () => {
     const ctx = buildWorkflowContext({
       deps: makeMockDeps(),
@@ -486,8 +451,6 @@ describe('buildWorkflowContext', () => {
     }
   })
 
-  // utils.parseJsonObjects：整对象形态（交叉验证按返回对象字段过滤），
-  // 非 JSON 输出跳过（告警不抛错）。
   it('utils.parseJsonObjects parses whole objects, skipping non-JSON outputs', () => {
     const ctx = buildWorkflowContext({
       deps: makeMockDeps(),

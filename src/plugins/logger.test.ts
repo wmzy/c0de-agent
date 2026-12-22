@@ -1,4 +1,3 @@
-// src/plugins/logger.test.ts
 import { describe, expect, it, vi } from 'vitest'
 import { createLogger } from './logger.js'
 

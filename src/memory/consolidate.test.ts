@@ -35,7 +35,6 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true })
 })
 
-/** 整合测试把银行文件上限压到 3 行：少量 delta 即触达「文件超限」分支。 */
 function fakeConfig(): Config {
   return baseFakeConfig({ sharpshooter: { ...SHARPSHOOTER_TEST_DEFAULTS, maxFileLines: 3 } })
 }
@@ -81,15 +80,11 @@ describe('nextConsolidationAt（到期与退避）', () => {
       lastConsolidatedAt: 1_000_000,
       lastError: { at, message: 'x', failures: 1 },
     }
-    // 1 次失败：interval 5min ≥ 1min → 退避 5min。
     expect(nextConsolidationAt(state, 5)).toBe(at + 5 * MIN)
-    // 3 次失败：5min×4 = 20min。
     const state3 = { ...state, lastError: { at, message: 'x', failures: 3 } }
     expect(nextConsolidationAt(state3, 5)).toBe(at + 20 * MIN)
-    // 退避下限 1min（interval=0 时仍至少等 1 分钟）。
     const stateZero = { ...state, lastError: { at, message: 'x', failures: 1 } }
     expect(nextConsolidationAt(stateZero, 0)).toBe(at + MIN)
-    // 上限 6h（interval 60min × 2^7 远超）。
     const stateBig = { ...state, lastError: { at, message: 'x', failures: 8 } }
     expect(nextConsolidationAt(stateBig, 60)).toBe(at + 6 * 60 * MIN)
   })
@@ -108,9 +103,7 @@ describe('nextConsolidationAt（到期与退避）', () => {
 describe('consolidationMaxTokens', () => {
   it('min(32k, maxOutput, 上下文剩余)，下限 1024', () => {
     expect(consolidationMaxTokens({ contextWindow: 128_000, maxOutput: 8_192 }, 10_000)).toBe(8_192)
-    // 128k - 11k - 1024 > 32k → 32k 上限生效。
     expect(consolidationMaxTokens({ contextWindow: 128_000, maxOutput: 0 }, 100)).toBe(32_768)
-    // 上下文塞满 → 保底 1024。
     expect(consolidationMaxTokens({ contextWindow: 8_000, maxOutput: 0 }, 7_999)).toBe(1024)
   })
 })
@@ -198,7 +191,6 @@ describe('runConsolidation', () => {
     const { readFile } = await import('node:fs/promises')
     const content = await readFile(join(root, 'sharpshooter', bankId, 'architecture.md'), 'utf-8')
     expect(content).toBe('## Decisions\n- Postgres over sqlite')
-    // 队列被消费干净。
     expect(await listDeltas(root, '/proj')).toHaveLength(0)
     const state = readState(root, '/proj')
     expect(state.lastResult?.deltas).toBe(2)
@@ -207,7 +199,6 @@ describe('runConsolidation', () => {
   })
 
   it('崩溃幂等：已应用的文件 + 未消费的 delta 重跑可收敛', async () => {
-    // 模拟 apply 后、consume 前崩溃：文件已写，delta 仍在队列。
     await appendDelta(root, '/proj', delta())
     const bankId = (await import('./storage.js')).projectBankSegment('/proj')
     const bank = join(root, 'sharpshooter', bankId)
@@ -266,14 +257,12 @@ describe('runConsolidation', () => {
     })
     expect(dupNames.reason).toBe('error')
 
-    // maxFileLines=3：4 行超限。
     const overLimit = await runConsolidation({
       ...base,
       llmCall: llmReturning([validFilesTool({ 'product.md': 'a\nb\nc\nd' })]),
     })
     expect(overLimit.reason).toBe('error')
 
-    // 当前非空时全空输出拒绝（防误清空）。
     const bankId = (await import('./storage.js')).projectBankSegment('/proj')
     const bank = join(root, 'sharpshooter', bankId)
     mkdirSync(bank, { recursive: true })
@@ -281,7 +270,6 @@ describe('runConsolidation', () => {
     const wipe = await runConsolidation({ ...base, llmCall: llmReturning([validFilesTool()]) })
     expect(wipe.reason).toBe('error')
 
-    // 失败计数进 state（退避依据）。
     const state = readState(root, '/proj')
     expect(state.lastError?.failures).toBeGreaterThanOrEqual(4)
   })

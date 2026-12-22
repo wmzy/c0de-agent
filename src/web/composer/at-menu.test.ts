@@ -1,4 +1,3 @@
-// @ 提及候选的纯逻辑：候选列表只算一次，键盘索引与浮层渲染共用（at-menu.ts）。
 import { describe, expect, it } from 'vitest'
 import { AT_MAX_FILES, AT_MAX_SUBAGENTS, atMenuItems, atMenuSelection } from '@/composer/at-menu.js'
 import type { FileSearchResult } from '@/hooks/useFiles.js'
@@ -13,7 +12,6 @@ const agent = (name: string, mode: AgentListItem['mode'] = 'subagent'): AgentLis
   hasTools: true,
 })
 
-/** 搜索接口不设上限，真实仓库里一次命中几百个是常态。 */
 const manyFiles = (n: number) => Array.from({ length: n }, (_, i) => file(`src/f${i}.ts`))
 
 describe('atMenuItems', () => {
@@ -48,24 +46,16 @@ describe('atMenuItems', () => {
   })
 })
 
-/**
- * oh-my-pi autocomplete 移植的新契约（at-completion.ts + at-menu 收窄/排序）：
- * 在途收窄、目录候选、分层排序。锁定的是可感知行为：逐字收窄不闪空、目录可
- * 下钻、basename 命中排在深层路径命中之前。
- */
 describe('atMenuItems 的 oh-my-pi 补全口径', () => {
   const dir = (path: string): FileSearchResult => ({ path, type: 'directory' })
 
   it('stale（新查询在途）时按 query 子序列收窄旧结果，而不是清空', () => {
     const items = atMenuItems({
       agents: [],
-      // 上一查询 's' 的结果（服务端子串匹配口径的超集）
       results: [file('src/app.ts'), file('src/store.ts'), file('docs/readme.md')],
       query: 'st',
       stale: true,
     })
-    // 'src/app.ts' 经 ".ts" 的 s…t 子序列仍命中（收窄是子序列口径，非前缀）；
-    // 'docs/readme.md' 无 's'，被收窄掉；排序把相邻命中 'store' 提到最前
     expect(items.files.map((f) => f.path)).toEqual(['src/store.ts', 'src/app.ts'])
   })
 
@@ -82,7 +72,6 @@ describe('atMenuItems 的 oh-my-pi 补全口径', () => {
   it('目录候选进入列表（不再被丢弃），同分时排在文件前', () => {
     const items = atMenuItems({
       agents: [],
-      // 两者都是「路径包含」700 分档（basename 都不以 query 开头）：目录在前
       results: [file('docs/mycomp/notes.ts'), dir('docs/mycomp')],
       query: 'comp',
     })
@@ -92,11 +81,9 @@ describe('atMenuItems 的 oh-my-pi 补全口径', () => {
   it('basename 前缀命中排在深层路径包含命中之前（分层排序）', () => {
     const items = atMenuItems({
       agents: [],
-      // 服务端子串匹配下三者同命中 'read'；walk 序里深层路径在前
       results: [file('src/a/read/x.ts'), file('src/readme.md'), dir('docs/reading')],
       query: 'read',
     })
-    // basename 前缀档（900，目录在前）：reading/、readme.md；路径包含档（700）：x.ts
     expect(items.files.map((f) => f.path)).toEqual([
       'docs/reading',
       'src/readme.md',
@@ -115,8 +102,6 @@ describe('atMenuItems 的 oh-my-pi 补全口径', () => {
       ],
       query: 'src/web/',
     })
-    // 直接子项（950 档，稳定保持来源顺序）优先；深层路径退到包含档（700）；
-    // 前缀目录自身（'src/web' 不含 'src/web/'）落 0 分垫底
     expect(items.files.map((f) => f.path)).toEqual([
       'src/web/composer',
       'src/web/main.ts',
@@ -139,7 +124,6 @@ describe('atMenuItems 的 oh-my-pi 补全口径', () => {
 
 describe('atMenuSelection', () => {
   it('下标落在 agent 段还是文件段由 agent 数量决定', () => {
-    // query 非空：空 query（裸 @）的新契约不列文件（见上一 describe）
     const items = atMenuItems({ agents: [agent('alpha')], results: [file('a.ts')], query: 'a' })
     expect(atMenuSelection(items, 0)).toEqual({
       kind: 'agent',

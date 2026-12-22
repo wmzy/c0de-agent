@@ -1,4 +1,3 @@
-// src/plugins/index.test.ts
 import { describe, expect, it } from 'vitest'
 import { createRegistry } from '../llm/registry.js'
 import type { Config } from '../shared/types/config.js'
@@ -40,7 +39,7 @@ describe('plugins barrel export', () => {
 describe('initPlugins', () => {
   it('activates builtin plugins and returns a wired hookRunner', async () => {
     const { pluginRegistry, hookRunner } = await initPlugins({
-      cwd: '/nonexistent-c0de-plugins-dir', // 无外部插件目录 → 仅 builtin
+      cwd: '/nonexistent-c0de-plugins-dir',
       config: {} as Config,
       toolRegistry: createToolRegistry(),
       llmRegistry: createRegistry(),

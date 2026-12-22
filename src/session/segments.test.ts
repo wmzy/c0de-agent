@@ -1,8 +1,3 @@
-/**
- * 段指纹与 legacy 迁移单测。归属：session 层段管理逻辑（segmentFingerprint /
- * migrateLegacyDetails）。无更合适的既有测试文件承载，故新建；后续若合并 session
- * 层测试可并入。
- */
 import { describe, expect, it } from 'vitest'
 import type { LLMSegment } from '../shared/types/agent.js'
 import type { ChatTool } from '../shared/types/llm.js'

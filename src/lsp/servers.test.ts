@@ -48,7 +48,6 @@ describe('resolveServers', () => {
     })
     const gopls = servers.find((s) => s.name === 'gopls')
     expect(gopls).toMatchObject({ command: '/opt/gopls-custom', args: ['-mode=stdio'] })
-    // 未提供的字段继承内置值。
     expect(gopls?.fileTypes).toEqual(['go'])
     expect(servers.find((s) => s.name === 'pyright')).toBeUndefined()
   })
@@ -91,7 +90,6 @@ describe('resolveBinary', () => {
     const bin = join(binDir, 'my-lsp-server')
     writeFileSync(bin, '#!/bin/sh\nexit 0\n')
     chmodSync(bin, 0o755)
-    // PATH 里也有同名假可执行文件——node_modules/.bin 必须赢。
     const otherDir = join(tmpRoot, 'other-bin')
     mkdirSync(otherDir, { recursive: true })
     const other = join(otherDir, 'my-lsp-server')
@@ -137,7 +135,6 @@ describe('findWorkspaceRoot', () => {
   it('returns fromDir itself when no marker is found up to the fs root', () => {
     const dir = join(tmpRoot, 'ws-nomarker', 'sub')
     mkdirSync(dir, { recursive: true })
-    // 用不可能存在于任何祖先目录的 marker 名，保证走到文件系统根。
     expect(findWorkspaceRoot(dir, ['c0de-no-such-marker-xyz'])).toBe(dir)
   })
 

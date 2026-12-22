@@ -7,23 +7,10 @@ import { builtinCommands } from './slash.js'
 import type { PromptBuildContext, PromptRegistry, PromptSection } from './types.js'
 import { WORKFLOW_SCRIPT_TEMPLATE } from './workflow.js'
 
-// ── Static section bodies ─────────────────────────────────
-// The .md sources live in src/core/prompts/ and are inlined (committed) as
-// src/core/prompts.generated.ts — regenerate with `node scripts/gen-prompts.mjs`.
-// Sections whose bodies are dynamic (systemPrompt, tool list, project info,
-// skills, agents, slash commands, workflow format) are composed in TS below
-// and have no .md source.
-
-/** Body of a built-in static section from the generated catalog. The registry
- *  test guards drift (every static section id must have a .md source), so the
- *  ?? '' fallback is unreachable in a consistent tree. */
 function builtinBody(id: string): string {
   return PROMPT_BODIES[id] ?? ''
 }
 
-// ── Registry ──────────────────────────────────────────────
-
-/** Built-in section ids in priority order. */
 export const BUILTIN_SECTION_IDS = [
   'role',
   'systemPrompt',
@@ -44,7 +31,6 @@ export const BUILTIN_SECTION_IDS = [
   'workflow-format',
 ] as const
 
-/** Built-in sections. Dynamic bodies (tool list, project info, skills) use `render`. */
 function builtinSections(): PromptSection[] {
   return [
     { id: 'role', content: builtinBody('role'), priority: 0 },
@@ -85,9 +71,6 @@ function builtinSections(): PromptSection[] {
         lines.push(`- Language: ${c.projectInfo.language}`)
         if (c.projectInfo.framework) lines.push(`- Framework: ${c.projectInfo.framework}`)
         lines.push(`- Root: ${c.projectInfo.rootDir}`)
-        // 刻意不渲染 git 分支：分支在会话中可能变化（新建/切换），而系统提示
-        // 任何变动都会让 provider 的整段 prompt 前缀缓存失效。需要分支时模型
-        // 用 bash/git 查询即可。
         return lines.join('\n')
       },
     },
@@ -116,7 +99,6 @@ function builtinSections(): PromptSection[] {
         return lines.join('\n')
       },
     },
-    // spec §17.2：有子 agent 时列出可委托 agent（插件/配置注入）。
     {
       id: 'agents',
       content: '',
@@ -128,7 +110,6 @@ function builtinSections(): PromptSection[] {
         return lines.join('\n')
       },
     },
-    // spec §17.2：始终列出可用 slash 命令，让模型知道可调用哪些命令。
     {
       id: 'slash-commands',
       content: '',
@@ -146,10 +127,6 @@ function builtinSections(): PromptSection[] {
         return lines.join('\n')
       },
     },
-    // 工作流脚本格式提示：让模型知道工作流脚本是 JS 格式，放在 .c0de/workflows/。
-    // js 骨架与 WORKFLOW_NOTICE（workflowz steering）同引 WORKFLOW_SCRIPT_TEMPLATE：
-    // 两份手抄副本曾各自漂移（此处 meta 缺 argsHint/timeout、ctx 示例不同），
-    // 两块同时进 system prompt 时模型按任一份生成都被判合法但产物形状不同。
     {
       id: 'workflow-format',
       content: '',
@@ -170,18 +147,11 @@ function builtinSections(): PromptSection[] {
   ]
 }
 
-// ── User override layer (.md files) ───────────────────────
-
 const PROMPTS_DIRNAME = 'prompts'
-/** Appended user sections sort after every built-in section
- *  (highest built-in priority: 121 = workflow-format). */
 const APPEND_BASE_PRIORITY = 122
 
 type PromptOverride = { id: string; body: string }
 
-/** Read `<dir>/*.md` as { id: filename-minus-.md, body }. A missing or
- *  unreadable directory and unreadable files are skipped silently
- *  (best-effort layer, never blocks prompt assembly). */
 function scanOverrideDir(dir: string): PromptOverride[] {
   let entries: string[]
   try {
@@ -195,19 +165,11 @@ function scanOverrideDir(dir: string): PromptOverride[] {
     try {
       const body = readFileSync(join(dir, entry), 'utf8').trimEnd()
       overrides.push({ id: entry.slice(0, -'.md'.length), body })
-    } catch {
-      // one broken file never blocks the rest
-    }
+    } catch {}
   }
   return overrides
 }
 
-/** User overrides visible for this build: global `<config-dir>/prompts` always,
- *  project `<cwd>/.c0de/prompts` only when the project is trusted (prompt text
- *  propagates via git clone and steers the model, so it is gated with the same
- *  fail-closed rule as project plugins/workflows). A project file with the same
- *  id wins over the global one; ids unknown to the registry are appended after
- *  the built-ins in filename (id) lexicographic order. */
 function userOverrides(ctx: PromptBuildContext): PromptOverride[] {
   const layers = [scanOverrideDir(join(resolveGlobalConfigDir(), PROMPTS_DIRNAME))]
   if (ctx.cwd && ctx.projectTrusted) {
@@ -220,12 +182,6 @@ function userOverrides(ctx: PromptBuildContext): PromptOverride[] {
   return Array.from(byId.values()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 
-/** Registry sections with the user .md layer applied last (after built-ins and
- *  plugin registrations). A file matching a section id replaces that section's
- *  body — the slot keeps its priority and condition, any `render` is dropped
- *  (render takes precedence over content, so it must go for the replacement to
- *  take effect); an empty file therefore removes the section. Unknown ids are
- *  appended as new sections after the built-ins. */
 function sectionsWithOverrides(registry: PromptRegistry, ctx: PromptBuildContext): PromptSection[] {
   const overrides = userOverrides(ctx)
   if (overrides.length === 0) return Array.from(registry.sections.values())
@@ -243,7 +199,6 @@ function sectionsWithOverrides(registry: PromptRegistry, ctx: PromptBuildContext
   return Array.from(sections.values())
 }
 
-/** Create a registry pre-loaded with the built-in sections. */
 function createPromptRegistry(): PromptRegistry {
   const registry: PromptRegistry = { sections: new Map() }
   for (const section of builtinSections()) {
@@ -252,13 +207,10 @@ function createPromptRegistry(): PromptRegistry {
   return registry
 }
 
-/** Register a section. A later registration with the same id overrides the earlier
- *  one (lets plugins replace builtins). */
 function registerPromptSection(registry: PromptRegistry, section: PromptSection): void {
   registry.sections.set(section.id, section)
 }
 
-/** Assemble the system prompt: filter by condition, sort by priority, render. */
 function buildDynamicPrompt(registry: PromptRegistry, ctx: PromptBuildContext): string {
   const sections = sectionsWithOverrides(registry, ctx)
     .filter((s) => !s.condition || s.condition(ctx))

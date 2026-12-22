@@ -1,9 +1,6 @@
 import { createHighlighterCore } from 'shiki/core'
 import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
-// 细粒度 bundle：只加载 8 种高频语言 + 2 主题，避免 Shiki 默认打包全部 600+ 语言。
-// 低频语言（rust/go/java/c/cpp/yaml/sql）未加载时由 highlightCode fallback 到 typescript。
-// JS regex engine 免除 wasm 依赖（oniguruma），减小体积。
 const LANGS = [
   () => import('@shikijs/langs/javascript'),
   () => import('@shikijs/langs/typescript'),

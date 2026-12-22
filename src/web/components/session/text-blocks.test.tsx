@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// 代码引用组件依赖 Shiki 高亮，mock 避免测试中加载 WASM/语法包
 vi.mock('../../utils/highlight.js', () => ({
   highlightCode: vi.fn(async (code: string) => `<pre><code>${code}</code></pre>`),
 }))
@@ -86,7 +85,6 @@ describe('ReasoningBlock', () => {
     expect(screen.getByTestId('reasoning').getAttribute('data-expanded')).toBe('true')
   })
 
-  // 折叠头只有一个 ▸/▾ 字形，读屏读不出状态：aria-expanded 必须随展开/收起翻转。
   it('折叠头的 aria-expanded 跟随展开状态翻转', () => {
     render(<ReasoningBlock text="thinking" />)
     const toggle = screen.getByTestId('reasoning-toggle')

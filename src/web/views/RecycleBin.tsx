@@ -34,13 +34,6 @@ import {
 } from '@/views/_shared/recycleStyles.js'
 import { buildDeletedTreeIndex, countDeletedDescendants } from '@/views/_shared/recycleTree.js'
 
-/**
- * 合并恢复的结果说明：把这次真正并入的量写进提示。
- *
- * 此前提示只有一句「已合并到当前项目看板」，而服务端返回的计数被整个丢弃——用户
- * 无从判断标签/列是否跟着过来了（尤其是「标签定义没并进来」的那类缺陷，界面上
- * 表现为标签静默消失，提示却一字不提）。
- */
 function mergeNotice(base: string, merged?: MergedBoardCounts): string {
   if (!merged) return base
   const parts = [
@@ -84,39 +77,27 @@ const trashHint = css`
   font-size: 11px;
   flex-shrink: 0;
 `
-/** 回收站保留期（与后端 purgeDeletedSessions 默认 60 天一致，仅展示用）。 */
 const TRASH_RETENTION_DAYS = 60
-/** 绝对上限（与后端 TRASH_ABSOLUTE_MAX_MS 一致）：从未查看的条目自删除起最长保留 365 天。 */
 const TRASH_ABSOLUTE_MAX_DAYS = 365
-/** A3：到期标记 → 物理清除的宽限期（与后端 TRASH_PURGE_GRACE_MS 一致，仅展示用）。 */
 const TRASH_PURGE_GRACE_DAYS = 7
 
-/** 剩余保留天数（负数视为 0：即将被后台清理）。 */
 function daysLeft(baseline: number | null | undefined): number {
   if (!baseline) return TRASH_RETENTION_DAYS
   const ms = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000 - (Date.now() - baseline)
   return Math.max(0, Math.ceil(ms / (24 * 60 * 60 * 1000)))
 }
 
-/** 宽限期文案：purgePendingAt（已到期的清除标记时刻）再加 7 天宽限得到「前可恢复」
- *  截止日与剩余天数。会话与看板两个回收站的这段计算曾逐行重复，收敛于此。 */
 function gracePeriodLabel(purgePendingAt: number): string {
   const deadline = purgePendingAt + TRASH_PURGE_GRACE_DAYS * 24 * 60 * 60 * 1000
   const left = Math.max(0, Math.ceil((deadline - Date.now()) / (24 * 60 * 60 * 1000)))
   return `即将清除 · ${formatDate(deadline)} 前可恢复（剩 ${left} 天）`
 }
 
-/** 剩余天数 + 绝对到期日（F6 修复：保留期自「首次打开回收站看到该分组」
- *  （metadata.trashSeenAt，分组粒度）起算，与后端 purgeDeletedSessions 一致；尚未看到的
- *  会话不显示倒计时（保留期自查看时起算），不会被静默提前清除。
- *  A3：purgePendingAt 存在 = 已到期进入宽限期——显示「即将清除」，恢复可保留。 */
 function expiryLabel(s: Session): string {
   const pending = s.metadata.purgePendingAt
   if (pending) return gracePeriodLabel(pending)
   const seen = s.metadata.trashSeenAt
   if (!seen) {
-    // 未查看：保留期自首次打开回收站起算；但删除后仍有 365 天绝对上限兜底，
-    // 给出绝对清除日避免「不打开就永不清理」的误读。
     const absCap = s.deletedAt ? s.deletedAt + TRASH_ABSOLUTE_MAX_DAYS * 24 * 60 * 60 * 1000 : null
     return absCap != null
       ? `待查看 · 首次打开后保留 ${TRASH_RETENTION_DAYS} 天（最长 ${formatDate(absCap)} 自动清除）`
@@ -126,59 +107,36 @@ function expiryLabel(s: Session): string {
   return `剩 ${daysLeft(seen)} 天 · ${formatDate(expires)} 清除`
 }
 
-/** 看板回收站保留期自删除时刻起算（全局单一分组，无「首次查看」语义）；
- *  purgePendingAt 存在 = 已到期进入宽限期（7 天内可恢复，逾期物理清除）。 */
 function kanbanExpiryLabel(b: { deletedAt: number; purgePendingAt: number | null }): string {
   if (b.purgePendingAt) return gracePeriodLabel(b.purgePendingAt)
   const expires = b.deletedAt + TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000
   return `${formatDate(expires)} 进入宽限`
 }
 
-/**
- * P2-2：本次恢复连带还原的祖先/后代是否**已一并归属**到恢复落定的项目。
- *
- * 不过来说这一句会变成假成功：从「未归属项目」分组恢复子会话时，祖先链被一并
- * 还原但只有目标会话拿到归属，侧栏按根会话 projectId 过滤整棵树 —— 根无归属时
- * 恢复成功的会话在列表里一条都不出现。服务端现在会把它们一并归属（adoptedCount），
- * 提示必须跟上，否则用户看到「已恢复」却在侧栏找不到任何东西。
- */
 function adoptedNote(restored: { adoptedCount?: number } | undefined): string {
   const n = restored?.adoptedCount ?? 0
   return n > 0 ? `；连带还原的 ${n} 个会话已一并归属` : ''
 }
 
-/** 连带还原的父会话计数（守卫收窄 d 后再取 crossedBatchAncestor 换措辞：
- *  那次连带还原跨了删除批次）。 */
 function ancestorNote(d: RestoreResult | undefined): string {
   const n = d?.restoredAncestorCount ?? 0
   if (n <= 0 || !d) return ''
   return `${d.crossedBatchAncestor ? '；同时连带还原了' : '；已连带还原'} ${n} 个父会话以保证会话树完整`
 }
 
-/** A2：批次不同的已删后代滞留在回收站，显式提示单独恢复。 */
 function leftBehindNote(d: RestoreResult | undefined): string {
   const n = d?.leftBehindDescendantCount ?? 0
   return n > 0 ? `；另有 ${n} 个分支未随本次恢复（删除批次不同），可在回收站单独恢复` : ''
 }
 
-/** POST /api/sessions/:id/restore 的返回（services/session.ts 的 sessionAPI.restore）。 */
 type RestoreResult = Awaited<ReturnType<typeof sessionAPI.restore>>
+type RestoreMode = 'project' | 'current-project' | 'recreate'
 
-/**
- * 恢复成功提示的单一拼装：三个恢复入口（项目行 / 孤儿「恢复到当前项目」/ 孤儿
- * 「恢复并重建原项目」）的 onSuccess 曾各持一份手写拼装，且孤儿两份把服务端对
- * 三种模式**都会**返回的 restoredAncestorCount / leftBehindDescendantCount 计数
- * 整个丢弃——「连带还原了 N 个父会话 / 另有 N 个分支滞留回收站」只在项目行
- * 可见，而删除项目留下的孤儿分组恰恰最容易带出父会话（那是一整棵树）。
- * 收敛于此：两个计数提示对三种模式统一生效，mode 只决定主句（恢复落到了
- * 哪里）；orphaned 随 notice 一起返回，供调用方挂「归属到当前项目」入口。
- */
 function restoreNotice(
   s: Pick<Session, 'title' | 'source'>,
   d: RestoreResult | undefined,
-  mode: 'project' | 'current-project' | 'recreate',
+  mode: RestoreMode,
 ): { notice: string | null; orphaned: boolean } {
-  /** 主句 + 计数尾注；无尾注时以句号收尾（保持各入口原有文案收口）。 */
   const withCounts = (core: string): string => {
     const tail = ancestorNote(d) + leftBehindNote(d)
     return tail ? core + tail : `${core}。`
@@ -190,7 +148,6 @@ function restoreNotice(
     }
   }
   if (mode === 'recreate') {
-    // P1-3：自动模式（原目录仍存在）重建项目时明示，不再静默复活用户已删除的项目。
     if (d?.recreatedProject) {
       const name = d.recreatedProject.name ?? '未命名项目'
       return {
@@ -211,7 +168,6 @@ function restoreNotice(
       orphaned: false,
     }
   }
-  // 项目行（mode='project'）：按服务端结果的归属去向分主句。
   if (d?.rebound) {
     return {
       notice: `「${s.title}」已恢复并重新归属到项目${ancestorNote(d)}${adoptedNote(d)}${leftBehindNote(d)}`,
@@ -219,20 +175,14 @@ function restoreNotice(
     }
   }
   if (s.source === 'cli') {
-    // CLI 会话恢复后与 Web 会话同树显示（带 CLI 徽标）；未绑定项目时在
-    // 「CLI 会话（未绑定项目）」分组。
     return {
       notice: `「${s.title}」已恢复。CLI 会话与 Web 会话同树显示（未绑定项目时在列表底部分组）。${ancestorNote(d)}${leftBehindNote(d)}`,
       orphaned: false,
     }
   }
-  // 常规恢复无特殊去向：只有连带计数才值得一条提示，否则不打扰。
   return { notice: (ancestorNote(d) + leftBehindNote(d)).slice(1) || null, orphaned: false }
 }
 
-/** 回收站列表：软删除会话 + 恢复/彻底删除按钮 + 清空回收站。
- *  父会话也在回收站的行做标记（恢复时连带还原祖先链）。
- *  P1-7：仅显示当前项目的删除会话；「清空」仅清空当前项目。 */
 export function RecycleBin({ projectId }: { projectId: string }) {
   const {
     data: deleted,
@@ -241,10 +191,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     error: listError,
     refetch,
   } = useDeletedSessions(projectId)
-  // F1：孤儿（projectId=null）已删会话——删除项目所产生，任何项目回收站视图都不可见，
-  // 需在本回收站内单独分组暴露，否则 60 天后被静默物理清除。
-  // A3：折叠态只拉计数；展开时才拉列表并显式标记「已看到」（启动倒计时），
-  // 打开任意项目回收站不再连带启动无关孤儿条目的保留期。
   const [orphansOpen, setOrphansOpen] = useState(false)
   const {
     data: orphanCountData,
@@ -259,11 +205,7 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     error: orphansErrorObj,
     refetch: refetchOrphans,
   } = useDeletedOrphans(orphansOpen)
-  // A3：展开分组只负责展开。此前一展开就无条件 touchOrphansSeen——列表读失败
-  // 时用户一条都没看到，却已经把「已看到」写进服务端、启动了 60 天保留倒计时，
-  // 这些从未被展示的会话会按保留期被静默物理清除。
   const toggleOrphans = () => setOrphansOpen((v) => !v)
-  // 只有列表真的拿到（成功）才标记「已看到」；失败时不启动倒计时，重试成功后补记。
   const touchedOrphansSeen = useRef(false)
   useEffect(() => {
     if (!orphansOpen) {
@@ -277,15 +219,9 @@ export function RecycleBin({ projectId }: { projectId: string }) {
   const restore = useRestoreSession()
   const qc = useQueryClient()
   const [error, setError] = useState<string | null>(null)
-  // P1 可达性：恢复结果反馈（重新归属项目 / 项目目录缺失的孤儿状态）
   const [notice, setNotice] = useState<string | null>(null)
-  // P1-2：当前孤儿会话 id（目录失效且未随 restore 归属成功），提供「归属到当前项目」入口
   const [orphanId, setOrphanId] = useState<string | null>(null)
 
-  // P2-5：未归属看板（项目删除软删除的看板，60 天保留期）——恢复/彻底删除入口。
-  // 读失败必须与「确实没有」区分：此前只取 data，`?? []` 让整个分组（连同恢复/
-  // 彻底删除按钮）静默消失，用户以为没有未归属看板，实际是「拉不到」，看板会按
-  // 保留期被静默清除（与主列表 trash-load-error 同口径：给原因 + 重试）。
   const {
     data: deletedBoardsData,
     isError: deletedBoardsError,
@@ -299,9 +235,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
   const restoreBoardMut = useMutation({
     mutationFn: (v: { boardId: string; projectId: string }) =>
       kanbanAPI.restoreDeletedBoard(v.boardId, v.projectId),
-    // 恢复的看板会合并进 v.projectId 的现有看板，除回收站列表外必须一并失效目标
-    // 项目的看板缓存——此前只失效 deleted 键，目标项目缓存仍是旧数据，全靠路由
-    // 重挂载兜底刷新。
     onSuccess: (_d, v) => {
       qc.invalidateQueries({ queryKey: deletedKanbanKey() })
       qc.invalidateQueries({ queryKey: kanbanKey(v.projectId) })
@@ -309,22 +242,13 @@ export function RecycleBin({ projectId }: { projectId: string }) {
   })
   const restoreBoardToOriginalMut = useMutation({
     mutationFn: (boardId: string) => kanbanAPI.restoreDeletedBoardToOriginal(boardId),
-    // 恢复到原项目时客户端不知道原项目 id（由服务端重建/定位），只能失效根前缀
-    // ['kanban']：结构化前缀命中所有项目键 + deleted 键。
     onSuccess: () => qc.invalidateQueries({ queryKey: kanbanRootKey() }),
   })
   const destroyBoardMut = useMutation({
     mutationFn: (boardId: string) => kanbanAPI.destroyDeletedBoard(boardId),
-    // 破坏性操作失败必须留原因：此前这条链只有 onSuccess，失败时看板仍在列表、
-    // 屏幕上零文字（同一页面的恢复/彻底删除会话都写了错误条），
-    // 用户只能反复点确认框，或以为按钮坏了。
     onError: (e: unknown) => setError(`彻底删除看板失败：${messageOf(e)}`),
   })
 
-  // P3：回收站搜索（此前删掉的会话只能逐行翻）——标题+消息内容，服务端搜索。
-  // 防抖/查询/三态收敛在 useSessionContentSearch（includeDeleted 口径）；阈值与
-  // 「还在查 ≠ 没有」的口径见该 hook。isSearching 两处消费（enabled 与 rows
-  // 分支）必须同源，此前各写一份 length 判断曾漏掉单字符。
   const {
     search,
     setSearch,
@@ -351,9 +275,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: deletedSessionsKey() })
     },
-    // 错误条前缀按操作给出：此前恢复/归属/彻底删除/清空四条链共用一个
-    // 「恢复失败：」，清空回收站失败会被写成「恢复失败」——与 SessionList
-    // 已修的「重命名失败写成删除失败」同类，用户照字面理解会被带偏。
     onError: (e: unknown) => setError(`彻底删除失败：${messageOf(e)}`),
   })
 
@@ -366,29 +287,15 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     onError: (e: unknown) => setError(`清空回收站失败：${messageOf(e)}`),
   })
 
-  // P2-6：永久操作（彻底删除/清空回收站）分级确认弹层；软删除保留轻确认。
-  // 状态必须声明在 early return 之前（hooks 规则：回收站空 → 非空的切换不得增减 hooks）。
   const [removeTarget, setRemoveTarget] = useState<{
     session: Session
     descendants: number
   } | null>(null)
-  // 未归属看板的「彻底删除」也是不可恢复操作，与会话的「彻底删除」同强度：
-  // 逐字确认而非原生 confirm（原生框默认键=确定，回车即毁板；且与相邻入口不一致）。
   const [boardRemoveTarget, setBoardRemoveTarget] = useState<DeletedKanbanBoard | null>(null)
   const [showEmptyTrash, setShowEmptyTrash] = useState(false)
 
   if (isLoading) return <div className={empty}>加载中…</div>
-  // 列表拉取失败必须与「真的为空」区分开：此前只判 isLoading，
-  // 请求 500 时 deleted 为 undefined → deletedList 为空数组 → 落到
-  // 「回收站为空」空态。用户看到的是「空的」，实际是「拉不到」，
-  // 于是反复点刷新甚至以为会话被清空。实测注入 500 后等重试结束，
-  // 页面稳定显示「回收站为空」、无任何错误提示。
-  // 与 KanbanView 的「看板加载失败」保持同一套读失败表达，并给出重试入口。
   if (isError) {
-    // 取文案统一走 messageOf：结构化 message 优先、Error.message 兜底，
-    // 网络异常/超时也不会退化成 [object Object]（ErrorBar 的「：原因」拼接同源）。
-    // 重试与整页失败同一条（ErrorBar）：此前按钮单独漂在条下方的空态 div 里，
-    // 且这一条漏了 role=alert——读屏不会在失败发生时主动播报。
     return (
       <ErrorBar
         label="回收站加载失败"
@@ -399,13 +306,8 @@ export function RecycleBin({ projectId }: { projectId: string }) {
       />
     )
   }
-  // P1-1：恢复/归属结果 notice 必须独立于「回收站为空」分支——
-  // 恢复最后一个会话时回收站变空，若直接返回空态，notice（如 CLI 会话恢复提示）
-  // 永远不会展示，用户只能看到列表消失。A3：孤儿分组同样独立于空态渲染。
 
   const deletedList = deleted ?? []
-  // 与主列表同款的错误文案提取（统一走 messageOf：结构化 message 优先、
-  // Error.message 兜底，两种读法都不会退化）。
   const orphanCountErrText = orphanCountErrorObj ? messageOf(orphanCountErrorObj) : null
   const deletedBoardsErrText = deletedBoardsErrorObj ? messageOf(deletedBoardsErrorObj) : null
   const orphansErrText = orphansErrorObj ? messageOf(orphansErrorObj) : null
@@ -413,9 +315,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
   const hasDeletedParent = (s: Session): boolean =>
     s.parentId !== null && deletedIds.has(s.parentId)
 
-  // 搜索态展示搜索结果（仍限制在回收站内）；默认展示完整列表。
-  // M1：默认列表按紧迫度排序——宽限期内条目置顶，其次按「首次看到」起算的
-  // 到期先后（先到期的在前），尚未看到的条目最后（保留期尚未起算）。
   const sortedDeleted = [...deletedList].sort((a, b) => {
     const pa = a.metadata.purgePendingAt
     const pb = b.metadata.purgePendingAt
@@ -429,25 +328,14 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     if (sb) return 1
     return (b.deletedAt ?? 0) - (a.deletedAt ?? 0)
   })
-  // 「是否在搜索」与上面 query 的 enabled 必须是同一个口径：两边不一致时，
-  // 搜索框有字却会列出未过滤的全部分页条目。
   const isSearching = searchDebounced.length >= 1
   const rows = isSearching ? (searchMatches?.map((r) => r.session) ?? []) : sortedDeleted
-  // 孤儿分组的本地筛选：上方搜索走服务端（带 projectId，只覆盖本项目），孤儿
-  // 条目只有展开后才有数据可比对标题。展开后按标题过滤，搜得动的才叫搜索。
   const orphanRows = isSearching
     ? (orphans ?? []).filter((s) => s.title.toLowerCase().includes(searchDebounced.toLowerCase()))
     : (orphans ?? [])
 
-  // A3：已到期进入宽限期的条目计数（顶部警示，7 天内可恢复）。
   const pendingPurgeCount = deletedList.filter((s) => s.metadata.purgePendingAt).length
 
-  // 「回收站为空」是对整页的断言，必须覆盖页面上另外两组数据。空态此前只看
-  // deletedList，于是删除一个项目后打开**另一个**项目的回收站（孤儿出现的标准
-  // 场景），屏幕上方写着「回收站为空」、紧下方列着「未归属项目（N 条）」及恢复
-  // 按钮——用户照空态结论离开，那些会话就按保留期被静默清除。
-  // 任一路读不到（计数/看板）时，「空」只是「不知道」，错误条已经说明了是哪一路
-  // 失败，空态不能替它下结论。
   const orphanCount = orphanCountData?.count ?? 0
   const trashEmpty =
     deletedList.length === 0 &&
@@ -455,32 +343,12 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     orphanCount === 0 &&
     !orphanCountError &&
     !deletedBoardsError
-  // 搜索框必须与「回收站里有什么」同口径：孤儿会话（projectId=null）不在
-  // deletedList 里，此前项目条目为空时连搜索框都不渲染，孤儿标题无从搜起。
   const showSearch = deletedList.length > 0 || orphanCount > 0 || deletedBoards.length > 0
 
-  // P2 子树恢复：统计会话在回收站内的派生后代（任意深度），恢复确认时提示。
-  // 计数走 _shared/recycleTree 的环守卫实现（parentId 成环数据此前会让内联的
-  // 朴素栈遍历死循环——渲染期按行调用 → 页面冻结）；索引每渲染建一次，逐行只读。
   const deletedIndex = buildDeletedTreeIndex(deletedList)
-  // 孤儿会话（projectId=null）不在 deletedList 里——它们只由 deleted?orphan=1
-  // 单独列出。此前确认框一律用项目级 deletedIndex 算后代，孤儿条目必然得 0，
-  // 于是在逐字确认框里明确写着「及其 0 个派生会话」，而服务端
-  // permanentlyDeleteSession 走的是 deleteSessionSubtrees(handle, [id])：
-  // 连同全部后代（含未软删的 fork 后代）一起物理清除，不可恢复。删除项目会
-  // 把该项目全部会话（含 fork 子会话）软删成「未归属项目」分组，恰恰是后代
-  // 最容易成树的地方，用户却据此以为只删一条。
   const orphanIndex = buildDeletedTreeIndex(orphans ?? [])
-  /** 某条目在回收站内的已删除后代数：按它所属的分组取索引，孤儿走 orphanIndex。
-   *  两个用途共用（彻底删除的影响面 / 恢复会连带还原的派生会话数）——
-   *  对孤儿分组，删除项目时整批会话共享同一删除批次，两者数量一致。 */
   const trashDescendantsOf = (s: Session): number =>
     countDeletedDescendants(s.projectId ? deletedIndex : orphanIndex, s.id)
-  /** 回收站内已删除的祖先链（按父→祖顺序）。恢复会连带还原它们——
-   *  事前在确认框中列出，比事后提示更符合「操作前知情」。
-   *  查找范围必须含「未归属项目」分组：删除项目留下的孤儿整批无归属，
-   *  从孤儿分组恢复子会话时父会话就在那一组里，只用项目级列表查会漏掉它们
-   *  （确认框对最该提示的场景反而一字不提）。 */
   const deletedAncestorsOf = (s: Session): Session[] => {
     const out: Session[] = []
     const byId = new Map([...deletedList, ...(orphans ?? [])].map((d) => [d.id, d]))
@@ -496,14 +364,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
     return out
   }
 
-  /** 恢复前的知情确认（P2 子树恢复 + P2-2 祖先归属）：恢复会连带还原派生会话与
-   *  已删除的父会话（父会话同时决定恢复后的会话在侧栏是否可达，服务端会把它
-   *  一并归属到本次恢复的项目），操作前明示受影响对象。返回 false = 用户取消。
-   *
-   *  回收站的三个恢复入口共用同一份影响面计算：此前只有项目列表那一个按钮会
-   *  确认，孤儿分组的「恢复到当前项目 / 恢复并重建原项目」直接发请求——删除项目
-   *  留下的整批无归属会话恰恰是最容易带出父会话的场景（孤儿分组里就是一棵树），
-   *  提示却一个字都没有。 */
   const confirmRestore = (s: Session, descendants: number): boolean => {
     const ancestors = deletedAncestorsOf(s)
     if (descendants <= 0 && ancestors.length === 0) return true
@@ -520,19 +380,45 @@ export function RecycleBin({ projectId }: { projectId: string }) {
   }
 
   const handleRemoveForever = (s: Session) => {
-    // 影响面在点开确认的那一刻定格：孤儿分组折叠后 orphans 变 undefined，
-    // 数字若跟着活数据走，会在逐字确认途中悄悄从「及其 2 个派生会话」退回 0。
     setRemoveTarget({ session: s, descendants: trashDescendantsOf(s) })
+  }
+
+  const dangerButton = (onClick: () => void, disabled: boolean, testId: string) => (
+    <button
+      type="button"
+      className={restoreBtn}
+      style={{ color: 'var(--haze-color-danger)' }}
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testId}
+      title="彻底删除，不可恢复"
+    >
+      彻底删除
+    </button>
+  )
+
+  const runRestore = (
+    s: Session,
+    descendants: number,
+    variables: Parameters<typeof restore.mutate>[0],
+    mode: RestoreMode,
+  ) => {
+    if (!confirmRestore(s, descendants)) return
+    restore.mutate(variables, {
+      onError: (e: unknown) => setError(`恢复失败：${messageOf(e)}`),
+      onSuccess: (d) => {
+        setError(null)
+        const restored = restoreNotice(s, d, mode)
+        setNotice(restored.notice)
+        setOrphanId(restored.orphaned ? s.id : null)
+      },
+    })
   }
 
   const handleEmptyTrash = () => {
     setShowEmptyTrash(true)
   }
 
-  // 空标题会话（服务端允许空 title，CLI 建的会话就可能没有标题）此前在确认框里
-  // 渲染成「将彻底删除「」及其 …」，且确认词就是那个空串——门禁第一帧即可通关。
-  // 与 ProjectIndicator（项目名 ?? '未命名项目'）、BranchTree 的删除弹窗
-  // （标题 || '未命名会话'）同口径给出可读名字。
   const purgeSessionTitle = removeTarget?.session.title || '未命名会话'
   const purgeBoardName = boardRemoveTarget?.projectName || '未命名项目'
 
@@ -573,8 +459,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
           回收站为空
         </div>
       )}
-      {/* 本项目为空 ≠ 整页为空：下面还有未归属项目分组时要说清，否则「回收站为
-          空」就成了一句关于整页的假话。 */}
       {!trashEmpty && deletedList.length === 0 && (
         <div className={empty} data-testid="trash-project-empty">
           本项目回收站为空
@@ -608,17 +492,11 @@ export function RecycleBin({ projectId }: { projectId: string }) {
             className={searchInput}
             type="search"
             placeholder="搜索回收站标题或消息内容…"
-            /* 显式名称而非只靠 placeholder：placeholder 只是视觉提示（HTML-AAM 会在名称
-             * 为空时拿它兜底，但那是脆弱的名字来源），读屏/语音控制依赖稳定字段名。 */
             aria-label="搜索回收站标题或消息内容"
             value={search}
             onChange={(v) => setSearch(v)}
             data-testid="trash-search"
           />
-          {/* 服务端搜索带 projectId，只覆盖本项目的回收站条目；孤儿（projectId=null）
-              另由 /deleted/orphans 提供。分组折叠时必须说清它不在搜索范围内——否则
-              用户搜一条明摆在下方的会话标题，得到「回收站无匹配会话」。不自动展开：
-              展开即写「已看到」并启动 60 天保留倒计时，不能由一次搜索替用户决定。 */}
           {isSearching && !orphansOpen && orphanCount > 0 && (
             <div className={trashHint} data-testid="orphan-search-hint">
               「未归属项目」分组不参与上方搜索（它们不属于当前项目）；展开该分组后可在组内按标题筛选。
@@ -633,8 +511,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
               retryTestId="trash-search-retry"
             />
           ) : null}
-          {/* 口径要限定在「本项目」：孤儿分组在下方按标题单独过滤，说成整页的
-              「回收站无匹配会话」会与下方那条命中的孤儿行自相矛盾。 */}
           {rows.length === 0 && isSearching && !searchError ? (
             <div className={empty}>
               {searchPending ? '搜索中…' : `本项目回收站内没有匹配「${searchDebounced}」的会话`}
@@ -666,51 +542,22 @@ export function RecycleBin({ projectId }: { projectId: string }) {
                 <button
                   type="button"
                   className={restoreBtn}
-                  onClick={() => {
-                    // P2 子树恢复 + 事前祖先清单：恢复会连带还原派生会话与已删除的
-                    // 父会话（保证会话树可达），确认框在操作前明示受影响对象。
-                    if (!confirmRestore(s, descendants)) return
-                    restore.mutate(
-                      { id: s.id, projectId },
-                      {
-                        onError: (e: unknown) => setError(`恢复失败：${messageOf(e)}`),
-                        onSuccess: (d) => {
-                          setError(null)
-                          const restored = restoreNotice(s, d, 'project')
-                          setNotice(restored.notice)
-                          setOrphanId(restored.orphaned ? s.id : null)
-                        },
-                      },
-                    )
-                  }}
+                  onClick={() => runRestore(s, descendants, { id: s.id, projectId }, 'project')}
                   data-testid={`restore-${s.id}`}
-                  // 在途锁：恢复不是幂等的——服务端对「未处于已删除状态」的会话一律
-                  // 回 404「会话不存在或未删除」。慢网下连点两次会发出两次 POST，第二次
-                  // 必然撞上 404，页面于是在会话已经回到列表的同时挂着红色
-                  // 「恢复失败」——比不点更糟。同页其余 mutation 按钮都有这把锁。
                   disabled={restore.isPending}
                 >
                   恢复
                 </button>
-                <button
-                  type="button"
-                  className={restoreBtn}
-                  style={{ color: 'var(--haze-color-danger)' }}
-                  onClick={() => handleRemoveForever(s)}
-                  disabled={removeForever.isPending}
-                  data-testid={`remove-forever-${s.id}`}
-                  title="彻底删除，不可恢复"
-                >
-                  彻底删除
-                </button>
+                {dangerButton(
+                  () => handleRemoveForever(s),
+                  removeForever.isPending,
+                  `remove-forever-${s.id}`,
+                )}
               </div>
             )
           })}
         </>
       )}
-      {/* F1：孤儿（未归属项目）会话只有本分组能看见与恢复——计数读取失败时此前用
-          `?? 0` 把整组连同恢复入口一起吃掉，页面零文字，用户看到的是一个「没有
-          孤儿」的回收站，而这些会话会按保留期被静默清除。读不到必须说出来 + 重试。 */}
       {orphanCountError && (
         <ErrorBar
           label="未归属项目会话读取失败"
@@ -720,8 +567,6 @@ export function RecycleBin({ projectId }: { projectId: string }) {
           retryTestId="orphan-count-retry"
         />
       )}
-      {/* P2-5：未归属看板读取失败同口径——此前 `?? []` 让整组（连同合并/重建原项目/
-          彻底删除）静默消失，用户只会以为没有未归属看板。 */}
       {deletedBoardsError && (
         <ErrorBar
           label="未归属看板读取失败"
@@ -781,21 +626,14 @@ export function RecycleBin({ projectId }: { projectId: string }) {
                 <button
                   type="button"
                   className={restoreBtn}
-                  onClick={() => {
-                    if (!confirmRestore(s, trashDescendantsOf(s))) return
-                    restore.mutate(
+                  onClick={() =>
+                    runRestore(
+                      s,
+                      trashDescendantsOf(s),
                       { id: s.id, projectId, restoreMode: 'current-project' },
-                      {
-                        onError: (e: unknown) => setError(`恢复失败：${messageOf(e)}`),
-                        onSuccess: (d) => {
-                          setError(null)
-                          const restored = restoreNotice(s, d, 'current-project')
-                          setNotice(restored.notice)
-                          setOrphanId(restored.orphaned ? s.id : null)
-                        },
-                      },
+                      'current-project',
                     )
-                  }}
+                  }
                   data-testid={`restore-orphan-${s.id}`}
                   title="恢复并归属到当前项目（不重建原项目）"
                   disabled={restore.isPending}
@@ -805,44 +643,22 @@ export function RecycleBin({ projectId }: { projectId: string }) {
                 <button
                   type="button"
                   className={restoreBtn}
-                  onClick={() => {
-                    if (!confirmRestore(s, trashDescendantsOf(s))) return
-                    restore.mutate(
-                      { id: s.id },
-                      {
-                        onError: (e: unknown) => setError(`恢复失败：${messageOf(e)}`),
-                        onSuccess: (d) => {
-                          setError(null)
-                          const restored = restoreNotice(s, d, 'recreate')
-                          setNotice(restored.notice)
-                          setOrphanId(restored.orphaned ? s.id : null)
-                        },
-                      },
-                    )
-                  }}
+                  onClick={() => runRestore(s, trashDescendantsOf(s), { id: s.id }, 'recreate')}
                   data-testid={`restore-orphan-recreate-${s.id}`}
                   title="恢复并在原目录重建项目（若目录仍存在）"
                   disabled={restore.isPending}
                 >
                   恢复并重建原项目
                 </button>
-                <button
-                  type="button"
-                  className={restoreBtn}
-                  style={{ color: 'var(--haze-color-danger)' }}
-                  onClick={() => handleRemoveForever(s)}
-                  disabled={removeForever.isPending}
-                  data-testid={`remove-orphan-${s.id}`}
-                  title="彻底删除，不可恢复"
-                >
-                  彻底删除
-                </button>
+                {dangerButton(
+                  () => handleRemoveForever(s),
+                  removeForever.isPending,
+                  `remove-orphan-${s.id}`,
+                )}
               </div>
             ))}
         </>
       )}
-      {/* P2-5：未归属看板（删除项目软删除的看板，60 天保留期）——恢复需目标项目，
-          当前视图即「当前项目」，故恢复入口=归属到当前项目。 */}
       {(deletedBoards?.length ?? 0) > 0 && (
         <>
           <div className={deletedRow} data-testid="orphan-kanban-header">
@@ -903,17 +719,11 @@ export function RecycleBin({ projectId }: { projectId: string }) {
                   恢复并重建原项目
                 </button>
               )}
-              <button
-                type="button"
-                className={restoreBtn}
-                style={{ color: 'var(--haze-color-danger)' }}
-                onClick={() => setBoardRemoveTarget(b)}
-                disabled={destroyBoardMut.isPending}
-                data-testid={`remove-orphan-kanban-${b.id}`}
-                title="彻底删除，不可恢复"
-              >
-                彻底删除
-              </button>
+              {dangerButton(
+                () => setBoardRemoveTarget(b),
+                destroyBoardMut.isPending,
+                `remove-orphan-kanban-${b.id}`,
+              )}
             </div>
           ))}
         </>

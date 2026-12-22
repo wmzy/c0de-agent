@@ -18,7 +18,6 @@ afterEach(async () => {
   await resetTestDB(dbHandle)
 })
 
-/** 带配置价目的 registry：p/m 每 1k input $1、每 1k output $2。 */
 function pricedRegistry() {
   return buildRegistryFromConfig({
     ...DEFAULT_CONFIG,
@@ -61,7 +60,6 @@ describe('createLlmUsageListener', () => {
       expect(row?.inputTokens).toBe(1000)
       expect(row?.outputTokens).toBe(500)
       expect(row?.projectId).toBe('proj-1')
-      // 1000/1000*1 + 500/1000*2 = $2
       expect(row?.cost).toBeCloseTo(2, 6)
     })
   })

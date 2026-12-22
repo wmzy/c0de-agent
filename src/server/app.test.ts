@@ -1,4 +1,3 @@
-// src/server/app.test.ts
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -35,8 +34,6 @@ afterEach(async () => {
 async function setupApp() {
   const db = dbHandle
   const cwd = mkdtempSync(join(tmpdir(), 'c0de-app-'))
-  // 隔离全局配置：HOME 指向空目录，避免用户 ~/.c0de/config.json 的 auto
-  // 渗入项目信任门禁（否则完整聊天流程会因全局 auto + 未信任项目被 409 拦截）。
   prevHome = process.env.HOME
   process.env.HOME = cwd
   const ctx = createServerContext({
@@ -73,12 +70,10 @@ describe('createApp (integration)', () => {
     expect(root.headers.get('content-type')).toContain('text/html')
     expect(await root.text()).toContain('id="root"')
 
-    // 前端 history 路由深链刷新：未匹配 GET 回退 index.html（而非 404）。
     const deepLink = await app.request('/chat/whatever')
     expect(deepLink.status).toBe(200)
     expect(await deepLink.text()).toContain('id="root"')
 
-    // API 路由优先于 SPA 回退，不被 index.html 吞掉。
     const health = await app.request('/api/health')
     expect(health.status).toBe(200)
     expect(health.headers.get('content-type')).toContain('application/json')
@@ -94,11 +89,9 @@ describe('createApp (integration)', () => {
 
   it('完整聊天流程：创建会话 → 发送消息 → 接收 SSE', async () => {
     const { app, ctx, cwd } = await setupApp()
-    // P2 修复：POST /api/sessions 强制 projectId——经 directory 解析项目后创建
     const { fromDirectory } = await import('../project/index.js')
     const project = await fromDirectory(ctx.db, cwd)
 
-    // 创建会话
     const createRes = await app.request('/api/sessions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -107,7 +100,6 @@ describe('createApp (integration)', () => {
     expect(createRes.status).toBe(201)
     const session = (await createRes.json()) as { id: string }
 
-    // 发送消息（SSE）
     const chatRes = await app.request('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

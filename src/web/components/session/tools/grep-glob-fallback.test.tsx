@@ -18,9 +18,6 @@ describe('PatternToolView（grep：noun=匹配）', () => {
     expect(screen.getByTestId('tool-output')).toHaveTextContent('a.ts:1:foo')
   })
 
-  // 命中数撞上 maxResults 时 executor 只把 truncated 放进 metadata（output 文本里
-  // 没有任何标记，见 src/tools/builtin/grep.ts）。视图此前只读 output 文本，于是
-  // 满 200 条和「全部命中」渲染得一模一样：用户据此告诉同事「全仓库就这 200 处」。
   it('命中数被截断时必须说明，而不是把上限当全部', () => {
     const lines = Array.from({ length: 200 }, (_, i) => `f.ts:${i + 1}: foo`).join('\n')
     render(
@@ -62,8 +59,6 @@ describe('PatternToolView（grep：noun=匹配）', () => {
     expect(screen.queryByTestId('tool-match-empty')).toBeNull()
   })
 
-  // 回归（matchSummary）：count 缺失/非数字（metadata 是原样落库的未受信 JSON）时，
-  // 旁白此前拼出「已截断：仅显示前  条匹配」的双空格残句。count 无效时不拼数目段。
   it('截断但 count 缺失时不渲染双空格残句', () => {
     render(
       <PatternToolView
@@ -108,7 +103,6 @@ describe('PatternToolView（glob：noun=文件）', () => {
     expect(screen.queryByTestId('tool-output')).toBeNull()
   })
 
-  // 同 grep：count 非数字（脏 metadata）时不拼「前 N 条」段，不说数目也不留空占位。
   it('截断但 count 非数字时不渲染双空格残句', () => {
     render(
       <PatternToolView
@@ -139,7 +133,6 @@ describe('FallbackToolView', () => {
   })
 
   it('跳过 _parseError/_raw 容错标记（防御旧数据/边角）', () => {
-    // 这些标记是后端专用的解析失败容错，绝不应作为参数渲染。
     render(<FallbackToolView input={{ _parseError: 'x', _raw: '{', real: 1 }} tool="custom" />)
     const args = screen.getByTestId('fallback-args')
     expect(args.textContent).toContain('real')

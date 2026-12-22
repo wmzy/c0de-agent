@@ -6,7 +6,6 @@ import {
 } from './emission-guard.js'
 import type { AdvisorSeverity } from './types.js'
 
-/** 便捷：准入判定（accepted 只看布尔）。 */
 function admitted(guard: AdvisorEmissionGuard, note: string, severity: AdvisorSeverity = 'nit') {
   return guard.admit(note, severity).accepted
 }
@@ -37,7 +36,6 @@ describe('噪声过滤', () => {
       'Stop.',
     ]) {
       expect(guard.admit(noise, 'nit')).toEqual({ accepted: false, reason: 'noise' })
-      // blocker 也不例外：噪声就是噪声（omp #3520 的 114×「Stop.」教训）
       expect(guard.admit(noise, 'blocker').accepted).toBe(false)
     }
   })
@@ -65,10 +63,8 @@ describe('rank-aware 去重', () => {
     expect(admitted(guard, 'check the error handling in upload.ts', 'nit')).toBe(true)
     expect(guard.admit('check the error handling in upload.ts', 'nit').reason).toBe('duplicate')
     expect(guard.admit('Check the error handling in upload.ts!', 'nit').reason).toBe('duplicate')
-    // 升级 = 真实重申（concern/blocker 压过同义 nit）
     expect(admitted(guard, 'check the error handling in upload.ts', 'concern')).toBe(true)
     expect(admitted(guard, 'check the error handling in upload.ts', 'blocker')).toBe(true)
-    // 升到 blocker 后同级重发仍是重复
     expect(guard.admit('check the error handling in upload.ts', 'blocker').reason).toBe('duplicate')
   })
 
@@ -81,8 +77,8 @@ describe('rank-aware 去重', () => {
   it('去重历史上限触发 FIFO 淘汰：老 key 淘汰后可重新准入', () => {
     const guard = new AdvisorEmissionGuard({ capacity: 1 })
     expect(admitted(guard, 'first note', 'nit')).toBe(true)
-    expect(admitted(guard, 'second note', 'nit')).toBe(true) // first 被淘汰
-    expect(admitted(guard, 'first note', 'nit')).toBe(true) // 重新追踪
+    expect(admitted(guard, 'second note', 'nit')).toBe(true)
+    expect(admitted(guard, 'first note', 'nit')).toBe(true)
   })
 })
 
@@ -125,36 +121,35 @@ describe('每 update 预算', () => {
     const guard = new AdvisorEmissionGuard({ budgetPerUpdate: 1 })
     guard.beginUpdate()
     expect(admitted(guard, 'escalating note', 'nit')).toBe(true)
-    expect(admitted(guard, 'escalating note', 'concern')).toBe(true) // 升级复用原槽
-    // nit 的槽仍被同文本占用，新 note 只能被限流
+    expect(admitted(guard, 'escalating note', 'concern')).toBe(true)
     expect(guard.admit('fresh note', 'nit').reason).toBe('rate-limit')
   })
 
   it('blocker 升级释放同文本此前的非 blocker 槽', () => {
     const guard = new AdvisorEmissionGuard({ budgetPerUpdate: 1 })
     guard.beginUpdate()
-    expect(admitted(guard, 'doomed path', 'nit')).toBe(true) // 占满唯一槽
-    expect(admitted(guard, 'doomed path', 'blocker')).toBe(true) // 升级并释放槽
-    expect(admitted(guard, 'unrelated nit', 'nit')).toBe(true) // 槽已释放
+    expect(admitted(guard, 'doomed path', 'nit')).toBe(true)
+    expect(admitted(guard, 'doomed path', 'blocker')).toBe(true)
+    expect(admitted(guard, 'unrelated nit', 'nit')).toBe(true)
   })
 })
 
 describe('blocker 冷却（immuneTurns）', () => {
   it('blocker 后 N 个 update 内非 blocker 被冷却拒绝，blocker 照常', () => {
     const guard = new AdvisorEmissionGuard({ immuneTurns: 3 })
-    guard.beginUpdate() // update 1：blocker 打断
+    guard.beginUpdate()
     expect(admitted(guard, 'hard stop', 'blocker')).toBe(true)
-    guard.beginUpdate() // update 2：窗口 [2,4] 冷却
+    guard.beginUpdate()
     expect(guard.admit('fresh nit during cooldown', 'nit').reason).toBe('cooldown')
     expect(guard.admit('fresh concern during cooldown', 'concern').reason).toBe('cooldown')
-    expect(admitted(guard, 'another blocker', 'blocker')).toBe(true) // 豁免，且重置窗口起点为 2
-    guard.beginUpdate() // update 3：新窗口 [3,5]
+    expect(admitted(guard, 'another blocker', 'blocker')).toBe(true)
+    guard.beginUpdate()
     expect(guard.admit('still cooling nit', 'nit').reason).toBe('cooldown')
-    guard.beginUpdate() // update 4
+    guard.beginUpdate()
     expect(guard.admit('fourth update nit', 'nit').reason).toBe('cooldown')
-    guard.beginUpdate() // update 5
+    guard.beginUpdate()
     expect(guard.admit('fifth update nit', 'nit').reason).toBe('cooldown')
-    guard.beginUpdate() // update 6：窗口结束
+    guard.beginUpdate()
     expect(admitted(guard, 'window over nit', 'nit')).toBe(true)
   })
 
@@ -162,7 +157,6 @@ describe('blocker 冷却（immuneTurns）', () => {
     const guard = new AdvisorEmissionGuard({ immuneTurns: 3 })
     guard.beginUpdate()
     expect(admitted(guard, 'batch blocker', 'blocker')).toBe(true)
-    // 同批 note 与 blocker 一起注入是正常组合（停 X + 顺带指出 Y）
     expect(admitted(guard, 'same batch nit', 'nit')).toBe(true)
     guard.beginUpdate()
     expect(guard.admit('next update nit', 'nit').reason).toBe('cooldown')
@@ -174,7 +168,7 @@ describe('blocker 冷却（immuneTurns）', () => {
     expect(admitted(guard, 'blocker one', 'blocker')).toBe(true)
     guard.beginUpdate()
     expect(guard.admit('deferred nit', 'nit').reason).toBe('cooldown')
-    guard.beginUpdate() // 窗口结束
+    guard.beginUpdate()
     expect(admitted(guard, 'deferred nit', 'nit')).toBe(true)
   })
 
@@ -194,9 +188,9 @@ describe('reset', () => {
     expect(admitted(guard, 'some note', 'nit')).toBe(true)
     expect(admitted(guard, 'a blocker', 'blocker')).toBe(true)
     guard.reset()
-    guard.beginUpdate() // reset 后从第 1 个 update 重新计数，无冷却窗口
+    guard.beginUpdate()
     expect(admitted(guard, 'some note', 'nit')).toBe(true)
-    guard.beginUpdate() // 预算槽也已清空，跨 update 不残留
+    guard.beginUpdate()
     expect(admitted(guard, 'post-reset nit', 'nit')).toBe(true)
   })
 })

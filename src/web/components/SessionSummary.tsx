@@ -66,13 +66,11 @@ const status = css`
   color: var(--haze-color-text-secondary);
 `
 
-/** 读不到时的取值占位：与「真的是 0」在视觉上必须分得开。 */
 const unavailable = css`
   color: var(--haze-color-text-secondary);
   font-style: italic;
 `
 
-/** 读失败提示：说清哪些数字不可信，而不是让 0/退化值冒充现状。 */
 const errorLine = css`
   grid-column: 1 / -1;
   color: var(--haze-color-danger);
@@ -93,14 +91,11 @@ type Stats = {
   outputTokens: number
   cacheRead: number
   cost: number
-  /** 价格未知、按 $0 计入的调用数（H2）。 */
   unknownCostCalls: number
   createdAt?: number
   updatedAt?: number
 }
 
-/** 聚合会话、消息、LLM 调用分段为总结统计（跨段跨 call 累加；
- *  用量聚合收敛到 shared/usage.ts，与会话树/服务端同源）。 */
 function computeStats(
   session: Session | undefined,
   messages: Message[] | undefined,
@@ -111,7 +106,6 @@ function computeStats(
   const assistantMessages = msgs.filter((m) => m.role === 'assistant').length
   const { inputTokens, outputTokens, cacheRead, cost, unknownCostCalls } =
     aggregateSegmentUsage(segments)
-  // 总 token = 输入 + 输出 + 缓存读（推理/缓存写当前未采集，计 0）。
   const totalTokens = inputTokens + outputTokens + cacheRead
   const lastSeg = segments[segments.length - 1]
   const contextWindow = lastSeg?.contextWindow
@@ -147,20 +141,14 @@ function StatRow({ label: lab, children }: { label: string; children: ReactNode 
   )
 }
 
-/** 读不到时的取值：斜体「读不到」，与真实的 0 在视觉上分得开。 */
 function Unavailable() {
   return <span className={unavailable}>读不到</span>
 }
 
-/** 失败原因取文案：统一走 messageOf（结构化 message → Error.message → String 兜底）。 */
 function failureMessage(error: unknown): string {
   return messageOfOr(error, '无法读取本会话的统计来源。')
 }
 
-/**
- * 会话级总结信息面板：聚合 session / messages / llm-details，展示与会话、
- * token 用量、成本、时间相关的统计，布局对齐 opencode 的统计面板。
- */
 export function SessionSummary({ sessionId }: { sessionId: string }) {
   const {
     data: session,
@@ -187,13 +175,6 @@ export function SessionSummary({ sessionId }: { sessionId: string }) {
     staleTime: 10_000,
   })
 
-  // 「这次没读到」与「真的是 0」必须分开：**首载**失败或数据还没到时，
-  // computeStats 只能把 undefined 当空数组，于是消息数/用户消息/助手消息被算成
-  // 一组精确的 0、标题被算成「（未命名会话）」——用户打开「会话信息」想确认
-  // 这轮对话还在不在，看到的却是「0 条消息、没有名字」，据此认定内容已丢失。
-  // 口径与同面板的 llm-details 失败态一致（失败要说不信，不要报 0）。
-  // 已有数据时的后台重取失败不算「读不到」：那时展示的是上次读到的真实值
-  // （与 CommitButton/ToolToggle 的 `isError && !data` 同口径）。
   const messagesUnreadable = messagesFailed && messages === undefined
   const sessionUnreadable = sessionFailed && session === undefined
 
@@ -204,8 +185,6 @@ export function SessionSummary({ sessionId }: { sessionId: string }) {
 
   return (
     <div className={wrap} data-testid="session-summary">
-      {/* 展开骨架（按钮 + 箭头 + aria-expanded + 条件渲染）收敛在 Collapsible，
-          非受控即可：本组件只在渲染里消费展开态。 */}
       <Collapsible
         header={<span>会话信息</span>}
         headerClassName={toggle}
@@ -213,8 +192,6 @@ export function SessionSummary({ sessionId }: { sessionId: string }) {
         bodyClassName={grid}
         bodyTestId="session-summary-grid"
       >
-        {/* 三条查询任一尚未落地都还在「加载中」：早先只看 llm-details 的 isLoading，
-              另两条没到齐时就把 undefined 当空数组渲染成一组精确的 0。 */}
         {isLoading || messagesLoading || sessionLoading ? (
           <span className={status}>加载中…</span>
         ) : (
@@ -222,27 +199,18 @@ export function SessionSummary({ sessionId }: { sessionId: string }) {
             <span className={sessionTitle}>
               {sessionUnreadable ? <Unavailable /> : stats.title}
             </span>
-            {/* llm-details 读失败时，token/成本/模型全部由 segments 推导，
-                  segments 为 undefined → computeStats 拿 [] 累加出一整套精确的
-                  0 与 US$0.00。实测注入 500 后面板照常显示「总 token 0 /
-                  总成本 US$0.00」，用户会据此认为这个会话真的一次调用都没发生、
-                  花了 0 美元——比报错更糟的是它看起来完全可信。 */}
             {llmFailed ? (
               <span className={errorLine} role="alert" data-testid="summary-llm-error">
                 调用明细读取失败，下列用量与成本不可信（不是 0）：
                 {failureMessage(llmError)}
               </span>
             ) : null}
-            {/* 消息列表读失败：消息数/用户消息/助手消息全部由它推导，
-                  undefined → 0 —— 用户会以为这轮对话的内容已经不在了。 */}
             {messagesUnreadable ? (
               <span className={errorLine} role="alert" data-testid="summary-messages-error">
                 消息列表读取失败，下列消息数不可信（不是 0）：
                 {failureMessage(messagesError)}
               </span>
             ) : null}
-            {/* 会话元信息读失败：标题会退化成「（未命名会话）」、时间退化成「—」，
-                  把「没读到」讲成「这条会话没有名字」。 */}
             {sessionUnreadable ? (
               <span className={errorLine} role="alert" data-testid="summary-session-error">
                 会话元信息读取失败，标题与时间不可信：
@@ -285,7 +253,6 @@ export function SessionSummary({ sessionId }: { sessionId: string }) {
             <StatRow label="输出 token">
               {llmFailed ? <Unavailable /> : formatNumber(stats.outputTokens)}
             </StatRow>
-            {/* 推理 token / 缓存写当前未在 provider 层采集，诚实显示 0 */}
             <StatRow label="推理 token">{llmFailed ? <Unavailable /> : 0}</StatRow>
             <StatRow label="缓存 token（读/写）">
               {llmFailed ? <Unavailable /> : `${formatNumber(stats.cacheRead)} / 0`}

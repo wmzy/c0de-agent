@@ -41,7 +41,6 @@ const indicator = css`
   background: var(--haze-color-bg-subtle);
 `
 
-/** TopBar 内联模式：无边框、无背景、零 padding，与品牌并排。 */
 const indicatorInline = css`
   display: flex;
   align-items: center;
@@ -64,7 +63,6 @@ const indicatorInline = css`
   }
 `
 
-/** 项目名 + 图标 + ▾ 的行内排布；按钮外观见 triggerReset（落在 button 上）。 */
 const triggerBtn = css`
   display: inline-flex;
   align-items: center;
@@ -83,7 +81,6 @@ const projectName = css`
   font-weight: 600;
 `
 
-/** 分支名：等宽字体 + 次级色；边框/背景/hover 见 triggerReset。 */
 const branchTag = css`
   display: inline-flex;
   align-items: center;
@@ -99,7 +96,6 @@ const caret = css`
   margin-left: 1px;
 `
 
-/** 右侧操作区：margin-left:auto 把内容推到指示器最右（如文件 tab 的提交按钮）。 */
 const actionsWrap = css`
   margin-left: auto;
   display: inline-flex;
@@ -108,25 +104,12 @@ const actionsWrap = css`
   flex-shrink: 0;
 `
 
-/** TopBar 内联模式窄屏收纳：分支标签与提交按钮是低频 git 操作，
- *  390px 视口下与右侧导航争宽导致溢出截断，移动端整体隐藏让位。 */
 const mobileHide = css`
   ${MOBILE} {
     display: none;
   }
 `
 
-// ---- 下拉菜单样式（haze DropdownMenu 组合件 + 项目自有的增量样式） ----
-
-/**
- * 触发器按钮外观：haze Trigger 渲染 button，视觉样式（边框/背景/padding/
- * hover）必须落在**按钮本身**。
- *
- * 此前把它们挂在按钮内的 <span> 上，button 自身是 `padding:0` 的裸容器：
- * 分支触发器实测按钮 68x22、描边 0px none、padding 0px——边框只有 22px 高，
- * 可点区与视觉框错位，且 hover 高亮（span 上的 :hover）落在不可点的子元素上。
- * 按钮现在即视觉框，点击区与所见一致，hover 也命中真实可点元素。
- */
 const triggerReset = css`
   appearance: none;
   background: var(--haze-color-bg);
@@ -153,14 +136,12 @@ const triggerReset = css`
   }
 `
 
-/** 面板增量：长列表限宽限高滚动（haze 面板自带 min-width/padding/边框/阴影）。 */
 const menuPanel = css`
   max-width: 320px;
   max-height: 360px;
   overflow-y: auto;
 `
 
-/** 菜单项内容行：图标 + 文本，宽 100% 让省略号生效。 */
 const itemWrap = css`
   display: flex;
   align-items: center;
@@ -233,7 +214,6 @@ const branchInputError = css`
   color: var(--haze-color-danger);
 `
 
-/** 下拉里的状态行（加载中 / 真的为空）：不是菜单项，不能点。 */
 const menuStatus = css`
   display: block;
   padding: 8px 12px;
@@ -241,7 +221,6 @@ const menuStatus = css`
   color: var(--haze-color-text-secondary);
 `
 
-/** 下拉里的失败行：原因必须来自后端 message，用户才知道该重试还是该修仓库。 */
 const menuStatusError = css`
   display: block;
   padding: 8px 12px;
@@ -250,13 +229,6 @@ const menuStatusError = css`
   overflow-wrap: anywhere;
 `
 
-/**
- * 分支切换失败提示（顶栏常驻，不是 toast）。
- *
- * 「以为切到了新分支、实际还在旧分支」会让后续 agent 的编辑与提交全部落到旧
- * 分支——错得越久越难察觉，所以提示必须在下拉关闭后依然留在视野里，直到下一次
- * 成功的切换为止；瞬时 toast 会在用户还没反应过来时消失。
- */
 const branchError = css`
   color: var(--haze-color-danger);
   font-size: 11px;
@@ -265,12 +237,6 @@ const branchError = css`
   overflow-wrap: anywhere;
 `
 
-/**
- * 项目指示器：项目名 + git 分支均可点击下拉切换，各带"添加"按钮。
- * - 项目下拉：列出所有项目，点击导航到 `/projects/:id`，底部"添加项目"打开对话框。
- * - 分支下拉：列出本地分支，点击 checkout 切换，底部可输入新分支名创建并切换。
- * 可选 actions 渲染在右侧（如提交按钮）。
- */
 export function ProjectIndicator({
   projectId,
   actions,
@@ -281,9 +247,6 @@ export function ProjectIndicator({
   variant?: 'bar' | 'inline'
 }) {
   const cls = variant === 'inline' ? indicatorInline : indicator
-  // 列表读取失败与「还没读到」都不是「没有这个项目」：此前一律走下方兜底分支，
-  // 把读不到渲染成「默认工作区」这个自信的项目身份，并且因为兜底分支不渲染
-  // actions，顶栏唯一的提交入口跟着整块消失（GET /api/projects 一失败就发生）。
   const { data: projects, isLoading, isError, error: projectsErr, refetch } = useProjects()
   const project = projects?.find((p) => p.id === projectId)
   const router = useRouter()
@@ -291,18 +254,14 @@ export function ProjectIndicator({
 
   const [showAddProject, setShowAddProject] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  /** 分支切换失败的原因（null=无失败）。渲染在下拉之外的顶栏，菜单关闭也看得见。 */
   const [checkoutError, setCheckoutError] = useState<string | null>(null)
-  // P2-6：删除项目（看板永久丢失）分级确认弹层；会话仅入回收站可恢复。
   const [showDelete, setShowDelete] = useState(false)
-  // A1：目录失效时的「重新定位」弹窗（整体迁移会话与看板，替代删除）。
   const [showRelocate, setShowRelocate] = useState(false)
 
   const deleteMut = useMutation({
     mutationFn: (id: string) => projectAPI.remove(id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: projectsKey() })
-      // 删除的是当前项目 → 回根路径重新解析
       navigateTo(router, '/')
     },
     onError: (e: unknown) => {
@@ -310,7 +269,6 @@ export function ProjectIndicator({
     },
   })
 
-  // M4：删除确认弹窗内的逃生口——先导出看板备份再删除，避免永久丢失。
   const [exportBusy, setExportBusy] = useState(false)
   const exportBoardAndDelete = async () => {
     if (!project) return
@@ -327,26 +285,20 @@ export function ProjectIndicator({
     }
   }
 
-  // hover 分支名展示最后一次提交信息
   const gitLastCommitQ = useQuery({
     ...gitLastCommitQueryOptions(projectId),
     enabled: !!project?.gitBranch,
   })
   const lastCommit = gitLastCommitQ.data?.commit ?? null
 
-  // 项目下拉受控（footer 按钮需要主动关闭菜单后再开弹层）
   const [, setProjectsOpen, projectsOpenCtrl] = useControl(false)
 
-  // 分支列表（下拉打开时按需加载）
   const [branchesOpen, setBranchesOpen, branchesOpenCtrl] = useControl(false)
   const branchesQ = useQuery({
     ...gitBranchesQueryOptions(projectId),
     enabled: branchesOpen,
   })
 
-  // 切换分支后刷新所有 git 相关查询 + projects（withBranch 读实时分支）。
-  // 失效清单单源在 invalidateGitState：此前这里与 CommitButton 提交后各持一份
-  // 手写且已漂移（提交后只失效 git-status，last-commit/branches 停在旧值）。
   const invalidateGitQueries = () => invalidateGitState(qc, projectId)
 
   const checkoutMut = useMutation({
@@ -355,12 +307,7 @@ export function ProjectIndicator({
       setCheckoutError(null)
       invalidateGitQueries()
     },
-    // 切换失败必须说出口。git checkout 会被未提交改动/被占用 worktree 拒绝，
-    // 此前 menu 只写进 mutation state：菜单一关页面什么都不剩，用户以为已经在
-    // 新分支上，后续 agent 的编辑与提交全部落到旧分支（NewBranchForm 的错误有
-    // 渲染，说明这是漏写而非设计）。
     onError: (e: unknown) => {
-      // 取文案统一走 messageOf：结构化 message 与 Error.message 两侧都兜住
       setCheckoutError(messageOf(e))
     },
   })
@@ -371,9 +318,6 @@ export function ProjectIndicator({
   })
 
   if (!project) {
-    // 三种「没有 project」的原因必须分开渲染：还没读到 / 读失败 / 确实不在列表里。
-    // 统一渲染「默认工作区」会把读不到说成没有项目，且因为兜底分支不渲染 actions，
-    // 顶栏唯一的提交入口跟着整块消失。
     const wrapper = variant === 'inline' ? `${actionsWrap} ${mobileHide}` : actionsWrap
     return (
       <div className={cls} data-testid="project-indicator">
@@ -408,7 +352,6 @@ export function ProjectIndicator({
 
   return (
     <div className={cls} data-testid="project-indicator">
-      {/* 项目名下拉 */}
       <DropdownMenu open={projectsOpenCtrl} onOpenChange={setProjectsOpen}>
         <DropdownMenuTrigger className={triggerReset}>
           <span className={triggerBtn} data-testid="project-dropdown-trigger">
@@ -473,7 +416,6 @@ export function ProjectIndicator({
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {/* worktree 失效警告（P1-9：目录被删除/移动时明确提示，避免 agent 在错误目录执行） */}
       {project.worktreeMissing ? (
         <>
           <span
@@ -483,7 +425,6 @@ export function ProjectIndicator({
           >
             {'\u26A0'} 目录已失效
           </span>
-          {/* A1：目录被移动/重命名 → 重新定位（整体迁移会话与看板），删除项目是最后手段 */}
           <button
             type="button"
             className={footerBtn}
@@ -497,7 +438,6 @@ export function ProjectIndicator({
         </>
       ) : null}
 
-      {/* 分支下拉 */}
       {project.gitBranch ? (
         <span className={variant === 'inline' ? mobileHide : undefined}>
           <DropdownMenu open={branchesOpenCtrl} onOpenChange={setBranchesOpen}>
@@ -518,12 +458,6 @@ export function ProjectIndicator({
               </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent className={menuPanel}>
-              {/* 三态齐全。此前只取 data，`(data?.branches ?? []).map` 让「还在读」
-                  与「读不了」都渲染成一份空菜单——只有分隔线和「新分支名」输入框。
-                  触发按钮上明明写着当前分支名，用户会据此认定这个仓库没有别的
-                  分支（而切分支的唯一入口就在这份菜单里），失败后也没有任何重试
-                  手段。与 RecycleBin/ArchivePanel/CommitButton 的
-                  「标题 + 后端原因 + 重试」同一口径。 */}
               {branchesQ.isError ? (
                 <span className={menuStatusError} role="alert" data-testid="branch-list-error">
                   {'⚠'} 分支列表加载失败：{messageOf(branchesQ.error)}
@@ -577,7 +511,6 @@ export function ProjectIndicator({
               />
             </DropdownMenuContent>
           </DropdownMenu>
-          {/* 渲染在下拉之外：菜单一关（点分支项即关闭）提示也必须留在视野里。 */}
           {checkoutError ? (
             <span
               className={branchError}
@@ -611,7 +544,6 @@ export function ProjectIndicator({
           project={project}
           onClose={() => setShowRelocate(false)}
           onRelocated={(p) => {
-            // 项目身份已更换（id = sha256(新目录)），导航到新项目
             navigateTo(router, '/projects/:projectId', { params: { projectId: p.id } })
           }}
         />
@@ -632,10 +564,6 @@ export function ProjectIndicator({
             disabled: deleteMut.isPending,
           }}
           onConfirm={() => {
-            // 失败不关弹层：原因要留在用户正要做的操作旁边（role=alert 播报）。
-            // 此前这里先 setShowDelete(false)，失败原因又被写进项目下拉里，
-            // 下拉此时已关闭卸载——用户看到的是「点了删除，什么也没发生」。
-            // onSuccess 里 navigateTo 会带着整个页面离开，弹层自然不再显示。
             deleteMut.mutate(project.id)
           }}
           onClose={() => setShowDelete(false)}
@@ -645,13 +573,11 @@ export function ProjectIndicator({
   )
 }
 
-/** 新建分支表单：输入框 + 确认，Enter 提交。 */
 function NewBranchForm({
   onCreate,
   pending,
   error,
 }: {
-  /** 创建分支；resolve 视为成功，reject 视为失败（父组件负责渲染原因）。 */
   onCreate: (name: string) => Promise<unknown>
   pending: boolean
   error: string | null
@@ -661,15 +587,10 @@ function NewBranchForm({
   const submit = async () => {
     const trimmed = name.trim()
     if (!trimmed || pending) return
-    // 清空放在成功之后：创建失败（分支已存在 / 非法 ref / worktree 被占用）时
-    // 输入框必须还留着刚打的名字——此前无条件清空，用户只能照着错误文案把
-    // 名字重敲一遍（与 KanbanColumn 快速加卡片同口径，那里有同样的注释）。
     try {
       await onCreate(trimmed)
       setName('')
-    } catch {
-      // 失败原因由父组件就地渲染在输入框下方（role=alert），输入保留待改。
-    }
+    } catch {}
   }
 
   return (
@@ -681,16 +602,12 @@ function NewBranchForm({
         value={name}
         onChange={(v) => setName(v)}
         onKeyDown={(e) => {
-          // IME 组合中不拦截：回车确认候选词由输入法处理——不判定会把未确认的
-          // 候选当最终输入（分支名被提前创建）。
           if (isImeComposing(e)) return
           if (e.key === 'Enter') void submit()
         }}
         data-testid="branch-new-input"
         disabled={pending}
       />
-      {/* role=alert：创建失败的原因必须被读屏播报——它出现在用户刚操作的输入框
-          下方，键盘用户看不到焦点外的新文案。 */}
       {error ? (
         <div className={branchInputError} role="alert" data-testid="branch-create-error">
           {error}

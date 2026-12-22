@@ -54,24 +54,24 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 
 15 个顶层目录按依赖方向大致自上而下：入口（`cli`/`server`）→ 运行时（`core`/`llm`/`tools`/`session`）→ 基础设施（`db`/`project`/`update`/`plugins`/`mcp`/`dap`/`kanban`/`shared`）→ 前端（`web`）。
 
-| 目录 | 职责 | 关键文件 |
-| --- | --- | --- |
-| `cli/` | CLI 入口与命令 | `index.ts` + `parser.ts`（命令解析）、`commands/`（serve/chat/config/trust/sessions/auth 等）、`modes/`（print/acp）、`client/`（serve 运行时的 REST/SSE 客户端模式） |
-| `core/` | 配置与 agent 运行时 | `config.ts`（作用域合并、fail-closed 启用语义）、`loop.ts` + `loop/`（主循环）、`prompt-registry.ts`、`context-files.ts`（仓库上下文文件发现/注入）、`magic-keywords.ts`（ultrathink/orchestrate/workflowz）、`slash.ts`、`workflow.ts` + `workflows/`（含内置 `review` 工作流）、`skills.ts`、`tool-exec.ts`、`agent.ts` + `agents/` |
-| `llm/` | LLM provider 抽象 | `provider.ts`（流式接口）、`registry.ts`、`routing.ts`（回退）、`retry.ts`、`protocols/openai-compat.ts`（协议实现）、`schema/`（内部消息/events/options 层）、`model-catalog.ts` + `model-catalog.generated.ts`（生成式价目/上下文窗口目录，未配价目时的成本兜底） |
-| `mcp/` | MCP 客户端 | `client.ts`、`transport.ts`（stdio + streamable HTTP/SSE）、`tool-adapter.ts`（`mcp__<server>__<tool>` 适配进工具注册表） |
-| `server/` | Hono HTTP 服务 | `server.ts`/`app.ts`、`routes/`（仅请求/SSE 协议）、`runtime/`（LoopDeps 组装与跨路由守卫）、`middleware/`、`permission/`（交互式权限）、`terminal/`、`agent-manager.ts`、`auth-manager.ts`、`dev.ts`（vite dev 挂载入口） |
-| `session/` | 会话域 | `session.ts`/`context.ts`/`message.ts`、`compaction.ts`/`archive.ts`、`branch.ts`/`squash.ts`、`snapshot.ts`（序列化）、`trash.ts`（回收站）、`segments.ts`/`usage.ts`（用量） |
-| `project/` | 多项目与信任 | `project.ts`/`detect.ts`/`resolve.ts`、`trust.ts`（风险摘要 + 信任指纹，见 AGENTS.md §9） |
-| `db/` | Drizzle + PGLite | `schema.ts`（唯一 schema 源）、`client.ts`（PGLite client）、`migrate.ts`（启动迁移）、`test-utils.ts`（测试共享实例） |
-| `tools/` | 工具系统 | `registry.ts`/`resolver.ts`、`executor.ts`、`permission.ts`、`builtin/`（内置工具实现，含 `lsp.ts` 的 `lsp`/`lsp_rename`）、`hashline/`、`websearch/` |
-| `plugins/` | 插件系统 | `loader.ts`/`registry.ts`/`lifecycle.ts`/`hooks.ts`（12 个生命周期钩子）、`init.ts`、`builtin/` |
-| `dap/` | Debug Adapter Protocol | `session.ts`、`protocol.ts`、`spawn.ts`（适配器映射：node/python/go/lldb） |
-| `lsp/` | LSP 客户端 | `client.ts`（JSON-RPC stdio + Content-Length 帧、didOpen/didChange 全文同步、push 诊断新鲜度判定）、`servers.ts`（内置服务器默认表 + rootMarkers/二进制解析）、`manager.ts`（按 `name:workspaceRoot` 缓存客户端、idle 回收） |
-| `kanban/` | 看板状态存储 | `store.ts`（列/卡片/回收站软删） |
-| `update/` | 版本检查与热更新 | `scheduler.ts`、`updater.ts`、`snapshot.ts`、`ipc.ts`（新旧实例握手） |
-| `shared/` | 前后端共享 | `types/`（REST DTO）、`utils/`（`errorMessage` 等）、`permissions.ts`、`usage.ts` |
-| `web/` | React 前端 | `App.tsx`、`routes.tsx`（类型化路由表）、`views/`（页面）、`components/`、`services/`（HTTP 层）、`hooks/`、`composer/`、`styles/` |
+| 目录       | 职责                   | 关键文件                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cli/`     | CLI 入口与命令         | `index.ts` + `parser.ts`（命令解析）、`commands/`（serve/chat/config/trust/sessions/auth 等）、`modes/`（print/acp）、`client/`（serve 运行时的 REST/SSE 客户端模式）                                                                                                                                                                 |
+| `core/`    | 配置与 agent 运行时    | `config.ts`（作用域合并、fail-closed 启用语义）、`loop.ts` + `loop/`（主循环）、`prompt-registry.ts`、`context-files.ts`（仓库上下文文件发现/注入）、`magic-keywords.ts`（ultrathink/orchestrate/workflowz）、`slash.ts`、`workflow.ts` + `workflows/`（含内置 `review` 工作流）、`skills.ts`、`tool-exec.ts`、`agent.ts` + `agents/` |
+| `llm/`     | LLM provider 抽象      | `provider.ts`（流式接口）、`registry.ts`、`routing.ts`（回退）、`retry.ts`、`protocols/openai-compat.ts`（协议实现）、`schema/`（内部消息/events/options 层）、`model-catalog.ts` + `model-catalog.generated.ts`（生成式价目/上下文窗口目录，未配价目时的成本兜底）                                                                   |
+| `mcp/`     | MCP 客户端             | `client.ts`、`transport.ts`（stdio + streamable HTTP/SSE）、`tool-adapter.ts`（`mcp__<server>__<tool>` 适配进工具注册表）                                                                                                                                                                                                             |
+| `server/`  | Hono HTTP 服务         | `server.ts`/`app.ts`、`routes/`（仅请求/SSE 协议）、`runtime/`（LoopDeps 组装与跨路由守卫）、`middleware/`、`permission/`（交互式权限）、`terminal/`、`agent-manager.ts`、`auth-manager.ts`、`dev.ts`（vite dev 挂载入口）                                                                                                            |
+| `session/` | 会话域                 | `session.ts`/`context.ts`/`message.ts`、`compaction.ts`/`archive.ts`、`branch.ts`/`squash.ts`、`snapshot.ts`（序列化）、`trash.ts`（回收站）、`segments.ts`/`usage.ts`（用量）                                                                                                                                                        |
+| `project/` | 多项目与信任           | `project.ts`/`detect.ts`/`resolve.ts`、`trust.ts`（风险摘要 + 信任指纹，见 AGENTS.md §9）                                                                                                                                                                                                                                             |
+| `db/`      | Drizzle + PGLite       | `schema.ts`（唯一 schema 源）、`client.ts`（PGLite client）、`migrate.ts`（启动迁移）、`test-utils.ts`（测试共享实例）                                                                                                                                                                                                                |
+| `tools/`   | 工具系统               | `registry.ts`/`resolver.ts`、`executor.ts`、`permission.ts`、`builtin/`（内置工具实现，含 `lsp.ts` 的 `lsp`/`lsp_rename`）、`hashline/`、`websearch/`                                                                                                                                                                                 |
+| `plugins/` | 插件系统               | `loader.ts`/`registry.ts`/`lifecycle.ts`/`hooks.ts`（12 个生命周期钩子）、`init.ts`、`builtin/`                                                                                                                                                                                                                                       |
+| `dap/`     | Debug Adapter Protocol | `session.ts`、`protocol.ts`、`spawn.ts`（适配器映射：node/python/go/lldb）                                                                                                                                                                                                                                                            |
+| `lsp/`     | LSP 客户端             | `client.ts`（JSON-RPC stdio + Content-Length 帧、didOpen/didChange 全文同步、push 诊断新鲜度判定）、`servers.ts`（内置服务器默认表 + rootMarkers/二进制解析）、`manager.ts`（按 `name:workspaceRoot` 缓存客户端、idle 回收）                                                                                                          |
+| `kanban/`  | 看板状态存储           | `store.ts`（列/卡片/回收站软删）                                                                                                                                                                                                                                                                                                      |
+| `update/`  | 版本检查与热更新       | `scheduler.ts`、`updater.ts`、`snapshot.ts`、`ipc.ts`（新旧实例握手）                                                                                                                                                                                                                                                                 |
+| `shared/`  | 前后端共享             | `types/`（REST DTO）、`utils/`（`errorMessage` 等）、`permissions.ts`、`usage.ts`                                                                                                                                                                                                                                                     |
+| `web/`     | React 前端             | `App.tsx`、`routes.tsx`（类型化路由表）、`views/`（页面）、`components/`、`services/`（HTTP 层）、`hooks/`、`composer/`、`styles/`                                                                                                                                                                                                    |
 
 ## 测试布局
 
@@ -91,7 +91,7 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 - 路径别名 `@/` → `src/web`、`@shared/` → `src/shared`，三处配置保持一致：`vite.config.ts`、`vitest.config.ts`、`src/web/tsconfig.json`。
 - 路由：`@native-router`，类型化路由表在 `src/web/routes.tsx`（页面组件在 `views/`：ChatPage / KanbanPage / SettingsPage / RootRedirect 等，共享横幅与回收站树在 `views/_shared/`）；命令式导航走 `src/web/navigateTo.ts`。
 - 数据层：`@tanstack/react-query`；HTTP 管道在 `src/web/services/api.ts`（fetch-fun：超时/重试/认证），各域 service（session/config/kanban…）均经它走 REST，类型尽量 re-export `@shared/types` 而非手抄。
-- 控件层：haze-ui + react-use-control 受控包装（`SyncedInput` / `SyncedSelect` / `SyncedTextarea`）；haze 控件的 `value` 非受控语义与原生控件不同，外部改值需 `key={value}` 重挂载（详见 biome.json `inputComponents` 与组件内注释）。
+- 控件层：haze-ui + react-use-control 受控包装（`SyncedInput` / `SyncedSelect` / `SyncedTextarea`）；haze 控件的 `value` 非受控语义与原生控件不同，外部改值需 `key={value}` 重挂载（详见 biome.json `inputComponents`）。
 - 样式统一 linaria（`import { css } from '@linaria/core'`）；编译器是 `@wyw-in-js/vite`（`@linaria/vite@5` 是废弃架构，与 vite 8 不兼容）。共享样式片段的插值边界与产物验证方法见 AGENTS.md §4。
 - 全局状态在 `src/web/contexts/`（Config / Theme / FileSelection / Reference），不引入额外状态库。
 - PWA 由 `vite-plugin-pwa` 提供（`src/web/dev-dist` 为开发期 SW 产物）。
@@ -130,4 +130,3 @@ vite 单端口 3020：`vite.config.ts` 的 `honoApiPlugin` 把 `src/server/dev.t
 - **改 schema**：只改 `src/db/schema.ts` → `pnpm db:generate` 生成迁移（AGENTS.md §1），勿手写 `drizzle/*.sql`。
 - **改系统提示词分片**：改 `src/core/prompts/<分片id>.md` → `pnpm gen:prompts`（禁手改 `prompts.generated.ts`，AGENTS.md §12）。
 - **更新模型价目目录**：`pnpm gen:models` 从 models.dev 拉取重生成（`-- --date=YYYY-MM-DD` 固定日期可复现）；解析链与 provider 别名表在 `src/llm/model-catalog.ts`。
-

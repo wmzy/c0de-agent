@@ -1,12 +1,6 @@
-/**
- * websearch DuckDuckGo Instant Answer 后端测试。
- *
- * 来源：oh-my-pi（providers/duckduckgo），裁剪适配 c0de-agent（data+functions，非 class）。
- */
 import { describe, expect, it, vi } from 'vitest'
 import { duckduckgoProvider } from './duckduckgo.js'
 
-/** 构造一个返回指定 JSON body 的 mock fetch。 */
 function mockFetch(body: unknown, status = 200): typeof fetch {
   return vi.fn().mockResolvedValue(
     new Response(JSON.stringify(body), {

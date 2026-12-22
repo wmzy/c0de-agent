@@ -7,7 +7,6 @@ import type { MessageContent } from '../shared/types/message.js'
 import { isWellFormedPart } from './message.js'
 import { createSession } from './session.js'
 
-/** 导入消息的宽松形状（导出 JSON 反序列化后，字段可能缺失/类型漂移）。 */
 type ImportMessage = {
   id?: string
   role?: string
@@ -16,7 +15,6 @@ type ImportMessage = {
   createdAt?: number | string
 }
 
-/** 导入归档的宽松形状。 */
 type ImportArchive = {
   id?: string
   compactionId?: string
@@ -36,12 +34,8 @@ const VALID_ROLES: ReadonlySet<string> = new Set<MessageRole>([
   'tool',
 ])
 
-/** 解析导入载荷中的时间戳（number ms 或可解析字符串）→ epoch ms；
- *  缺失/非有限数/不可解析字符串 → null。导入管线（消息时间与 calls 裁剪窗）
- *  的单一时间戳口径——此前会话导入路由另持一份 inline 解析，边界语义已漂移。 */
 export function parseTimestampMs(value: number | string | undefined): number | null {
   if (typeof value === 'number') {
-    // 非有限数值（JSON 1e999 → Infinity）无法作为时间戳。
     return Number.isFinite(value) ? value : null
   }
   if (typeof value === 'string') {
@@ -53,14 +47,11 @@ export function parseTimestampMs(value: number | string | undefined): number | n
 
 function toDate(value: number | string | undefined): Date {
   const ms = parseTimestampMs(value)
-  // 无法解析回退当前时间：与「非有限数值回退」同口径（时间戳序列化不能击穿
-  // 插入事务——整单 500）。
   return new Date(ms ?? Date.now())
 }
 
 function sanitizeContent(content: unknown): MessageContent[] {
   if (Array.isArray(content)) {
-    // 只保留结构完整的分片（形状口径与 jsonb 读取共用 isWellFormedPart）；其余丢弃（导入宁少勿坏）
     return content.filter(
       (p): p is MessageContent =>
         p !== null &&
@@ -75,15 +66,6 @@ function sanitizeContent(content: unknown): MessageContent[] {
   return []
 }
 
-/**
- * 导入会话数据（GET /sessions/:id/export 的逆操作）：
- * 新建根会话（source 'web'），消息与归档**始终生成新 id**（保留 role/content/时间戳）——
- * 导入副本可重复执行（同库内复制/恢复场景），不与原会话或既往导入冲突。
- * 说明：导出仅含 tag='message' 的消息——compaction/steering 等特殊条目不随迁，
- * 导入后会话显示完整原始消息流（上下文重建略长，但不丢内容）。
- * P0：权限态（permissionMode/alwaysAllow）仅在调用方显式确认后随迁——
- * metadata 由路由层过滤，未确认时不传入本函数。
- */
 async function importSessionData(
   handle: DB,
   opts: {
@@ -91,7 +73,6 @@ async function importSessionData(
     projectId?: string
     messages: ImportMessage[]
     archives: ImportArchive[]
-    /** 随迁的会话 metadata（仅权限态等安全字段，由调用方过滤）。 */
     metadata?: Record<string, unknown>
   },
 ): Promise<{ sessionId: string; messageCount: number; archiveCount: number }> {
@@ -105,9 +86,6 @@ async function importSessionData(
     for (const m of opts.messages) {
       const role = m.role
       if (typeof role !== 'string' || !VALID_ROLES.has(role)) continue
-      // 时间戳严格递增（保持数组顺序）：载荷缺时间戳时 toDate 回退 now()，
-      // 整批消息会落在同一毫秒——并列时间戳让会话内顺序退化为物理行序，
-      // 任何删除+重插都会打乱消息顺序。
       const createdAt = new Date(Math.max(toDate(m.createdAt).getTime(), lastTs + 1))
       lastTs = createdAt.getTime()
       await tx.insert(sessionEntries).values({
@@ -116,8 +94,6 @@ async function importSessionData(
         tag: 'message',
         role,
         content: sanitizeContent(m.content),
-        // tokenCount 是 integer 列：非有限数值（JSON 1e999 → Infinity）会击穿
-        // 插入事务（整单 500）；非法值收敛为 0（未知）。
         tokenCount:
           typeof m.tokenCount === 'number' && Number.isFinite(m.tokenCount) ? m.tokenCount : 0,
         createdAt,
@@ -137,7 +113,6 @@ async function importSessionData(
         originalEntries: Array.isArray(a.originalEntries) ? a.originalEntries : [],
         fileSnapshots: Array.isArray(a.fileSnapshots) ? a.fileSnapshots : [],
         summary: typeof a.summary === 'string' ? a.summary : '',
-        // integer 列：与消息 tokenCount 同口径拒绝非有限数值（JSON 1e999）。
         tokenCount:
           typeof a.tokenCount === 'number' && Number.isFinite(a.tokenCount) ? a.tokenCount : null,
         searchableText: typeof a.searchableText === 'string' ? a.searchableText : null,

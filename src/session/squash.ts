@@ -10,11 +10,6 @@ const DEFAULT_SQUASH_CONFIG: SquashConfig = {
   archiveOriginal: true,
 }
 
-/**
- * Squash the most recent `count` messages into a summary, keeping `keepRecent` verbatim.
- * Similar to `git rebase -i + squash`: compresses recent interactions while preserving
- * the conversation prefix and a small tail for cache stability.
- */
 async function squashRecent(
   handle: DB,
   sessionId: string,
@@ -38,8 +33,6 @@ async function squashRecent(
     return { compacted: false, reason: 'nothing_to_compact' }
   }
 
-  // 序列化复用 compaction.serializePart：tool_call/tool_result 经
-  // truncateToolOutput 截断，超大 tool_output 不再原样 JSON.stringify 进 prompt。
   const history = toSquash
     .map((m) => `[${m.role}] ${m.content.map((p) => serializePart(p)).join(' ')}`)
     .join('\n')
@@ -67,9 +60,6 @@ ${history}`
 
   const squashEntryId = generateId()
 
-  // Atomic rewrite（共享事务体见 compactSession 的 rewriteWithSummary）：
-  // archive originals → upsert snapshots → delete originals → insert summary.
-  // 任一步抛错整体回滚，原始历史保持完整。archive/snapshot 开关经 cfg 传入。
   const { archiveId, fileSnapshotIds } = await rewriteWithSummary(handle, sessionId, toSquash, {
     entryId: squashEntryId,
     summary,

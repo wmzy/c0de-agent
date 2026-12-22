@@ -1,7 +1,17 @@
 import type { AgentEvent } from '@shared/types/agent.js'
 import { apiError, getAuthToken, responseToAPIError } from '@/services/api.js'
 
-/** 从单个 SSE 帧文本提取 data 字段并解析为 AgentEvent。 */
+export type ChatRequestOptions = {
+  provider?: string
+  model?: string
+  tools?: string[]
+  agent?: string
+  agents?: string[]
+  images?: Array<{ mediaType: string; data: string }>
+  files?: string[]
+  confirmSegmentBreak?: boolean
+}
+
 export function parseSSEFrame(frame: string): AgentEvent | null {
   const lines = frame.split('\n')
   const dataLines = lines.filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trimStart())
@@ -13,17 +23,11 @@ export function parseSSEFrame(frame: string): AgentEvent | null {
   }
 }
 
-/** 解析缓冲区，返回已完整的帧事件 + 剩余未完成文本。
- *  flush=true（流结束时调用）：把无尾空行的最后一帧也作为事件解析——
- *  服务器发完最后一个 data: 行直接关流时，该帧否则滞留 rest 被丢弃
- *  （done 事件丢失 → 前端把正常结束误判为连接中断）。 */
 export function consumeSSEBuffer(
   buffer: string,
   flush = false,
 ): { events: AgentEvent[]; rest: string } {
   const events: AgentEvent[] = []
-  // SSE 规范允许 CRLF 行结束——归一化为 LF 再分帧，否则 \r\n\r\n 分隔的事件
-  // 永远匹配不到 \n\n，事件滞留 rest 直到流结束。
   let remaining = buffer.replace(/\r\n/g, '\n')
   let sep = remaining.indexOf('\n\n')
   while (sep !== -1) {
@@ -41,21 +45,12 @@ export function consumeSSEBuffer(
   return { events, rest: remaining }
 }
 
-/** 发送聊天消息并消费 SSE 流，逐事件回调。返回是否收到 done 事件（false=中断）。 */
 async function sendChatMessage(
   sessionId: string,
   message: string,
   onEvent: (event: AgentEvent) => void,
   signal?: AbortSignal,
-  opts?: {
-    provider?: string
-    model?: string
-    tools?: string[]
-    agent?: string
-    agents?: string[]
-    images?: Array<{ mediaType: string; data: string }>
-    files?: string[]
-  },
+  opts?: ChatRequestOptions,
 ): Promise<{ done: boolean }> {
   const controller = new AbortController()
   if (signal) {
@@ -68,8 +63,6 @@ async function sendChatMessage(
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      // 认证（P0-1）：authEnabled 默认开启，/api/chat 与 apiRequest 一样条件携带
-      // Bearer 头；否则 401 落入 useChat 的「网络错误视为中断」分支，只见持续中断横幅。
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ sessionId, message, ...opts }),
@@ -77,12 +70,7 @@ async function sendChatMessage(
   })
 
   if (!response.ok) {
-    // 错误构造收敛到 api.ts 的 responseToAPIError（与 fetch-fun 管道同一契约：
-    // Error 实例而非普通对象字面量——后者 `err instanceof Error` 恒走 else，
-    // UI 显示 [object Object]；且 401 时派发 c0de-auth-required 让配对 UI 接管，
-    // 与其余全部端点一致）。
     const err = await responseToAPIError(response)
-    // 401：token 缺失/过期，附可操作指引（从 serve 输出的 URL 重新进入以携带新 token）。
     if (response.status === 401) {
       throw apiError({
         ...err,
@@ -109,9 +97,6 @@ async function sendChatMessage(
       }, 90_000)
       const { done, value } = await reader.read()
       if (done) {
-        // 流结束：flush decoder 内部缓冲 + 尾部残留帧。最后一个事件无尾空行
-        // 时（服务端发完直接关流）此前被丢弃——丢 done 事件会让前端把正常
-        // 结束误判为「连接中断」。
         buffer += decoder.decode()
         const { events } = consumeSSEBuffer(buffer, true)
         for (const evt of events) {

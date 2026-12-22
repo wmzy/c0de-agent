@@ -1,4 +1,3 @@
-// src/server/app.ts
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,33 +29,20 @@ import { createUsageRoute } from './routes/usage.js'
 import { createWorkflowsRoute } from './routes/workflows.js'
 import type { ServerContext } from './types.js'
 
-/**
- * 前端静态资源目录：`<包根>/dist-web`，随 npm 包发布（package.json files）。
- * 不能按 `ctx.cwd` 解析——全局安装时 cwd 是用户项目目录，那里通常没有 dist-web，
- * 根路径会退化成 API 端点清单（Web 界面不可达）。源码运行（src/server/app.ts）
- * 与发布产物（dist/server/app.js）距离包根都恰好两级。
- */
 function resolveWebRoot(): string {
   const here = path.dirname(fileURLToPath(import.meta.url))
   return path.resolve(here, '..', '..', 'dist-web')
 }
 
-/** 前端资源是否就绪（serve 启动横幅据此提示「未构建/未随包发布」）。 */
 function hasWebAssets(webRoot: string): boolean {
   return existsSync(path.join(webRoot, 'index.html'))
 }
 
-/** 创建完整的 Hono 应用，挂载所有路由 + 中间件。
- *  webRoot 仅测试注入（临时目录模拟有/无前端构建的两种形态）。 */
 function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   const app = new Hono()
 
-  // 中间件
   app.onError(errorHandler)
-  // spec §24.2：仅允许本地/可信 origin 跨域读，拒绝外部网页。
   app.use('*', createCORSMiddleware({ allowedOrigins: ctx.config.security.allowedOrigins }))
-  // spec §24.2：Bearer token 认证（配置了 token 时生效；/api/health 探活放行）。
-  // P2-16：authManager 存在时按设备 token 校验；认证/配对引导端点公开。
   app.use(
     '/api/*',
     createAuthMiddleware(ctx.authToken, {
@@ -67,11 +53,8 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
         '/api/auth/pairing/status',
       ],
       allowedOrigins: ctx.config.security.allowedOrigins,
-      // P1 媒体预览：文件 raw 端点（FilePreview 的 img/audio/video/embed src）
-      // 无法携带 Authorization 头，接受 ?token= query 认证（仅 GET raw 路径）。
       queryTokenPath: (p) => p.startsWith('/api/files/') && p.endsWith('/raw'),
       ...(ctx.authManager ? { verify: (t) => ctx.authManager?.verify(t) ?? false } : {}),
-      // 本机 CLI 凭据：仅限上述前缀（头认证，不接受 query token）。
       ...(ctx.cliToken
         ? {
             localToken: ctx.cliToken,
@@ -81,7 +64,6 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
     }),
   )
 
-  // 路由
   app.route('/api/health', createHealthRoute())
   app.route('/api/auth', createAuthRoute(ctx))
   app.route('/api/agents', createAgentRoute(ctx))
@@ -103,9 +85,6 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
   app.route('/api/workflows', createWorkflowsRoute(ctx))
   app.route('/api/usage', createUsageRoute(ctx))
 
-  // 静态文件服务（生产环境 dist-web/ 存在时启用）。
-  // 根路径语义：dist-web 存在时 '/' 与所有未匹配路由回退 index.html（SPA history
-  // 路由深链刷新可用）；否则 '/' 返回 API 端点列表（无前端构建的开发/CI 场景）。
   const distWebRoot = opts.webRoot ?? resolveWebRoot()
   const indexHtmlPath = path.join(distWebRoot, 'index.html')
   const webAssets = hasWebAssets(distWebRoot)
@@ -115,7 +94,6 @@ function createApp(ctx: ServerContext, opts: { webRoot?: string } = {}): Hono {
     app.get('/*', (c) => c.html(readFileSync(indexHtmlPath, 'utf-8')))
   }
 
-  // 根路径
   app.get('/', (c) => {
     if (webAssets) return c.html(readFileSync(indexHtmlPath, 'utf-8'))
     return c.json({

@@ -5,22 +5,24 @@ import type { SessionTreeNode } from '@/types/index.js'
 
 afterEach(() => cleanup())
 
+const rootSession: SessionTreeNode['session'] = {
+  id: 's1',
+  title: 'Root',
+  parentId: null,
+  projectId: null,
+  branchPoint: null,
+  metadata: {},
+  agentType: null,
+  worktreePath: null,
+  source: null,
+  deletedAt: null,
+  createdAt: 1,
+  updatedAt: 1,
+}
+
 const tree: SessionTreeNode[] = [
   {
-    session: {
-      id: 's1',
-      title: 'Root',
-      parentId: null,
-      projectId: null,
-      branchPoint: null,
-      metadata: {},
-      agentType: null,
-      worktreePath: null,
-      source: null,
-      deletedAt: null,
-      createdAt: 1,
-      updatedAt: 1,
-    },
+    session: rootSession,
     children: [
       {
         session: {
@@ -61,20 +63,7 @@ const tree: SessionTreeNode[] = [
 
 const treeWithUsage: SessionTreeNode[] = [
   {
-    session: {
-      id: 's1',
-      title: 'Root',
-      parentId: null,
-      projectId: null,
-      branchPoint: null,
-      metadata: {},
-      agentType: null,
-      worktreePath: null,
-      source: null,
-      deletedAt: null,
-      createdAt: 1,
-      updatedAt: 1,
-    },
+    session: rootSession,
     children: [],
     usage: {
       inputTokens: 12000,
@@ -147,22 +136,17 @@ describe('BranchTree', () => {
     expect(screen.queryByTestId('auto-badge-s1')).toBeNull()
   })
 
-  // 回归：估算成本展示直接 toFixed——二进制近似把 1.005 舍成 1.00（少一分钱）。
   it('成本按十进制舍入展示（1.005 → US$1.01）', async () => {
     const node = treeWithUsage[0]
     if (!node) throw new Error('fixture missing')
     const centTree: SessionTreeNode[] = [{ ...node, usage: { ...node.usage, cost: 1.005 } }]
     render(<BranchTree nodes={centTree} activeId={null} onSelect={vi.fn()} onDelete={vi.fn()} />)
-    // Tooltip：hover 徽标后提示框出现（替代原生 title 属性；
-    // mouseenter 不冒泡，需派发到 Tooltip 的 trigger 元素）。
     fireEvent.mouseEnter(
       screen.getByTestId('usage-badge').closest('[data-slot="trigger"]') as HTMLElement,
     )
     await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain('US$1.01'))
   })
 
-  // 回归：侧栏实测把 425px 的长标题压进 186px 的框并省略号截断，父行没有 title
-  // 时两条不同的长标题在列表里显示为同一串前缀，用户无从分辨是哪条会话。
   it('行按钮带完整 title，长标题截断后仍可读全文', () => {
     const long = 'Long session title that should truncate gracefully in the narrow sidebar'
     const node = treeWithUsage[0]

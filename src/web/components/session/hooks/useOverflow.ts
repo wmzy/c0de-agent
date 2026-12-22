@@ -1,9 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-/**
- * 检测内容是否溢出阈值（像素），并提供展开/收起态。
- * 用法：把 ref 绑到内容容器，用 expanded 控制 max-height（CSS 侧）。
- */
 export function useOverflow(threshold = 300) {
   const ref = useRef<HTMLDivElement>(null)
   const [overflowing, setOverflowing] = useState(false)

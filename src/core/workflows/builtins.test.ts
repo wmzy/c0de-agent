@@ -8,7 +8,6 @@ import { BUILTIN_WORKFLOWS } from './builtins.js'
 import { parseJsonArrayFromResults, parseJsonObjectsFromResults } from './context.js'
 import type { WorkflowContext, WorkflowResult } from './types.js'
 
-/** Minimal mock ctx for testing builtin execution. */
 function makeMockCtx(overrides?: Partial<WorkflowContext>): WorkflowContext {
   return {
     project: { rootDir: '/tmp', name: 'test' },
@@ -21,8 +20,6 @@ function makeMockCtx(overrides?: Partial<WorkflowContext>): WorkflowContext {
       grep: async () => [],
       read: async () => '',
       splitByDirectory: async () => [{ name: 'mod1', path: '/tmp/mod1', files: [] }],
-      // 内嵌源码经 ctx.utils 调用 JSON 提取——mock 直接挂真实实现，
-      // 避免测试 mock 与生产实现漂移（正是本轮收敛的 bug 形态）。
       parseJsonArray: parseJsonArrayFromResults,
       parseJsonObjects: parseJsonObjectsFromResults,
     },
@@ -110,8 +107,6 @@ describe('BUILTIN_WORKFLOWS', () => {
   })
 })
 
-// ── review 工作流：真实临时 git 仓库 + mock reviewer ──────────
-
 describe('review 工作流执行', () => {
   let repo: string
 
@@ -176,7 +171,6 @@ describe('review 工作流执行', () => {
           priority: 0,
           confidence: 0.9,
         },
-        // 同一 finding 重复（第二个 reviewer 重复报）→ 去重
         {
           severity: 'critical',
           file: 'base.ts',
@@ -192,7 +186,6 @@ describe('review 工作流执行', () => {
     const result: WorkflowResult = await reviewWorkflow().execute(ctx)
     expect(result.output).toContain('BLOCK')
     expect(result.output).toContain('base.ts:3')
-    // 锁文件未进 reviewer 的 diff
     expect(captured.assignments.join('\n')).not.toContain('package-lock.json')
     expect(captured.assignments.join('\n')).toContain('base.ts')
     const data = result.data as { verdict: string; counts: { p0: number }; findings: unknown[] }

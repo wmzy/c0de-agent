@@ -34,8 +34,6 @@ const ctx: PromptBuildContext = {
   projectInfo: { name: 'demo', language: 'TypeScript', rootDir: '/repo' },
 }
 
-// 覆写层按解析时的 C0DE_CONFIG_DIR 读全局 <config>/prompts——每用例隔离到
-// 空 tmp 目录，避免开发机真实 ~/.c0de/prompts 泄入断言（skills.test 同款）。
 const prevConfigDir = process.env.C0DE_CONFIG_DIR
 const cleanups: string[] = []
 
@@ -105,10 +103,8 @@ describe('用户覆写层（.md 文件）', () => {
     writeOverride(process.env.C0DE_CONFIG_DIR ?? '', 'zzz-extra.md', '# Z Extra')
     writeOverride(process.env.C0DE_CONFIG_DIR ?? '', 'aaa-extra.md', '# A Extra\n\n\n')
     const out = buildDynamicPrompt(createPromptRegistry(), ctx)
-    // 追加段位于全部内置段之后（最后一段内置是 workflow-format，priority 121）
     const lastBuiltin = out.indexOf('NEVER create bash/shell scripts for workflows.')
     expect(out.indexOf('# A Extra')).toBeGreaterThan(lastBuiltin)
-    // aaa 在 zzz 之前；trim 尾部空白后以 \n\n 与下一分片拼接
     expect(out.slice(out.indexOf('# A Extra')).startsWith('# A Extra\n\n# Z Extra')).toBe(true)
   })
 
@@ -125,12 +121,10 @@ describe('用户覆写层（.md 文件）', () => {
     const cwd = makeTmp('prompts-project-')
     writeOverride(join(cwd, '.c0de'), 'role.md', 'PROJECT ROLE\n')
     writeOverride(join(cwd, '.c0de'), 'proj-only.md', 'PROJECT ONLY')
-    // 未信任：项目层不加载（fail-closed），全局层照常生效
     const untrusted = buildDynamicPrompt(createPromptRegistry(), { ...ctx, cwd })
     expect(untrusted).toContain('GLOBAL ROLE')
     expect(untrusted).not.toContain('PROJECT ROLE')
     expect(untrusted).not.toContain('PROJECT ONLY')
-    // 信任：项目层生效，且同名胜过全局
     const trusted = buildDynamicPrompt(createPromptRegistry(), {
       ...ctx,
       cwd,
@@ -189,13 +183,9 @@ describe('createPromptRegistry / builtin sections', () => {
     const reg = createPromptRegistry()
     expect(buildDynamicPrompt(reg, { ...ctx, agents: ['coder'] })).toContain('## Available Agents')
     expect(buildDynamicPrompt(reg, { ...ctx, agents: ['coder'] })).toContain('coder')
-    // 无 agents 时不出现
     expect(buildDynamicPrompt(reg, ctx)).not.toContain('## Available Agents')
   })
 
-  // 回归：常驻 workflow-format section 与 workflowz steering 通告（WORKFLOW_NOTICE）
-  // 会同时进 system prompt——js 骨架必须出自同一常量，两份手抄副本曾各自漂移
-  // （常驻版 meta 缺 argsHint/timeout、ctx 示例不同），模型按任一生成都被判合法。
   it('workflow-format section 与 WORKFLOW_NOTICE 的 js 模板同源', () => {
     const reg = createPromptRegistry()
     const out = buildDynamicPrompt(reg, ctx)
@@ -256,7 +246,6 @@ describe('registerPromptSection (plugin extensibility)', () => {
 
   it('respects priority ordering (lower sorts earlier)', () => {
     const reg = createPromptRegistry()
-    // Clear builtins to make ordering deterministic.
     reg.sections.clear()
     registerPromptSection(reg, { id: 'late', content: 'ZZZ', priority: 90 })
     registerPromptSection(reg, { id: 'early', content: 'AAA', priority: 10 })

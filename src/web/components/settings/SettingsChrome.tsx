@@ -1,7 +1,3 @@
-// src/web/components/settings/SettingsChrome.tsx
-// Settings 页面的工具栏 / 角色路由 / 吸底保存条，从 views/Settings.tsx 拆出（2026-09）。
-// 均为受控展示组件，样式与 data-testid 保持不变。
-
 import { css } from '@linaria/core'
 import type { Config } from '@shared/types/config.js'
 import { Button } from 'haze-ui'
@@ -52,13 +48,6 @@ const segBtn = css`
   }
 `
 
-/*
- * 选中项前景色走 token 而非写死 #fff：--haze-color-primary 的 dark 值
- * （oklch(0.673 0.174 258.5)）是为深底上的蓝**字**调的，拿来当实底时
- * 白字只有 3.00:1（实测 axe color-contrast serious）；light 值当实底时
- * 白字 4.84 达标。两个主题承担的角色不同，前景色必须分别给。
- * 见 global.ts 的 --c0de-primary-on-solid。
- */
 const segBtnActive = css`
   background: var(--haze-color-primary);
   color: var(--c0de-primary-on-solid, #fff);
@@ -80,27 +69,22 @@ const toolBtn = css`
   }
 `
 
-/** 隐藏的 file input。 */
 const hiddenInput = css`
   display: none;
 `
 
-/** 保存反馈 — 成功色。 */
 const saveOk = css`
   color: var(--haze-color-success, #2a9d8f);
 `
 
-/** 保存反馈 — 错误色。 */
 const saveErr = css`
   color: var(--haze-color-danger, #e63946);
 `
 
-/** 保存状态提示文本。 */
 const saveStatus = css`
   font-size: 0.9em;
 `
 
-/** 吸底保存条：sticky 于设置滚动容器底部；有未保存更改时强调，无更改时弱化。 */
 const saveBar = css`
   position: sticky;
   bottom: 0;
@@ -114,24 +98,20 @@ const saveBar = css`
   z-index: 10;
 `
 
-/** 有未保存更改时的强调：上浮阴影 + 主色分隔线。 */
 const saveBarDirty = css`
   border-top-color: color-mix(in srgb, var(--haze-color-primary) 40%, var(--haze-color-border));
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.12);
 `
 
-/** 保存条中间弹性占位：提示靠左、按钮靠右。 */
 const saveBarSpacer = css`
   flex: 1;
 `
 
-/** 「未保存更改」提示：警示色。 */
 const dirtyHint = css`
   color: var(--haze-color-warning);
   font-size: 13px;
 `
 
-/** 「已保存但需重启才生效」：常驻警示，可换行，避免与「✓ 已保存」同排时被挤没。 */
 const restartHint = css`
   color: var(--haze-color-warning);
   font-size: 12px;
@@ -143,7 +123,6 @@ const restartHint = css`
 type SaveFeedback =
   | { kind: 'idle' }
   | { kind: 'saving' }
-  /** msg：保存确实发生了、但有件事必须一起说出来（如「被留空的密钥未改动」）。 */
   | { kind: 'ok'; msg?: string }
   | { kind: 'err'; msg: string }
 
@@ -151,8 +130,6 @@ type SettingsToolbarProps = {
   viewMode: 'gui' | 'json'
   onSwitchGui: () => void
   onSwitchJson: () => void
-  /** 「表单」按钮不可用的原因（JSON 视图内容语法/结构有误）：非空时禁用并就近说明。
-   *  此前点击只是静默 return——原因写在编辑器下方与保存条上，按钮本身零反馈。 */
   guiDisabledReason?: string | null
   fileInputRef: RefObject<HTMLInputElement | null>
   onImport: (e: React.ChangeEvent<HTMLInputElement>) => void
@@ -227,11 +204,6 @@ type RoleRoutingSectionProps = {
   onClear: () => void
 }
 
-/**
- * 标题生成模型（roleRouting.smol）——运行时唯一消费方是会话标题生成
- * （core/title.ts）。此前 UI 允许添加任意角色（role-1/role-2…），
- * 但这些角色无任何消费者，属死配置；现固定为 smol 单角色。
- */
 function RoleRoutingSection({ routing, onUpdate, onClear }: RoleRoutingSectionProps) {
   const smol = routing?.smol
   const unknownRoles = Object.keys(routing ?? {}).filter((r) => r !== 'smol')
@@ -275,14 +247,7 @@ function RoleRoutingSection({ routing, onUpdate, onClear }: RoleRoutingSectionPr
 type SettingsSaveBarProps = {
   isDirty: boolean
   feedback: SaveFeedback
-  /** 草稿当前不可保存的原因（JSON 语法错误）；非空时禁用保存并就近显示原因。
-   *  isDirty 只回答「有没有改过」，不回答「现在这份内容能不能存」——
-   *  JSON 视图语法错误时 draft 停在最后一次合法解析上，两者在界面上长得一样。 */
   blockedReason?: string | null
-  /** 「已存下但未生效」的常驻说明（安全类配置需重启 serve）。
-   *  必须与保存状态同处 sticky 条内：此前这条提示排在保存条之后、DOM 最末端，
-   *  表单高 3500px+ 时它永远在 2 屏之外，用户只看到「✓ 已保存」，把配置已落盘
-   *  读成已加固。 */
   restartNotice?: string | null
   onDiscard: () => void
   onSave: () => void
@@ -303,8 +268,6 @@ function SettingsSaveBar({
           ● 未保存更改
         </span>
       )}
-      {/* 拦截原因钉在保存条上（sticky 恒在视口底部）：JSON 视图的错误条在编辑器
-          旁、切走视图就没了，而按不动的按钮在页面最下方，两者必须同处一屏。 */}
       {blockedReason && (
         <span className={saveErr} data-testid="settings-save-blocked-hint">
           {blockedReason}
@@ -322,7 +285,6 @@ function SettingsSaveBar({
           {feedback.kind === 'err' && `✗ 保存失败：${feedback.msg}`}
         </span>
       )}
-      {/* 「✓ 已保存」与「尚未生效」必须同屏出现，否则前者单独读起来像后者也完成了 */}
       {restartNotice && (
         <span className={restartHint} data-testid="settings-restart-hint">
           {restartNotice}
@@ -332,10 +294,6 @@ function SettingsSaveBar({
       {isDirty && (
         <Button
           onClick={onDiscard}
-          /* 保存请求在途时锁死：草稿一旦在这段窗口里被清空，请求仍然会把
-           * 提交那一刻的内容落盘，随后吸底条显示「✓ 已保存」——用户按「放弃」
-           * 以为回滚了，其实配置已改、期间新打的字还被他自己这句「放弃」丢掉。
-           * 保存键本来就按 feedback.kind==='saving' 禁用，放弃键必须同口径。 */
           disabled={feedback.kind === 'saving'}
           data-testid="settings-discard"
           title={

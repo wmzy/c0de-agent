@@ -4,11 +4,9 @@ import type { Project } from '@/types/index.js'
 
 type AddProjectDialogProps = {
   onClose: () => void
-  /** 创建成功回调（通常用于切换到新项目）。 */
   onCreated?: (project: Project) => void
 }
 
-/** 「添加项目」弹窗：输入目录路径，解析并创建项目记录。 */
 export function AddProjectDialog({ onClose, onCreated }: AddProjectDialogProps) {
   return (
     <DirectoryProjectDialog
@@ -19,11 +17,7 @@ export function AddProjectDialog({ onClose, onCreated }: AddProjectDialogProps) 
       pendingLabel="创建中…"
       confirmLabel="添加"
       mutationFn={(dir) => projectAPI.fromDirectory(dir)}
-      invalidations={[
-        // 刷新项目列表 + 当前项目指示器
-        projectsKey(),
-        currentProjectKey(),
-      ]}
+      invalidations={[projectsKey(), currentProjectKey()]}
       onSuccess={(project) => onCreated?.(project)}
       onClose={onClose}
     />

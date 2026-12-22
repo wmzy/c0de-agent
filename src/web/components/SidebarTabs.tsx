@@ -50,7 +50,6 @@ type SidebarTabsProps = {
   files: ReactNode
 }
 
-/** 会话/文件侧栏切换器：顶部两 tab，下方渲染对应内容。 */
 export function SidebarTabs({ activeTab, onSwitch, sessions, files }: SidebarTabsProps) {
   return (
     <div className={container}>

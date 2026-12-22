@@ -1,26 +1,3 @@
-/**
- * "workflowz" keyword support — Dynamic Workflow（spec: dynamic-workflow-design）。
- *
- * 用户在消息中包含独立单词 `workflowz` 时：
- *  1. 后端检测到关键词（prose 感知，忽略代码块/路径/大小写变体）
- *  2. 向当轮注入一条隐藏 system 通知（steering），引导模型用 `task` 工具批量 fan-out
- *     做确定性的多子 agent 工作流分解
- *
- * 复刻自 oh-my-pi 的 modes/workflow.ts，适配 c0de-agent 的 task 工具 schema：
- *  - 批量模式：`{ subagent_type, context, tasks: [{ assignment, role?, description? }] }`
- *  - 单任务模式：`{ subagent_type?, prompt, description? }`
- *  （与 tools/builtin/task.ts 的 schema 及下方 WORKFLOW_NOTICE 的 <task-contract> 同口径：
- *   批量条目必填 assignment，prompt 仅单任务模式合法。）
- */
-// workflowz 关键词检测已泛化迁至 core/magic-keywords.ts（与 ultrathink/
-// orchestrate 同一匹配器：stripMarkdownCode 剥代码 + Unicode 词边界）。
-
-/**
- * 工作流脚本的 js 骨架模板（单一事实源）：WORKFLOW_NOTICE 的 <create-workflow>
- * 与 prompt-registry 常驻 workflow-format section 同引此常量——此前两份手抄
- * 副本各自漂移（常驻版 meta 缺 argsHint/timeout、ctx 示例不同），两块同时进
- * system prompt 时模型按任一份生成都被判合法但产物形状不同。
- */
 export const WORKFLOW_SCRIPT_TEMPLATE = `// File: .c0de/workflows/<name>.js
 export const meta = {
   name: '<name>',           // lowercase, kebab-case, matches filename
@@ -46,11 +23,6 @@ export default async function workflow(ctx) {
   return { output: 'summary text', data: { ... } }
 }`
 
-/**
- * 工作流通知：注入为 steering system 消息，引导模型用 task 工具做批量 fan-out。
- *
- * 适配 c0de-agent 的 task 工具 schema（subagent_type + context + tasks[]）。
- */
 export const WORKFLOW_NOTICE = `<workflow-notice>
 The user's message contains the **workflowz** keyword. This triggers the Dynamic Workflow system. You MUST first determine the user's intent:
 
@@ -146,10 +118,6 @@ Prefer one wide batch over serial calls when work items do not share files. If t
 </execution>
 </workflow-notice>`
 
-/**
- * 构建工作流 steering 通知：基础通知 + 可选的已注册工作流列表。
- * 无工作流时退化为纯基础通知（向后兼容）。
- */
 export function buildWorkflowNotice(
   workflows?: Array<{ name: string; description: string }>,
 ): string {

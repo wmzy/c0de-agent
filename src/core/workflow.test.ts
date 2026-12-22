@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildWorkflowNotice, WORKFLOW_NOTICE } from './workflow.js'
 
-// workflowz 关键词检测测试已随实现迁至 magic-keywords.test.ts。
-
 describe('WORKFLOW_NOTICE', () => {
   it('is a non-empty system notice', () => {
     expect(WORKFLOW_NOTICE.length).toBeGreaterThan(0)

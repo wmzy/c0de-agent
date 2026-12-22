@@ -1,4 +1,3 @@
-// catalog 路由测试，对应 src/server/routes/catalog.ts
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,8 +14,6 @@ let isolatedConfigDir = ''
 
 beforeAll(async () => {
   dbHandle = await createTestDB()
-  // 磁盘缓存随 getCacheDir 落在全局配置根（C0DE_CONFIG_DIR 可重定向）——
-  // 重定向到 tmp 目录，避免测试写穿到真实 ~/.c0de/cache（clobber 用户缓存）。
   isolatedConfigDir = mkdtempSync(join(tmpdir(), 'catalog-cache-'))
   process.env.C0DE_CONFIG_DIR = isolatedConfigDir
 })
@@ -188,10 +185,8 @@ describe('catalog route', () => {
   it('POST /refresh forces re-fetch', async () => {
     const spy = mockFetchResponse(mockCatalog)
     const { app } = await setup()
-    // 首次加载
     await app.request('/providers')
     const firstCallCount = spy.mock.calls.length
-    // 刷新
     const res = await app.request('/refresh', { method: 'POST' })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { refreshed: boolean }

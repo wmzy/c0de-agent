@@ -1,6 +1,3 @@
-// 交互辅助端点（assist.*，oh-my-pi 口径迁移）：POST /:id/predict-prompt 与
-// GET /:id/recap。LLM 侧链路经 chatStream——这里 mock 掉 provider 层，锁定端点
-// 行为：开关守卫、settled 守卫、回复清洗、recap 幂等缓存（metadata.lastRecap）。
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { DB } from '../../db/client.js'
 import { projects } from '../../db/schema.js'
@@ -12,15 +9,12 @@ import type { StreamChunk } from '../../shared/types/llm.js'
 import { createServerContext } from '../context.js'
 import { createSessionRoute } from './session.js'
 
-/** 产出一段纯文本 chunk 的流（chatStream 的最小替身）。 */
 function textStream(text: string) {
   return (async function* (): AsyncGenerator<StreamChunk> {
     yield { _tag: 'text', text }
   })()
 }
 
-// chatStream mock：默认返回一段固定文本，各用例按需覆盖（NO_PREDICTION、引号
-// 包裹等清洗分支在 core/assist.test.ts 锁定，这里只走端点行为）。
 const chatStreamMock = vi.fn<() => AsyncGenerator<StreamChunk>>(() => textStream('继续'))
 vi.mock('../../llm/provider.js', async (importOriginal) => {
   const actual = (await importOriginal<typeof import('../../llm/provider.js')>()) as Record<
@@ -66,7 +60,6 @@ async function setup(opts?: { assist?: { predictionEnabled?: boolean; recapEnabl
   return { app, ctx, db, session }
 }
 
-/** 追加一条 user 消息（appendMessage 是消息落库的既有入口）。 */
 async function addUserMessage(db: DB, sessionId: string, text: string) {
   return appendMessage(db, sessionId, {
     role: 'user',
@@ -103,9 +96,7 @@ describe('assist 端点：POST /:id/predict-prompt', () => {
     const res = await app.request(`/${session.id}/predict-prompt`, { method: 'POST' })
     expect(res.status).toBe(200)
     const body = (await res.json()) as { prediction: string | null }
-    // 引号包裹被剥掉（sanitizePrediction）
     expect(body.prediction).toBe('继续修')
-    // prompt 里带着对话视图与「无把握回 NO_PREDICTION」指令
     const request = (chatStreamMock.mock.calls[0] as unknown[])[1] as {
       messages: { content: string }[]
     }
@@ -144,7 +135,6 @@ describe('assist 端点：GET /:id/recap', () => {
     expect(firstBody.cached).toBe(false)
     expect(firstBody.recap).toBe('目标是修 bug，下一步跑测试')
 
-    // 缓存写入 metadata
     const stored = await getSession(ctx.db, session.id)
     expect(stored?.metadata.lastRecap?.text).toBe('目标是修 bug，下一步跑测试')
 

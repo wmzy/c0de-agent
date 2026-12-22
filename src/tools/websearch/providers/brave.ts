@@ -18,7 +18,6 @@ interface BraveSearchResponse {
   web?: { results?: BraveResult[] } | null
 }
 
-/** 导出供测试：recency → Brave freshness 代码映射。 */
 export function recencyToFreshness(recency: Recency | undefined): string | undefined {
   switch (recency) {
     case 'day':
@@ -34,16 +33,12 @@ export function recencyToFreshness(recency: Recency | undefined): string | undef
   }
 }
 
-/** Brave 后端（独立索引，需 key）。 */
 export const braveProvider: WebSearchProvider = {
   id: 'brave',
   isAvailable: (apiKey?: string) => Boolean(apiKey && apiKey.length > 0),
   search: async (params: WebSearchParams): Promise<WebSearchResponse> => {
     if (!params.apiKey) throw new Error('Brave requires an API key (BRAVE_API_KEY or config).')
     const fetchImpl = params.fetchImpl ?? fetch
-    // 与 tavily/duckduckgo 同口径：结果数统一走 clampNumResults（[1,20]，
-    // undefined/NaN 回退默认）——此前 `limit ?? DEFAULT` 绕过钳制，上游传入
-    // 越界值会原样进 Brave API。
     const count = clampNumResults(params.limit)
     const query = new URLSearchParams({ q: params.query, count: String(count) })
     const freshness = recencyToFreshness(params.recency)

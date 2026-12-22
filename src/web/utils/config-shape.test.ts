@@ -1,7 +1,3 @@
-/**
- * config-shape 单测：导入/JSON 内容相对当前已解析配置的结构校验与归一化。
- * 对应缺陷：语法合法但结构不对的配置让设置页整页崩进 ErrorBoundary。
- */
 import type { Config } from '@shared/types/config.js'
 import { describe, expect, it } from 'vitest'
 import {
@@ -137,7 +133,6 @@ describe('normalizeConfigForForm', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.config.tools).toEqual({ enabled: ['bash', 'read'], disabled: ['bash'] })
-    // 未提及的段完全保留
     expect(result.config.plugins).toEqual({ enabled: ['demo'] })
   })
 
@@ -184,8 +179,6 @@ describe('fillTemplateWithUnsets', () => {
     const template = fillTemplateWithUnsets(base, { commitModel: undefined })
     expect(template.commitModel).toBeUndefined()
 
-    // 端到端：JSON 里没有 commitModel（JSON.stringify 丢掉了 undefined 值），
-    // 切回表单时它必须仍是「未设置」而不是回落到已落盘值。
     const result = normalizeConfigForForm(JSON.parse(JSON.stringify(template)), template)
     expect(result.ok).toBe(true)
     if (!result.ok) return
@@ -226,9 +219,6 @@ describe('fillTemplateWithUnsets', () => {
     expect(base.tools).toEqual({ enabled: ['bash'], disabled: [] })
   })
 
-  // JSON 视图里把某段写成 null（合法：validateConfigShape 放行，语义同 diffConfig 的
-  // 「删除该键」）后切回表单，模板不能把这个 null 原样下发——归一化后 merged.<段>
-  // 为 null，面板按 Config 假定形状当场抛错，整页崩进 ErrorBoundary，草稿一起丢。
   it('草稿里的 null 段在模板里回落到当前值', () => {
     const template = fillTemplateWithUnsets(current, {
       compaction: null,

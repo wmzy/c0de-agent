@@ -24,10 +24,8 @@ describe('光标往返一致性', () => {
 
   it('含 <br> 的偏移计算（BR 算 1）', () => {
     const el = makeEditor('aa<br>bb')
-    // 偏移 2 = 在 'aa' 之后（BR 之前）
     setCursorPosition(el, 2)
     expect(getCursorPosition(el)).toBe(2)
-    // 偏移 3 = BR 之后
     setCursorPosition(el, 3)
     expect(getCursorPosition(el)).toBe(3)
   })
@@ -41,15 +39,11 @@ describe('光标往返一致性', () => {
 
 describe('零宽空格 (\u200B) 光标处理', () => {
   it('含零宽空格时 setCursor→getCursor 往返一致', () => {
-    // 编辑器初始化时插入 \u200B 防塌陷，输入后 DOM 为 '\u200Bhello'
     const el = makeEditor('\u200Bhello')
-    // 光标应能落在末尾（stripped offset 5）
     setCursorPosition(el, 5)
     expect(getCursorPosition(el)).toBe(5)
-    // 光标应能落在开头（stripped offset 0）
     setCursorPosition(el, 0)
     expect(getCursorPosition(el)).toBe(0)
-    // 中间位置
     setCursorPosition(el, 2)
     expect(getCursorPosition(el)).toBe(2)
   })
@@ -68,12 +62,8 @@ describe('零宽空格 (\u200B) 光标处理', () => {
 })
 
 describe('块级行分隔的偏移口径', () => {
-  // 浏览器粘贴多行文本产生 <div> 行分隔（见 editor-sync.test.ts 的同名说明）。
-  // 偏移模型必须与 parseFromDOM 的文本流同口径——否则光标偏移与 prompt 偏移
-  // 错位（popover 的 @token 定位、replacePromptRange 替换范围全部偏移）。
   it('含 <div> 行分隔的 DOM 上 setCursor→getCursor 往返一致', () => {
     const el = makeEditor('aa<div>bb</div>')
-    // 文本流 "aa\nbb"（长度 5）：偏移 2 = 行尾，3 = 次行行首
     for (const pos of [0, 1, 2, 3, 4, 5]) {
       setCursorPosition(el, pos)
       expect(getCursorPosition(el)).toBe(pos)
@@ -111,14 +101,8 @@ describe('块级行分隔的偏移口径', () => {
 })
 
 describe('嵌套元素内的光标定位', () => {
-  // 复现：setCursorPosition 只在节点本身是文本节点时定位，落在嵌套元素
-  // （workflowz 高亮 [data-wf] span、粘贴带来的格式化 span 等）内部的偏移
-  // 整段减掉该元素长度后继续走兄弟节点——位置坠到编辑器末尾。光标恢复
-  // （decorateWorkflowz / reconcile 的 save→restore）在含嵌套 span 的编辑器
-  // 里把光标从原位弹到消息末尾。
   it('嵌套 span 内部偏移往返一致', () => {
     const el = makeEditor('aa<span>bbb</span>cc')
-    // 偏移 4 = span 内第 2 个字符（'aa'=2，span 内 'b' 从 3 开始）
     for (const pos of [0, 1, 2, 3, 4, 5, 6, 7]) {
       setCursorPosition(el, pos)
       expect(getCursorPosition(el)).toBe(pos)
@@ -135,7 +119,6 @@ describe('嵌套元素内的光标定位', () => {
 
   it('BR 与嵌套 span 混排的偏移往返一致', () => {
     const el = makeEditor('<br><span>baaaa a</span>')
-    // BR=1，span 内容 7 字符 → 总长 8
     for (const pos of [0, 1, 2, 4, 7, 8]) {
       setCursorPosition(el, pos)
       expect(getCursorPosition(el)).toBe(pos)
@@ -152,7 +135,6 @@ describe('嵌套元素内的光标定位', () => {
 })
 
 describe('随机 DOM 的偏移往返（模糊测试）', () => {
-  /** 确定性 PRNG（xorshift32）：失败可复现，不依赖随机种子。 */
   function makeRandom(seed: number): () => number {
     let state = seed
     return () => {
@@ -163,17 +145,11 @@ describe('随机 DOM 的偏移往返（模糊测试）', () => {
     }
   }
 
-  /** 随机生成一段 DOM：文本 / <br> / 块级行（<div>/<p>）/ 嵌套 span / 零宽空格。 */
   function randomHtml(rnd: () => number, depth = 0): string {
     let html = ''
     const count = 1 + Math.floor(rnd() * 4)
     for (let i = 0; i < count; i++) {
       const pick = rnd()
-      // depth>=2 是深度上限：只产叶子，不再递归。此前写成
-      // `pick < 0.8 || depth >= 2`——depth>=2 时所有非文本/br 分支
-      // 都走块级递归，分支过程超临界（平均后代 >1），DOM 指数膨胀
-      // （实测单轮达 8 万字符），每轮再对每个偏移做 O(DOM) 的
-      // set+get 往返，模糊测试整体挂死（CI 超 46 分钟不出结果）。
       if (pick < 0.4 || depth >= 2) {
         html += ['a', 'bc', 'l1', 'x y', '​', '中'][Math.floor(rnd() * 6)] ?? 'a'
       } else if (pick < 0.6) {
@@ -195,7 +171,6 @@ describe('随机 DOM 的偏移往返（模糊测试）', () => {
       const el = makeEditor(html)
       const text = promptToText(parseFromDOM(el))
       expect(getTextLength(el), html).toBe(text.length)
-      // 采样偏移（全量 + 边界）往返：光标偏移即 prompt 偏移
       const offsets = new Set<number>([0, 1, 2, 3])
       for (let p = 0; p <= text.length; p++) offsets.add(p)
       for (const p of offsets) {

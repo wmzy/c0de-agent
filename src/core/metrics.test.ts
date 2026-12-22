@@ -78,7 +78,6 @@ describe('recordToolMetrics + getToolMetrics', () => {
     await recordToolMetrics(handle, 'gpt-4o', 'edit', 'diff', false, 200)
     const rows = await getToolMetrics(handle, 'gpt-4o', 'edit')
     expect(rows[0]).toMatchObject({ attempts: 2, successes: 1, failures: 1 })
-    // 滚动平均：100 + (200-100)/2 = 150
     expect(rows[0]?.avgLatencyMs).toBe(150)
   })
 
@@ -118,7 +117,7 @@ describe('selectBestMode', () => {
   })
 
   it('数据不足（attempts < minSamples）→ 默认', () => {
-    const metrics = [m('hashline', 3, 3)] // 3 < 5
+    const metrics = [m('hashline', 3, 3)]
     expect(selectBestMode(metrics, 'diff')).toBe('diff')
   })
 
@@ -133,8 +132,7 @@ describe('selectBestMode', () => {
   })
 
   it('多个达标 → 取成功率最高', () => {
-    const metrics = [m('hashline', 10, 9), m('diff', 20, 18)] // 都 90%/90%
-    // 并列成功率时取 attempts 最多 → diff
+    const metrics = [m('hashline', 10, 9), m('diff', 20, 18)]
     expect(selectBestMode(metrics, 'diff')).toBe('diff')
   })
 
@@ -143,7 +141,7 @@ describe('selectBestMode', () => {
   })
 
   it('自定义 threshold', () => {
-    const metrics = [m('hashline', 10, 7)] // 70%
+    const metrics = [m('hashline', 10, 7)]
     expect(selectBestMode(metrics, 'diff', { threshold: 0.6 })).toBe('hashline')
     expect(selectBestMode(metrics, 'diff', { threshold: 0.8 })).toBe('diff')
   })

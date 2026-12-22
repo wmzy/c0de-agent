@@ -1,11 +1,11 @@
 import { css } from '@linaria/core'
-import type { ToolResult } from '@shared/types/tool.js'
 import { empty, OpToolShell } from '@/components/session/tools/OpToolShell.js'
 import { ToolInlineError } from '@/components/session/tools/toolError.js'
 import {
   type BoardLike,
   ShapeNotice,
   str,
+  type ToolViewProps,
   wellFormedBoard,
 } from '@/components/session/tools/toolShape.js'
 
@@ -54,19 +54,10 @@ const detail = css`
   margin-bottom: 4px;
 `
 
-/** Render the kanban board (columns with cards).
- *
- *  unreadable：形状有丢弃且一条卡片都没剩下——「看板为空」是谎报（真实情况是读不
- *  出来），空态让位给 ShapeNotice。 */
 function BoardView({ board, unreadable = false }: { board: BoardLike; unreadable?: boolean }) {
   if (board.cards.length === 0) {
     return unreadable ? null : <div className={empty}>看板为空</div>
   }
-  // 卡片引用的列已不存在（历史脏数据：列被删/改名后残留）时，只按现有列过滤会让
-  // 这些卡片一条都不画：全是幽灵卡时整个看板渲染成一块空白 div（连列头都没有），
-  // 用户会认定卡片被谁删了。执行器早已为此在 output 文本里补「## 未归属列 (N)」
-  // 段落（src/tools/builtin/kanban.ts），视图必须说同一件事——模型看得见、人看不见
-  // 是最坏的一种「看板为空」。
   const colIds = new Set(board.columns.map((c) => c.id))
   const orphans = board.cards.filter((c) => !colIds.has(c.columnId))
   return (
@@ -104,15 +95,7 @@ function BoardView({ board, unreadable = false }: { board: BoardLike; unreadable
   )
 }
 
-export function KanbanToolView({
-  input,
-  output,
-  status,
-}: {
-  input: unknown
-  output?: ToolResult
-  status: string
-}) {
+export function KanbanToolView({ input, output, status }: ToolViewProps) {
   const i = (input ?? {}) as KanbanInput
   return (
     <OpToolShell
@@ -124,18 +107,11 @@ export function KanbanToolView({
       runningText="执行中…看板内容随执行结果返回"
     >
       {(op) => {
-        // Extract board from output metadata
-        //
-        // metadata 原样落库、未受信，此前 `as KanbanBoard` 之后直接
-        // `board.cards.length` / `board.columns.map`，一条 `{cards:[{title:{a:1}}]}` 就在
-        // 渲染期抛错 → 整个应用被 ErrorBoundary 换成「页面渲染出错」。渲染前收敛，
-        // 被丢弃的条目明确计数。
         let board: BoardLike | null = null
         let dropped = 0
         let malformed = false
         if (output?._tag === 'success') {
           const meta = output.metadata as { board?: unknown } | undefined
-          // 压根没有 board（add/move 的成功结果）不是「看板为空」——保持 null 不画。
           if (meta?.board !== undefined && meta?.board !== null) {
             const parsed = wellFormedBoard(meta.board)
             board = parsed.value
@@ -144,8 +120,6 @@ export function KanbanToolView({
           }
         }
 
-        // Show op detail for add/move/delete（title/columnId/id 与 op 一样是原样落库的
-        // 未受信 JSON：id 只有真字符串才 `.slice()`，对象形状会在渲染期抛错）
         const title = str(i.title)
         const columnId = str(i.columnId)
         const cardId = str(i.id)

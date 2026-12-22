@@ -5,7 +5,6 @@ import { readJsonFileSafe } from '../shared/utils/json-file.js'
 import { IGNORED_DIR_NAMES } from '../shared/utils/path.js'
 import { resolveProject } from './resolve.js'
 
-/** 框架推断映射：依赖名 → 框架名（按常见前端/后端框架）。 */
 const FRAMEWORK_MAP: Record<string, string> = {
   react: 'react',
   'react-dom': 'react',
@@ -21,7 +20,6 @@ const FRAMEWORK_MAP: Record<string, string> = {
   fastify: 'fastify',
 }
 
-/** 语言推断映射：文件后缀 → 语言名。 */
 const EXT_LANGUAGE_MAP: Record<string, string> = {
   '.ts': 'TypeScript',
   '.tsx': 'TypeScript',
@@ -39,12 +37,10 @@ const EXT_LANGUAGE_MAP: Record<string, string> = {
   '.swift': 'Swift',
 }
 
-/** 安全读 package.json，失败返回 null（读侧形状收敛到 shared/utils/json-file.ts）。 */
 function readPackageJson(cwd: string): Record<string, unknown> | null {
   return readJsonFileSafe<Record<string, unknown>>(join(cwd, 'package.json'))
 }
 
-/** 从 package.json 的 deps 推断主框架。 */
 function inferFramework(pkg: Record<string, unknown>): string | undefined {
   const deps = {
     ...((pkg.dependencies as Record<string, string>) ?? {}),
@@ -58,12 +54,11 @@ function inferFramework(pkg: Record<string, unknown>): string | undefined {
   return undefined
 }
 
-/** 递归扫描源文件后缀统计，推断主语言（浅层，避免深扫 node_modules）。 */
 function inferLanguage(cwd: string): string {
   const counts: Record<string, number> = {}
   const queue: string[] = [join(cwd, 'src')]
   let scanned = 0
-  const MAX_SCAN = 500 // 防御性上限
+  const MAX_SCAN = 500
 
   while (queue.length > 0 && scanned < MAX_SCAN) {
     const current = queue.shift() as string
@@ -83,8 +78,6 @@ function inferLanguage(cwd: string): string {
         continue
       }
       if (st.isDirectory()) {
-        // 噪音目录不进语言统计（名单单一来源：shared/utils/path.ts 的
-        // IGNORED_DIR_NAMES，与 glob/grep 遍历、目录搜索同口径）。
         if (IGNORED_DIR_NAMES.has(entry)) continue
         queue.push(full)
       } else if (st.isFile()) {
@@ -101,7 +94,6 @@ function inferLanguage(cwd: string): string {
   return sorted[0]?.[0] ?? 'unknown'
 }
 
-/** 探测项目信息：name/language/framework/gitBranch，全部失败回退安全默认值。 */
 function detectProjectInfo(cwd: string): ProjectInfo {
   const pkg = readPackageJson(cwd)
   const name = ((pkg && typeof pkg.name === 'string' && pkg.name) || 'project') as string
@@ -114,9 +106,7 @@ function detectProjectInfo(cwd: string): ProjectInfo {
     language = 'JavaScript'
   }
 
-  // 复用已有 git 探测（resolveProject），不重复造轮子
   const resolved = resolveProject(cwd)
-  // resolveProject.gitBranch 为 string | null，ProjectInfo.gitBranch 为 string | undefined
   const gitBranch = resolved.vcs === 'git' ? (resolved.gitBranch ?? undefined) : undefined
 
   return {

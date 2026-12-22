@@ -1,16 +1,5 @@
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 
-/**
- * send tool: deliver a steering message to another running agent.
- *
- * 语义（omp IRC 单进程子集）：消息进入目标 agent（主会话或 task 派发的子
- * agent run）的 steering 队列，在其下一个 turn 边界合入上下文——不打断
- * 目标正在执行的 turn（非打断 aside）。目标 agent 收到后可据此调整后续
- * 行为；模型不需要也不会等待回执（无 wait 语义，一期刻意不做兄弟等待）。
- *
- * Permission: auto——只注入一条提示消息，不产生任何副作用；目标 agent 的
- * 行为仍受其自身权限体系约束。
- */
 export const sendTool: ToolDef = {
   name: 'send',
   description:

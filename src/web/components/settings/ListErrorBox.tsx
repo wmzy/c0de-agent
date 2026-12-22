@@ -1,14 +1,5 @@
 import { css } from '@linaria/core'
 
-/**
- * 列表读取失败提示框（SecurityPanel / WorkflowsPanel / UsagePanel 共用）。
- *
- * 口径：读不到 ≠ 没有。一次 500 / 断网此前会被 `data ?? []` 说成「你一个都没有」
- * ——一个关于现状的**断言**，用户据此做错决定（认定设备/工作流/花费不存在）。
- * 失败必须渲染原因 + 重试，与「确实为空」的空态区分开。
- */
-
-/** 行内变体（SecurityPanel / WorkflowsPanel）：危险色窄条 + 行内小重试钮。 */
 const inlineBox = css`
   display: flex;
   align-items: center;
@@ -38,7 +29,6 @@ const inlineRetryBtn = css`
   }
 `
 
-/** 块状变体（UsagePanel）：标题 + 明细行 + 独立重试按钮。 */
 const stackedBox = css`
   display: flex;
   flex-direction: column;
@@ -79,19 +69,12 @@ const stackedRetryBtn = css`
 `
 
 type ListErrorBoxProps = {
-  /** 主文案：行内变体渲染成第一段正文，块状变体渲染成标题行。 */
   title: string
-  /** 次要说明行，逐行渲染。 */
   lines?: string[]
-  /** 行内（列表窄条，默认）或块状（面板整段失败，标题+明细分层）。 */
   variant?: 'inline' | 'stacked'
-  /** 失败框 testid。 */
   testId: string
-  /** 重试入口；缺省不渲染按钮。 */
   onRetry?: () => void
-  /** 重试钮 testid。 */
   retryTestId?: string
-  /** 重试进行中（禁用按钮）。 */
   retrying?: boolean
 }
 

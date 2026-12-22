@@ -56,7 +56,6 @@ describe('retry delay', () => {
   it('honors retry-after as an HTTP date in the future', () => {
     const future = new Date(Date.now() + 5000).toUTCString()
     const result = delay(1, rateLimitError({ 'retry-after': future }))
-    // Date.parse(future) - now is ~5000ms (slightly less due to elapsed time).
     expect(result).toBeGreaterThan(4_000)
     expect(result).toBeLessThanOrEqual(5_000)
   })
@@ -66,24 +65,16 @@ describe('retry delay', () => {
     expect(delay(1, rateLimitError({ 'retry-after': past }))).toBe(2_000)
   })
 
-  // 复现：parseFloat('1e999') = Infinity，Number.isNaN 放行——capDelay(Infinity)
-  // 落到 2^31ms ≈ 24.8 天，单次重试就把 agent run 挂死（RateLimit policy
-  // maxDelay=Infinity 不拦截）。
   it('rejects non-finite retry-after values instead of stalling ~24.8 days', () => {
     expect(delay(1, rateLimitError({ 'retry-after-ms': '1e999' }))).toBe(2_000)
     expect(delay(1, rateLimitError({ 'retry-after': '1e999' }))).toBe(2_000)
   })
 
-  // 复现：负值/零值同样经 parseFloat 放行——负数延迟与「立即重试」均非
-  // 服务器可发出的合理指示，应落到退避。
   it('rejects non-positive retry-after values', () => {
     expect(delay(1, rateLimitError({ 'retry-after-ms': '-5' }))).toBe(2_000)
     expect(delay(1, rateLimitError({ 'retry-after': '0' }))).toBe(2_000)
   })
 
-  // 复现：headers 存在但无可用 retry-after（如 500 错误携带其他头）时走
-  // 无上限退避——attempt=10 → 2^9*2000=1,024,000ms，与无 headers 路径的
-  // 30s cap 不一致，同型错误反复触发时退避可膨胀到数小时。
   it('caps backoff at 30s even when headers exist without retry-after', () => {
     expect(delay(10, rateLimitError({ 'x-request-id': 'abc' }))).toBe(30_000)
   })
@@ -162,13 +153,10 @@ describe('retry withRetry Transport', () => {
     if (isLLMError(thrown)) expect(thrown.reason._tag).toBe('Transport')
     expect(calls).toBe(3)
     expect(attempts).toEqual([1, 2])
-    // Exponential backoff (2s, 4s), both within the 5s Transport ceiling.
     expect(delays).toEqual([2_000, 4_000])
   })
 
   it('does not let the Transport cap leak into RateLimit (no regression)', async () => {
-    // RateLimit must still honor the caller's maxRetries (4 → 5 attempts),
-    // proving the per-reason Transport cap is scoped to Transport only.
     let calls = 0
     await expect(
       withRetry(

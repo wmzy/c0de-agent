@@ -44,8 +44,6 @@ function formatACPEvent(method: string, params: Record<string, unknown>): string
 }
 
 async function runAcpLoop(opts: AcpLoopOptions): Promise<void> {
-  // P2-4：chat 在后台单飞执行——loop 继续读取后续请求（abort 等）而不被阻塞。
-  // 此前串行 await 使 abort 请求永远排在 chat 完成之后，中止形同虚设。
   let chatInFlight: Promise<void> | null = null
   const writer = opts.writer
   for await (const line of opts.reader) {
@@ -92,7 +90,6 @@ async function runAcpLoop(opts: AcpLoopOptions): Promise<void> {
       fail(err)
     }
   }
-  // 流结束前等最后一个在途 chat 收尾，保证响应写全。
   if (chatInFlight) await chatInFlight
 }
 

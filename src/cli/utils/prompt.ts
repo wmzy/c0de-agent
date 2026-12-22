@@ -7,7 +7,6 @@ type PromptInterface = {
 
 type ConfirmOptions = {
   defaultYes?: boolean
-  /** 测试注入。 */
   rl?: PromptInterface
 }
 

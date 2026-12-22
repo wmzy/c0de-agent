@@ -1,12 +1,12 @@
 import { css } from '@linaria/core'
 import { isTodoStatus } from '@shared/types/todo.js'
-import type { ToolResult } from '@shared/types/tool.js'
 import { empty, OpToolShell } from '@/components/session/tools/OpToolShell.js'
 import { STATUS_COLORS, TASK_ICONS } from '@/components/session/tools/todoShared.js'
 import { ToolInlineError } from '@/components/session/tools/toolError.js'
 import {
   ShapeNotice,
   type TodoPhaseLike,
+  type ToolViewProps,
   wellFormedPhases,
 } from '@/components/session/tools/toolShape.js'
 
@@ -93,10 +93,6 @@ const board = css`
   margin-top: 4px;
 `
 
-/** Render the todo board (phases with tasks).
- *
- *  unreadable：形状有丢弃且一条都没剩下——此时「待办为空」是谎报（真实情况是
- *  读不出来），空态让位给 ShapeNotice。 */
 function Board({ phases, unreadable = false }: { phases: TodoPhaseLike[]; unreadable?: boolean }) {
   if (phases.length === 0) {
     return unreadable ? null : <div className={empty}>Todo list is empty.</div>
@@ -140,15 +136,7 @@ function Board({ phases, unreadable = false }: { phases: TodoPhaseLike[]; unread
   )
 }
 
-export function TodoToolView({
-  input,
-  output,
-  status,
-}: {
-  input: unknown
-  output?: ToolResult
-  status: string
-}) {
+export function TodoToolView({ input, output, status }: ToolViewProps) {
   return (
     <OpToolShell
       tool="todo"
@@ -158,14 +146,6 @@ export function TodoToolView({
       runningText="执行中…待办内容随执行结果返回"
     >
       {() => {
-        // Extract phases from output metadata
-        //
-        // metadata 是原样落库的未受信 JSON（持久层只过滤 _parseError/_raw，导入层只校验
-        // 分片外形、不递归 metadata）：`{name:1, tasks:'garbage'}` 之类畸形条目原样入库，
-        // 此前直接 `meta.phases as TodoPhase[]` 后渲染，在 `phase.tasks.filter` 处抛错 →
-        // 整个应用（含侧栏/顶栏）被 ErrorBoundary 换成「页面渲染出错」，该会话再也无法
-        // 展开这条工具块。渲染前收敛（与 src/tools/builtin/todo.ts 的 sanitize 同口径）：
-        // 畸形条目丢弃并计数，丢掉的必须说出来，绝不把「读不出来」说成「待办为空」。
         let phases: TodoPhaseLike[] = []
         let dropped = 0
         let malformed = false

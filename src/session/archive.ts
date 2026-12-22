@@ -21,7 +21,6 @@ function rowToArchive(row: typeof compactionArchives.$inferSelect): CompactionAr
   }
 }
 
-/** Convert an entry to searchable plain text. */
 function entryToSearchableText(entry: SessionEntry): string {
   if ('_tag' in entry) {
     switch (entry._tag) {
@@ -51,7 +50,6 @@ function entryToSearchableText(entry: SessionEntry): string {
     .join(' ')
 }
 
-/** Archive original entries before compaction/squash. Returns the archive id. */
 async function archiveOriginalEntries(
   handle: DB,
   sessionId: string,
@@ -76,9 +74,7 @@ async function archiveOriginalEntries(
   return id
 }
 
-/** Get an archive by id. Returns null for invalid or non-existent ids. */
 async function getArchive(handle: DB, id: string): Promise<CompactionArchive | null> {
-  // PGLite rejects non-UUID strings at query time; validate first.
   if (!isUuid(id)) return null
   const [row] = await handle.db
     .select()
@@ -87,7 +83,6 @@ async function getArchive(handle: DB, id: string): Promise<CompactionArchive | n
   return row ? rowToArchive(row) : null
 }
 
-/** Search archives by keyword (case-insensitive substring on searchable text). */
 async function searchArchives(
   handle: DB,
   sessionId: string,
@@ -107,7 +102,6 @@ async function searchArchives(
   return rows.map(rowToArchive)
 }
 
-/** List archives for a session（按创建时间倒序）。可选 query 走搜索过滤。 */
 async function listArchives(
   handle: DB,
   sessionId: string,

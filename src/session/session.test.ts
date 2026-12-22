@@ -95,7 +95,6 @@ describe('session CRUD', () => {
     expect(ids).toContain(persistedCli.id)
     expect(ids).toContain(web.id)
     expect(ids).not.toContain(print.id)
-    // workflow 会话 source 为 null（历史数据视为 web）：行为与改动前一致，不额外过滤。
     expect(ids).toContain(wf.id)
   })
 
@@ -125,7 +124,6 @@ describe('session CRUD', () => {
     const created = await createSession(handle, 'Gone')
     const ok = await softDeleteSession(handle, created.id)
     expect(ok).toBe(true)
-    // 软删除后从活跃列表消失，但记录仍在（回收站可见）
     expect(await listSessions(handle)).toHaveLength(0)
     expect(await listDeletedSessions(handle)).toHaveLength(1)
     expect(await getSession(handle, created.id)).not.toBeNull()
@@ -144,11 +142,9 @@ describe('session CRUD', () => {
     const parent = await createSession(handle, 'Parent')
     const child = await createSession(handle, 'Child')
     await handle.db.update(sessions).set({ parentId: parent.id }).where(eq(sessions.id, child.id))
-    // 删除父会话 → 级联删除子会话
     await softDeleteSession(handle, parent.id)
     expect(await listDeletedSessions(handle)).toHaveLength(2)
 
-    // 恢复子会话 → 祖先链一并还原
     const ok = (await restoreSessionCore(handle, child.id)).restored
     expect(ok).toBe(true)
     expect(await listDeletedSessions(handle)).toHaveLength(0)
@@ -160,7 +156,6 @@ describe('session CRUD', () => {
     const root = await createSession(handle, 'Root')
     const branch = await createSession(handle, 'Branch', undefined, undefined, undefined, root.id)
     const leaf = await createSession(handle, 'Leaf', undefined, undefined, undefined, branch.id)
-    // 删除根会话 → 级联删除 branch 与 leaf
     await softDeleteSession(handle, root.id)
     expect(await listDeletedSessions(handle)).toHaveLength(3)
 
@@ -175,13 +170,10 @@ describe('session CRUD', () => {
     const root = await createSession(handle, 'Root')
     const branchA = await createSession(handle, 'A', undefined, undefined, undefined, root.id)
     const branchB = await createSession(handle, 'B', undefined, undefined, undefined, root.id)
-    // 先单独删除 B
     await softDeleteSession(handle, branchB.id)
-    // 再删除根：级联 root + A（B 先入回收站，保留更早的删除批次）
     await softDeleteSession(handle, root.id)
     expect(await listDeletedSessions(handle)).toHaveLength(3)
 
-    // 恢复 root → 只还原 root + A；早先单独删除的 B 仍留在回收站
     const ok = (await restoreSessionCore(handle, root.id)).restored
     expect(ok).toBe(true)
     expect((await getSession(handle, root.id))?.deletedAt).toBeNull()
@@ -196,7 +188,6 @@ describe('session CRUD', () => {
     await softDeleteSession(handle, root.id)
     expect(await listDeletedSessions(handle)).toHaveLength(3)
 
-    // 恢复 A → A + root 还原；兄弟 B 留在回收站
     const ok = (await restoreSessionCore(handle, branchA.id)).restored
     expect(ok).toBe(true)
     expect((await getSession(handle, root.id))?.deletedAt).toBeNull()
@@ -252,13 +243,10 @@ describe('session CRUD', () => {
     const root = await createSession(handle, 'Root')
     const a = await createSession(handle, 'A', undefined, undefined, undefined, root.id)
     const b = await createSession(handle, 'B', undefined, undefined, undefined, root.id)
-    // 先单独删除 A（批次1）
     await softDeleteSession(handle, a.id)
-    // 再删除 root（批次2：级联 root + B；A 已删不重复收集）
     await softDeleteSession(handle, root.id)
     expect(await listDeletedSessions(handle)).toHaveLength(3)
 
-    // 恢复 A → 为可达性连带还原祖先 root（跨批次），兄弟 B 仍留回收站
     const r = await restoreSessionCore(handle, a.id)
     expect(r.restored).toBe(true)
     expect(r.restoredAncestorCount).toBe(1)
@@ -277,14 +265,9 @@ describe('session CRUD', () => {
     expect(r.crossedBatchAncestor).toBe(false)
   })
 
-  // 回归：祖先链遍历（while (parentId)）无环守卫——parentId 成环数据
-  // （a↔b 互指/自引用，热更新快照恢复或手改 DB 均可产生）会让循环在环上
-  // 无限打转，每圈一条 DB 查询，恢复请求永不返回（同型：orderSessionsByParent
-  // 的栈溢出、purgeDeletedSessions 的循环引用兜底均已加守卫，此面漏了）。
   it('terminates on a parentId cycle instead of looping forever', async () => {
     const a = await createSession(handle, 'A')
     const b = await createSession(handle, 'B')
-    // 构造 a↔b 互指环并同时软删（绕过 softDeleteSession 的 BFS 级联，直接落环）
     await handle.db.update(sessions).set({ parentId: b.id }).where(eq(sessions.id, a.id))
     await handle.db.update(sessions).set({ parentId: a.id }).where(eq(sessions.id, b.id))
     const now = new Date()
@@ -295,7 +278,6 @@ describe('session CRUD', () => {
     const outcome = await Promise.race([
       restoreSessionCore(handle, a.id).then(
         (r) => ({ kind: 'restored' as const, r }),
-        // 修复前若在环上打转直至 DB 关闭，拒绝也按「未正常返回」计入
         () => ({ kind: 'hung' as const }),
       ),
       new Promise<{ kind: 'hung' }>((resolve) => setTimeout(() => resolve({ kind: 'hung' }), 1200)),
@@ -304,7 +286,6 @@ describe('session CRUD', () => {
     if (outcome.kind === 'restored') {
       expect(outcome.r.restored).toBe(true)
     }
-    // 环上两个会话都已还原（不再滞留在环上打转）
     expect((await getSession(handle, a.id))?.deletedAt).toBeNull()
     expect((await getSession(handle, b.id))?.deletedAt).toBeNull()
   })
@@ -376,7 +357,6 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
       .set({ deletedAt: new Date(oldMs - 1000), metadata: { trashSeenAt: oldMs } })
       .where(eq(sessions.id, s.id))
     expect(await purgeDeletedSessions(handle)).toEqual({ marked: 1, deleted: 0 })
-    // 宽限期内重复调用：不重复标记
     expect(await purgeDeletedSessions(handle)).toEqual({ marked: 0, deleted: 0 })
     expect(await getSession(handle, s.id)).not.toBeNull()
   })
@@ -399,7 +379,6 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
     const s = await createSession(handle, 'Redel')
     await softDeleteSession(handle, s.id)
     await touchTrashSeen(handle)
-    // 上一周期的「看到」时间拨到 120 天前
     const prevSeen = Date.now() - 120 * 24 * 60 * 60 * 1000
     await handle.db
       .update(sessions)
@@ -407,9 +386,7 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
       .where(eq(sessions.id, s.id))
     await restoreSessionCore(handle, s.id)
     await softDeleteSession(handle, s.id)
-    // A3：软删除清除 trashSeenAt → 重删会话未被重新看到，不进宽限期
     expect((await getSession(handle, s.id))?.metadata.trashSeenAt).toBeUndefined()
-    // 重删时间拨到 100 天前（同样超期）
     const reDeleted = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000)
     await handle.db.update(sessions).set({ deletedAt: reDeleted }).where(eq(sessions.id, s.id))
     expect(await purgeDeletedSessions(handle)).toEqual({ marked: 0, deleted: 0 })
@@ -422,7 +399,6 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
     await touchTrashSeen(handle)
     const first = (await getSession(handle, s.id))?.metadata.trashSeenAt
     expect(first).toBeDefined()
-    // 第二次打开回收站：标记不重置，倒计时稳定
     await touchTrashSeen(handle)
     expect((await getSession(handle, s.id))?.metadata.trashSeenAt).toBe(first)
   })
@@ -450,9 +426,7 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
     const root = await createSession(handle, 'Root')
     const branchA = await createSession(handle, 'BranchA', undefined, undefined, 'web', root.id)
     const branchB = await createSession(handle, 'BranchB', undefined, undefined, 'web', root.id)
-    // 批次一：branchB 早先单独删除
     await softDeleteSession(handle, branchB.id)
-    // 批次二：root + branchA（branchB 已删，不参与级联）一起删除
     await softDeleteSession(handle, root.id)
     const r = await restoreSessionCore(handle, root.id)
     expect(r.restored).toBe(true)
@@ -469,13 +443,9 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
       const pb = await fromDirectory(handle, dirB)
       const parent = await createSession(handle, 'Parent', pa.id)
       const child = await createSession(handle, 'Child', pa.id, undefined, 'web', parent.id)
-      // 子会话改归属到另一项目（孤儿归属/恢复路径可达）——删除级联仍会把它一并
-      // 移入回收站（级联按 parentId，与项目归属无关）。
       expect(await rebindSession(handle, child.id, pb)).toBe(true)
       await softDeleteSession(handle, parent.id)
       expect((await getSession(handle, child.id))?.deletedAt).not.toBeNull()
-      // 仅 parent 进入宽限期：child 未到期、不在本次清除集合内，但引用 parent。
-      // 只按「待清除集合」排序会先删 parent → FK 23503 → 整个清理失败（静默）。
       await handle.db
         .update(sessions)
         .set({
@@ -499,14 +469,11 @@ describe('purgeDeletedSessions — 两阶段清理（A3：到期先标记，宽�
     await handle.db.update(sessions).set({ parentId: b.id }).where(eq(sessions.id, a.id))
     await handle.db.update(sessions).set({ parentId: a.id }).where(eq(sessions.id, b.id))
     await softDeleteSession(handle, a.id)
-    // 未到期：仅验证不抛错、不误删
     expect(await purgeDeletedSessions(handle)).toEqual({ marked: 0, deleted: 0 })
     await handle.db
       .update(sessions)
       .set({ metadata: { purgePendingAt: Date.now() - 10 * 24 * 60 * 60 * 1000 } })
       .where(eq(sessions.id, a.id))
-    // 环内两节点互为父/子，无拓扑序可解：先断开父指针再删（此前无叶可删时逐个
-    // delete 仍违反自引用 FK，清理整体抛错）。
     const r2 = await purgeDeletedSessions(handle)
     expect(r2.deleted).toBe(2)
     expect(await getSession(handle, a.id)).toBeNull()
@@ -530,8 +497,6 @@ describe('emptyTrash — 清空回收站（按项目/全库）', () => {
       const child = await createSession(handle, 'Child', px.id, undefined, 'web', parent.id)
       await rebindSession(handle, child.id, py)
       await softDeleteSession(handle, parent.id)
-      // 子行在项目 Y 的回收站里：项目 X 的「清空回收站」此前只按 X 的条目排序，
-      // 先删 parent 即撞 FK 23503（REST 500），X 的回收站永远清不掉。
       const deleted = await emptyTrash(handle, px.id)
       expect(deleted).toBe(2)
       expect(await getSession(handle, parent.id)).toBeNull()
@@ -552,8 +517,6 @@ describe('emptyTrash — 清空回收站（按项目/全库）', () => {
       'web',
       parent.id,
     )
-    // 异常态：父已删、子仍活跃（删除级联与并发创建子会话的竞态可产生）。
-    // 防御口径与 permanentlyDeleteSession「含未软删除的 fork 后代」一致。
     await softDeleteSession(handle, parent.id)
     await handle.db.update(sessions).set({ deletedAt: null }).where(eq(sessions.id, child.id))
     expect((await getSession(handle, child.id))?.deletedAt).toBeNull()
@@ -578,7 +541,6 @@ describe('purgeEmptySessions — 空会话 GC（C4）', () => {
     await createSession(handle, 'Child', undefined, undefined, 'web', parent.id)
     const cli = await createSession(handle, 'Cli', undefined, undefined, 'cli')
     const fresh = await createSession(handle, 'Fresh')
-    // 有消息的会话写入一条条目
     await insertEntry(handle, {
       sessionId: withMsg.id,
       tag: 'message',
@@ -609,7 +571,6 @@ describe('purgeTemporarySessions', () => {
     const print = await createSession(handle, 'cli-print', undefined, 'print', 'cli')
     const wf = await createSession(handle, 'workflow:x', undefined, 'workflow')
     const web = await createSession(handle, 'web')
-    // 普通 CLI 会话（ACP 等，无 print 标记）：过期也不清理
     const plainCli = await createSession(handle, 'cli-persist', undefined, undefined, 'cli')
     const recentPrint = await createSession(handle, 'cli-recent', undefined, 'print', 'cli')
     await handle.db.update(sessions).set({ updatedAt: old }).where(eq(sessions.id, print.id))
@@ -617,8 +578,6 @@ describe('purgeTemporarySessions', () => {
     await handle.db.update(sessions).set({ updatedAt: old }).where(eq(sessions.id, plainCli.id))
     const purged = await purgeTemporarySessions(handle)
     expect(purged).toBe(2)
-    // P1：清理方式为移入回收站（可恢复）而非物理删除——子 agent 会话在 Web 树可见，
-    // 物理清除会绕过 60 天可恢复承诺。
     const trashedPrint = await getSession(handle, print.id)
     const trashedWf = await getSession(handle, wf.id)
     expect(trashedPrint?.deletedAt).not.toBeNull()
@@ -626,7 +585,6 @@ describe('purgeTemporarySessions', () => {
     expect(await getSession(handle, web.id)).not.toBeNull()
     expect(await getSession(handle, plainCli.id)).not.toBeNull()
     expect(await getSession(handle, recentPrint.id)).not.toBeNull()
-    // 已在回收站的条目不被重复计数（幂等）
     expect(await purgeTemporarySessions(handle)).toBe(0)
   })
 
@@ -645,7 +603,6 @@ describe('purgeTemporarySessions', () => {
     const purged = await purgeTemporarySessions(handle)
     expect(purged).toBe(1)
     expect((await getSession(handle, child.id))?.deletedAt).not.toBeNull()
-    // 恢复父会话连带恢复同批次后代
     const restored = await restoreSessionCore(handle, wf.id)
     expect(restored.restored).toBe(true)
     expect((await getSession(handle, child.id))?.deletedAt).toBeNull()
@@ -740,7 +697,6 @@ describe('updateSessionMetadata — 并发读改写（乐观锁）', () => {
     expect(a).toBe(true)
     expect(b).toBe(true)
     const after = await getSession(dbHandle, session.id)
-    // 无条件 UPDATE 的旧实现会 last-writer-wins：两个键只剩一个。
     expect(after?.metadata.permissionMode).toBe('auto')
     expect(after?.metadata.alwaysAllow).toEqual(['write'])
   })

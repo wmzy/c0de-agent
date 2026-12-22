@@ -32,7 +32,6 @@ describe('createDeltaRenderer 增量切分', () => {
     expect(secondOut).toContain('looking into auth.ts')
     expect(secondOut).not.toContain('fix the login bug')
 
-    // 无新增 → null（调用方跳过本趟审查）
     expect(renderer.render('s1', [first, second])).toBeNull()
   })
 

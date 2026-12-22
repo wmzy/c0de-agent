@@ -1,5 +1,3 @@
-// c0de trust 命令测试：信任前展示风险清单、有风险必须 --yes（P1 CLI 盲信任修复）。
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -30,8 +30,6 @@ async function runPluginCommand(ctx: PluginCommandContext): Promise<void> {
   if (sub === 'install') {
     const name = ctx.args.positionals[1]
     if (!name) throw new Error('plugin install: a plugin name is required')
-    // P1-2：只把 plugins.enabled 合并进 project 作用域文件，不整体落盘
-    //（saveConfig 全量写入会把默认值与全局配置固化进项目文件）。
     const scopes = loadConfigScopes(ctx.cwd)
     const enabled = [...(mergeConfig(scopes.global, scopes.project).plugins?.enabled ?? [])]
     if (!enabled.includes(name)) enabled.push(name)

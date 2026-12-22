@@ -1,16 +1,5 @@
-// 配置点路径（a.b.c）读写工具：CLI `config set/get` 与斜杠 `/config` 共用。
-
-/**
- * 原型链键：`__proto__` / `constructor` / `prototype`。它们不可能是合法配置键
- * （KNOWN_CONFIG_KEYS 不含），但点路径（用户/模型可控：`/config` 斜杠命令对点路径
- * 无顶层键校验）与 JSON 配置文件键都可能携带，经普通赋值即改写原型链：
- * setByPath 沿 `__proto__` 段继续下钻拿到的是 Object.prototype，末段直接写进
- * 全局原型——进程内所有对象/数组凭空多出该属性（回显「已设置」，JSON.stringify
- * 落盘时又静默丢弃）。写入/读取一律显式拒绝。
- */
 const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype'])
 
-/** 段是否为原型链键（供合并路径跳过自持的 `__proto__` 键）。 */
 function isPrototypeKey(key: string): boolean {
   return PROTOTYPE_KEYS.has(key)
 }
@@ -23,7 +12,6 @@ function assertNoPrototypeKey(path: string, segment: string): void {
   }
 }
 
-/** 按 a.b.c 点路径从对象取值；找不到抛错。 */
 function getByPath(obj: unknown, path: string): unknown {
   const parts = path.split('.')
   let cur: unknown = obj
@@ -36,7 +24,6 @@ function getByPath(obj: unknown, path: string): unknown {
   return cur
 }
 
-/** 按 a.b.c 点路径写值（创建中间对象）。 */
 function setByPath(obj: Record<string, unknown>, path: string, value: unknown): void {
   const parts = path.split('.')
   let cur: Record<string, unknown> = obj
@@ -52,7 +39,6 @@ function setByPath(obj: Record<string, unknown>, path: string, value: unknown): 
   cur[leaf] = value
 }
 
-/** 把字符串解析为合适的标量类型。 */
 function coerce(value: string): unknown {
   if (value === 'true') return true
   if (value === 'false') return false
@@ -63,16 +49,12 @@ function coerce(value: string): unknown {
   } catch {
     return value
   }
-  // JSON 数值文法允许 1e999——解析为 Infinity，JSON.stringify 落盘为 null：
-  // 「设置超大预算/超长间隔」变成「静默删除该键」（预算护栏关闭）。
-  // 显式拒绝，让 CLI /config 斜杠命令把错误反馈给用户/模型。
   if (typeof parsed === 'number' && !Number.isFinite(parsed)) {
     throw new Error(`config: 值 "${value}" 是非有限数值（JSON 无法表示，拒绝写入）`)
   }
   return parsed
 }
 
-/** 构造 a.b.c → { a: { b: { c: value } } } 的 patch 对象。 */
 function setPathPatch(path: string, value: unknown): Record<string, unknown> {
   const root: Record<string, unknown> = {}
   setByPath(root, path, value)

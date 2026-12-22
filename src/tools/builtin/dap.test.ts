@@ -12,7 +12,6 @@ import {
   debugVarsTool,
 } from './dap.js'
 
-/** Auto-responding transport: every request gets a canned success response. */
 function autoRespondTransport(): DebugTransport {
   const dataH: Array<(c: string | Uint8Array) => void> = []
   const framer = createFramer()

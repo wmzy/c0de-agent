@@ -1,8 +1,3 @@
-/**
- * ToolToggle 组件测试。
- * 归并建议：本文件为新增「输入区工具开关」组件的单元测试，与 InputArea.test.tsx
- * 同属「输入区交互」组件族；若后续合并输入区组件，可并入对应测试文件。
- */
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import type { Mock } from 'vitest'
@@ -13,7 +8,6 @@ import type { ToolListItem } from '@/types/index.js'
 
 vi.mock('@/services/tool.js', () => ({
   toolAPI: { list: vi.fn() },
-  // 键 helper 与真实模块同形（import 必须可解析）
   toolsKey: (projectId?: string) => ['tools', projectId ?? 'server'],
 }))
 
@@ -30,7 +24,6 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-/** 回写 onChange 的受控包装，用于测试连续交互闭环。 */
 function StatefulToggle({ initial }: { initial: Set<string> | null }) {
   const [value, setValue] = useState<Set<string> | null>(initial)
   return <ToolToggle enabled={value} onChange={setValue} />
@@ -74,7 +67,6 @@ describe('ToolToggle', () => {
     renderWithClient(<ToolToggle enabled={null} onChange={vi.fn()} projectId="proj-1" />)
     await waitFor(() => expect(toolAPI.list).toHaveBeenCalled())
     expect(toolAPI.list).toHaveBeenCalledWith('proj-1')
-    // 切换项目不复用上一项目的列表缓存（queryKey 含 projectId）
     renderWithClient(<ToolToggle enabled={null} onChange={vi.fn()} projectId="proj-2" />)
     await waitFor(() => expect(toolAPI.list).toHaveBeenCalledWith('proj-2'))
   })
@@ -112,12 +104,9 @@ describe('ToolToggle', () => {
     openMenu()
     const editCheck = screen.getByTestId('tool-check-edit') as HTMLInputElement
     const bashCheck = screen.getByTestId('tool-check-bash') as HTMLInputElement
-    // 初始：edit 未勾选
     expect(editCheck.checked).toBe(false)
-    // 启用 edit
     fireEvent.click(editCheck)
     expect(editCheck.checked).toBe(true)
-    // 取消 bash
     expect(bashCheck.checked).toBe(true)
     fireEvent.click(bashCheck)
     expect(bashCheck.checked).toBe(false)
@@ -155,7 +144,6 @@ describe('ToolToggle', () => {
     await waitFor(() => expect(toolAPI.list).toHaveBeenCalled())
     openMenu()
     expect(screen.getByTestId('tool-menu')).toBeTruthy()
-    // 在组件外部触发 mousedown
     fireEvent.mouseDown(screen.getByTestId('outside'))
     expect(screen.queryByTestId('tool-menu')).toBeNull()
   })
@@ -173,7 +161,6 @@ describe('ToolToggle', () => {
     ;(toolAPI.list as Mock).mockRejectedValue(new Error('ECONNREFUSED'))
     renderWithClient(<ToolToggle enabled={new Set(['read', 'bash'])} onChange={vi.fn()} />)
     await waitFor(() => expect(screen.getByTestId('tool-badge-error')).toBeTruthy())
-    // 失败不是「全部启用」，也不能拿残留的显式集合去和 0 个工具算比值（旧实现的「2/0」）
     expect(screen.getByTestId('tool-toggle').textContent).not.toContain('全部')
     expect(screen.getByTestId('tool-toggle').textContent).not.toContain('2/0')
     openMenu()
@@ -212,13 +199,9 @@ describe('ToolToggle', () => {
     const trigger = screen.getByTestId('tool-toggle')
     openMenu()
     const menu = screen.getByTestId('tool-menu')
-    // 展开时焦点进入菜单（role=menu 的键盘约定）——此前停在触发按钮上，
-    // 键盘用户还得再 Tab 一次才能进入菜单。
     expect(document.activeElement).toBe(menu)
-    // 此前只挂了 mousedown：Esc 无监听者，菜单关不掉。
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByTestId('tool-menu')).toBeNull()
-    // 关闭后焦点回到触发按钮，而不是随菜单卸载掉回 body。
     expect(document.activeElement).toBe(trigger)
   })
 })

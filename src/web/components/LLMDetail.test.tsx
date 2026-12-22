@@ -53,7 +53,6 @@ describe('SegmentFooter', () => {
   it('渲染 Σ token 汇总', () => {
     render(<SegmentFooter segment={segment} />)
     const el = screen.getByTestId('segment-footer')
-    // (10+5) + (10+5) = 30
     expect(el.textContent).toContain('30')
   })
 
@@ -66,7 +65,6 @@ describe('SegmentFooter', () => {
   it('渲染 Σ latency 汇总', () => {
     render(<SegmentFooter segment={segment} />)
     const el = screen.getByTestId('segment-footer')
-    // 1500 + 800 = 2300ms = 2.30s
     expect(el.textContent).toContain('2.30s')
   })
 

@@ -1,19 +1,15 @@
-// gh-resolver 测试：全部经注入的 mock exec（不真调 gh CLI）。
-// 覆盖文法解析、默认 repo 解析与缓存、错误翻译（未安装/未登录/超时）、截断。
 import { describe, expect, it, vi } from 'vitest'
 import type { URLResolveContext } from '../../shared/types/tool.js'
 import { createGhResolver, type GhExecFn, type GhResolvers } from './gh-resolver.js'
 
 const ctx: URLResolveContext = { cwd: '/repo', session: { id: 's1', cwd: '/repo' } }
 
-/** gh repo view 的标准 mock 应答。 */
 const REPO_VIEW = { stdout: '{"nameWithOwner":"acme/app"}', stderr: '' }
 
 function makeIssueBody(size = 0): string {
   return 'x'.repeat(size)
 }
 
-/** 构造带 mock exec 的 resolvers；handler 按参数分派应答。 */
 function makeResolvers(
   handler: (
     args: string[],

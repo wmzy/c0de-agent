@@ -37,7 +37,6 @@ describe('WorkflowGraph', () => {
       { id: 't3', agentType: 'coder', label: 'Waiting', status: 'pending' },
     ]
     render(<WorkflowGraph nodes={nodes} rootLabel="main" rootStatus="running" />)
-    // 状态标签
     expect(screen.getByText(/已完成/)).toBeInTheDocument()
     expect(screen.getByText(/执行中/)).toBeInTheDocument()
     expect(screen.getByText(/失败/)).toBeInTheDocument()
@@ -69,7 +68,6 @@ describe('WorkflowGraph', () => {
       { id: 't1', agentType: 'reviewer', label: 'Audit', status: 'running' },
     ]
     render(<WorkflowGraph nodes={nodes} rootLabel="main" rootStatus="running" />)
-    // agentType 出现在 nodeMeta 行
     expect(screen.getAllByText(/researcher/).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText(/reviewer/).length).toBeGreaterThanOrEqual(1)
   })
