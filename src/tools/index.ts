@@ -10,6 +10,7 @@ export type {
 } from '../shared/types/tool.js'
 export { askTool } from './builtin/ask.js'
 export { bashTool } from './builtin/bash.js'
+export { bashJobTool } from './builtin/bash-job.js'
 export { dapTools } from './builtin/dap.js'
 export { editTool } from './builtin/edit.js'
 export { globTool, globToRegex } from './builtin/glob.js'
@@ -20,6 +21,7 @@ export { readTool } from './builtin/read.js'
 export {
   createDefaultURLRegistry,
   createFileResolver,
+  createProcResolver,
   createSkillResolver,
 } from './builtin/resolvers.js'
 export type { TodoInput, TodoItem, TodoPhase, TodoStatus } from './builtin/todo.js'
@@ -71,6 +73,7 @@ import type { Config } from '../shared/types/config.js'
 import type { ToolDef } from '../shared/types/tool.js'
 import { askTool } from './builtin/ask.js'
 import { bashTool } from './builtin/bash.js'
+import { bashJobTool } from './builtin/bash-job.js'
 import { dapTools } from './builtin/dap.js'
 import { editTool } from './builtin/edit.js'
 import { globTool } from './builtin/glob.js'
@@ -100,6 +103,7 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
   register(globTool)
   register(grepTool)
   register(bashTool)
+  register(bashJobTool)
   register(kanbanTool)
   register(taskTool)
   register(todoTool)

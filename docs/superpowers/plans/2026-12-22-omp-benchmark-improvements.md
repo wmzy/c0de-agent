@@ -530,6 +530,8 @@
 
 **验收：** agent 启动 `pnpm dev` 类长命令后拿到 jobId，继续做别的；`bash_job read/wait/kill` 生效；`read proc://<id>` 返回尾部日志；进程退出码可见。
 
+- [x] 已完成（`bashJobs` 管理器 + head/tail 环形缓冲 + `bash` background/timeout 0/自动转后台 + `bash_job` + `proc://` resolver；env 保持现状合并，列入计划外记录）。
+
 **量：** M。
 
 ### Task B10 — Plan 模式（M，可复用 B17 挂起通道）

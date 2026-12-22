@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve as resolvePath } from 'node:path'
 import { resolveGlobalConfigDir } from '../../core/config.js'
 import type { DB } from '../../db/client.js'
+import type { BashJobs } from '../../shared/types/jobs.js'
 import type { URLRegistry, URLResolver } from '../../shared/types/tool.js'
 import { createURLRegistry, registerURLResolver } from '../resolver.js'
 import { createAgentResolver, stripScheme } from './agent-resolver.js'
@@ -62,7 +63,42 @@ function createSkillResolver(opts?: { globalConfigDir?: string }): URLResolver {
   }
 }
 
-function createDefaultURLRegistry(opts?: { globalConfigDir?: string; db?: DB }): URLRegistry {
+function createProcResolver(bashJobs?: BashJobs): URLResolver {
+  return {
+    scheme: 'proc',
+    resolve: async (url, ctx) => {
+      const jobId = stripScheme(url).trim()
+      if (!jobId) throw new Error('proc URL requires a job id, e.g. proc://<jobId>')
+      if (!bashJobs) throw new Error('Background jobs are not available in this runtime')
+      const job = bashJobs.get(jobId)
+      if (!job || job.sessionId !== ctx.session.id) {
+        throw new Error(`Job "${jobId}" not found`)
+      }
+      const read = bashJobs.read(jobId)
+      const exit =
+        job.status === 'exited'
+          ? `exit=${job.exitCode ?? 'null'}${job.signal ? ` signal=${job.signal}` : ''}`
+          : 'running'
+      const lines = [
+        `Job ${job.jobId}: ${job.status} (${exit})`,
+        `Command: ${job.command}`,
+        `Cwd: ${job.cwd}`,
+        `Log: ${read?.logPath ?? ''}`,
+      ]
+      if (read?.truncated) {
+        lines.push(`[output truncated: head+tail shown, ${read.omittedBytes} bytes omitted]`)
+      }
+      lines.push('', read?.output ?? '')
+      return lines.join('\n')
+    },
+  }
+}
+
+function createDefaultURLRegistry(opts?: {
+  globalConfigDir?: string
+  db?: DB
+  bashJobs?: BashJobs
+}): URLRegistry {
   const reg = createURLRegistry()
   registerURLResolver(reg, createFileResolver())
   registerURLResolver(reg, createSkillResolver(opts))
@@ -70,10 +106,13 @@ function createDefaultURLRegistry(opts?: { globalConfigDir?: string; db?: DB }):
   if (opts?.db) {
     registerURLResolver(reg, createAgentResolver({ db: opts.db }))
   }
+  if (opts?.bashJobs) {
+    registerURLResolver(reg, createProcResolver(opts.bashJobs))
+  }
   const gh = createGhResolver()
   registerURLResolver(reg, gh.issueResolver)
   registerURLResolver(reg, gh.prResolver)
   return reg
 }
 
-export { createDefaultURLRegistry, createFileResolver, createSkillResolver }
+export { createDefaultURLRegistry, createFileResolver, createProcResolver, createSkillResolver }

@@ -6,6 +6,7 @@ import type { Registry } from '../llm/registry.js'
 import type { SharpshooterBackend } from '../memory/backend.js'
 import type { HookRunner, PluginRegistry } from '../plugins/types.js'
 import type { Config as SharedConfig } from '../shared/types/config.js'
+import type { BashJobs } from '../shared/types/jobs.js'
 import type { URLRegistry } from '../shared/types/tool.js'
 import type { ToolRegistry } from '../tools/types.js'
 import type { HandoffServer, UpdateScheduler } from '../update/index.js'
@@ -27,6 +28,7 @@ type ServerContext = {
   agentManager: AgentManager
   permissionStore: PermissionStore
   askManager: AskManager
+  bashJobs: BashJobs
   permissionMode: 'default' | 'auto'
   sessionPermissionModes: Map<string, 'default' | 'auto'>
   sessionAlwaysAllow: Map<string, string[]>

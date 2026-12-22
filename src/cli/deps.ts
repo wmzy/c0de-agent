@@ -6,6 +6,7 @@ import { discoverSkills } from '../core/skills.js'
 import { createDebugSpawn } from '../dap/index.js'
 import type { DB } from '../db/client.js'
 import { createSharpshooterBackend, resolveMemorySettings } from '../memory/index.js'
+import { createBashJobs } from '../server/jobs/bash-jobs.js'
 import { budgetGateEnabled } from '../session/usage.js'
 import { matchPermissionRules, normalizePermissionRules } from '../shared/permission-rules.js'
 import type { Config, PermissionRule } from '../shared/types/config.js'
@@ -136,11 +137,13 @@ async function buildAgentDeps(config: Config, opts: BuildDepsOptions): Promise<L
             }),
         })
       : undefined
+  const bashJobs = createBashJobs()
   const deps: LoopDeps = {
     db: opts.db,
     llmRegistry,
     toolRegistry,
-    urlRegistry: createDefaultURLRegistry({ db: opts.db }),
+    urlRegistry: createDefaultURLRegistry({ db: opts.db, bashJobs }),
+    bashJobs,
     hookRunner,
     permission: resolvePermission(resolvedConfig, opts.permissionStrategy, opts.allowTools).checker,
     config: resolvedConfig,

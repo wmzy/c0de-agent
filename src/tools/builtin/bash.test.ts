@@ -2,8 +2,10 @@ import { mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createBashJobs } from '../../server/jobs/bash-jobs.js'
 import type { ToolContext } from '../../shared/types/tool.js'
 import { bashTool } from './bash.js'
+import { bashJobTool } from './bash-job.js'
 
 let workDir: string
 let ctx: ToolContext
@@ -111,12 +113,10 @@ describe('bashTool', () => {
     }
   })
 
-  it('rejects a non-positive timeout instead of killing the command instantly', async () => {
+  it('treats timeout 0 as no timeout and rejects negative timeouts', async () => {
     const zero = await bashTool.execute({ command: 'echo hi', timeout: 0 }, ctx)
-    expect(zero._tag).toBe('error')
-    if (zero._tag === 'error') {
-      expect(zero.error).toContain('timeout must be a positive integer')
-    }
+    expect(zero._tag).toBe('success')
+    if (zero._tag === 'success') expect(zero.output).toContain('hi')
     const neg = await bashTool.execute({ command: 'echo hi', timeout: -5 }, ctx)
     expect(neg._tag).toBe('error')
     if (neg._tag === 'error') {
@@ -188,5 +188,102 @@ describe('bashTool', () => {
   it('has correct tool definition', () => {
     expect(bashTool.name).toBe('bash')
     expect(bashTool.permission).toBe('ask')
+    expect(bashTool.description).toContain('background')
+  })
+
+  it('background:true returns immediately with a jobId that bash_job can read and wait on', async () => {
+    const logDir = join(
+      tmpdir(),
+      `bash-job-log-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    )
+    const jobs = createBashJobs({ logDir })
+    try {
+      const jobCtx: ToolContext = { ...ctx, bashJobs: jobs }
+      const started = await bashTool.execute(
+        { command: 'echo bg-start; sleep 0.15; echo bg-end', background: true },
+        jobCtx,
+      )
+      expect(started._tag).toBe('success')
+      if (started._tag !== 'success') return
+      const jobId = started.metadata?.jobId as string
+      expect(jobId).toBeTruthy()
+      expect(started.metadata).toMatchObject({ background: true })
+
+      const read = await bashJobTool.execute({ op: 'read', jobId }, jobCtx)
+      expect(read._tag).toBe('success')
+      const waited = await bashJobTool.execute({ op: 'wait', jobId, timeout: 5000 }, jobCtx)
+      expect(waited._tag).toBe('success')
+      if (waited._tag === 'success') {
+        expect(waited.output).toContain('bg-start')
+        expect(waited.output).toContain('bg-end')
+        expect(waited.metadata).toMatchObject({ status: 'exited', exitCode: 0 })
+      }
+    } finally {
+      jobs.dispose()
+      await rm(logDir, { recursive: true, force: true })
+    }
+  })
+
+  it('moves a long foreground command to the background after the auto-background window', async () => {
+    const prev = process.env.C0DE_BASH_BACKGROUND_AFTER_MS
+    process.env.C0DE_BASH_BACKGROUND_AFTER_MS = '100'
+    const logDir = join(
+      tmpdir(),
+      `bash-autobg-log-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    )
+    const jobs = createBashJobs({ logDir })
+    try {
+      const jobCtx: ToolContext = { ...ctx, bashJobs: jobs }
+      const result = await bashTool.execute(
+        { command: 'echo early; sleep 0.35; echo late' },
+        jobCtx,
+      )
+      expect(result._tag).toBe('success')
+      if (result._tag !== 'success') return
+      expect(result.metadata).toMatchObject({ background: true, running: true })
+      const jobId = result.metadata?.jobId as string
+      expect(result.output).toContain('moved to background job')
+      const waited = await bashJobTool.execute({ op: 'wait', jobId, timeout: 5000 }, jobCtx)
+      expect(waited._tag).toBe('success')
+      if (waited._tag === 'success') {
+        expect(waited.output).toContain('early')
+        expect(waited.output).toContain('late')
+        expect(waited.metadata).toMatchObject({ status: 'exited', exitCode: 0 })
+      }
+    } finally {
+      if (prev === undefined) delete process.env.C0DE_BASH_BACKGROUND_AFTER_MS
+      else process.env.C0DE_BASH_BACKGROUND_AFTER_MS = prev
+      jobs.dispose()
+      await rm(logDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects background:true when the runtime has no job manager', async () => {
+    const result = await bashTool.execute({ command: 'echo hi', background: true }, ctx)
+    expect(result._tag).toBe('error')
+    if (result._tag === 'error') expect(result.error).toContain('background jobs')
+  })
+
+  it('with manager: timeout kills the job and returns partial output', async () => {
+    const logDir = join(
+      tmpdir(),
+      `bash-timeout-log-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+    )
+    const jobs = createBashJobs({ logDir })
+    try {
+      const jobCtx: ToolContext = { ...ctx, bashJobs: jobs }
+      const result = await bashTool.execute(
+        { command: 'echo partial; sleep 5', timeout: 100 },
+        jobCtx,
+      )
+      expect(result._tag).toBe('error')
+      if (result._tag === 'error') {
+        expect(result.error).toContain('timeout')
+        expect(result.error).toContain('partial')
+      }
+    } finally {
+      jobs.dispose()
+      await rm(logDir, { recursive: true, force: true })
+    }
   })
 })

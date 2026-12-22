@@ -66,6 +66,7 @@ export async function* persistAssistantAndTools(
         ...(deps.urlRegistry ? { urlRegistry: deps.urlRegistry } : {}),
         ...(deps.steerAgent ? { steerAgent: deps.steerAgent } : {}),
         ...(deps.askUser ? { askUser: deps.askUser } : {}),
+        ...(deps.bashJobs ? { bashJobs: deps.bashJobs } : {}),
         ...(deps.debugSpawn ? { debugSpawn: deps.debugSpawn } : {}),
         runSubAgent: (req) => runSubAgent({ ...deps, _subagentEventSink: eventSink }, state, req),
         runSubAgents: (reqs) =>

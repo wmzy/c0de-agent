@@ -12,6 +12,7 @@ import type { ToolRegistry } from '../tools/types.js'
 import { createUpdateScheduler } from '../update/index.js'
 import { createAgentManager } from './agent-manager.js'
 import { createAskManager } from './ask-manager.js'
+import { createBashJobs } from './jobs/bash-jobs.js'
 import { createPermissionStore } from './permission/store.js'
 import { PTYManager } from './terminal/pty-manager.js'
 import type { ServerContext } from './types.js'
@@ -37,17 +38,19 @@ function createServerContext(opts: CreateServerContextOptions): ServerContext {
       return reg
     })()
   let _workflowRegistry: WorkflowRegistry | undefined
+  const bashJobs = createBashJobs()
 
   return {
     db: opts.db,
     config,
     toolRegistry: opts.toolRegistry ?? createDefaultRegistry(config),
     llmRegistry: opts.llmRegistry,
-    urlRegistry: createDefaultURLRegistry({ db: opts.db }),
+    urlRegistry: createDefaultURLRegistry({ db: opts.db, bashJobs }),
     hookRunner,
     pluginRegistry: createPluginRegistry(hookRunner),
     agentManager: createAgentManager(),
     askManager: createAskManager(),
+    bashJobs,
     permissionStore: createPermissionStore({
       ...(config.permission.timeoutMs !== undefined && config.permission.timeoutMs > 0
         ? { timeoutMs: config.permission.timeoutMs }

@@ -62,6 +62,7 @@ import { createApp, hasWebAssets, resolveWebRoot } from './app.js'
 import { createAskManager } from './ask-manager.js'
 import { createAuthManager, readDevicesFile } from './auth-manager.js'
 import { newCliToken, removeCliToken, writeCliToken } from './cli-token.js'
+import { createBashJobs } from './jobs/bash-jobs.js'
 import { isAllowedOrigin } from './middleware/cors.js'
 import { createPermissionStore } from './permission/store.js'
 import { PTYManager } from './terminal/pty-manager.js'
@@ -195,7 +196,8 @@ async function buildServerContext(
     mcpSessions,
     projectTrusted,
   } = await bootstrapRuntime(cwd, db)
-  const urlRegistry = createDefaultURLRegistry({ db })
+  const bashJobs = createBashJobs()
+  const urlRegistry = createDefaultURLRegistry({ db, bashJobs })
 
   const memorySettings = resolveMemorySettings(resolvedConfig)
   const memoryBackend =
@@ -262,6 +264,7 @@ async function buildServerContext(
     pluginRegistry,
     agentManager: createAgentManager(),
     askManager: createAskManager(),
+    bashJobs,
     permissionStore: createPermissionStore({
       ...(resolvedConfig.permission.timeoutMs !== undefined &&
       resolvedConfig.permission.timeoutMs > 0
@@ -304,6 +307,7 @@ async function buildServerContext(
       } catch {}
       ctx.agentManager.dispose()
       ctx.askManager.dispose()
+      ctx.bashJobs.dispose()
       ctx.permissionStore.dispose()
       ctx.updateScheduler.stop()
       ctx.ptyManager.dispose()

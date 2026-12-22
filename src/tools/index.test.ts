@@ -4,6 +4,7 @@ import type { ToolContext } from '../shared/types/tool.js'
 import {
   askTool,
   autoAllowChecker,
+  bashJobTool,
   bashTool,
   createDefaultRegistry,
   createPermissionChecker,
@@ -38,6 +39,7 @@ describe('tools index', () => {
 
   it('exports all builtin tools', () => {
     expect(askTool.name).toBe('ask')
+    expect(bashJobTool.name).toBe('bash_job')
     expect(readTool.name).toBe('read')
     expect(writeTool.name).toBe('write')
     expect(editTool.name).toBe('edit')
@@ -53,6 +55,7 @@ describe('tools index', () => {
     expect(names).toEqual([
       'ask',
       'bash',
+      'bash_job',
       'edit',
       'glob',
       'grep',

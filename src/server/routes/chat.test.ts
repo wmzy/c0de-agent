@@ -539,6 +539,7 @@ describe('chat route (SSE)', () => {
     expect(toolNames).toEqual([
       'ask',
       'bash',
+      'bash_job',
       'edit',
       'glob',
       'grep',

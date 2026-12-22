@@ -84,6 +84,13 @@ type BashInput = {
   cwd?: string
   timeout?: number
   env?: Record<string, string>
+  background?: boolean
+}
+
+type BashJobInput = {
+  op: 'list' | 'read' | 'wait' | 'kill'
+  jobId?: string
+  timeout?: number
 }
 
 type GrepMatch = {
@@ -96,6 +103,7 @@ type GrepMatch = {
 export type {
   AskInput,
   BashInput,
+  BashJobInput,
   ChatTool,
   EditInput,
   GlobInput,

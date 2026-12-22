@@ -1,10 +1,16 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { createBashJobs } from '../../server/jobs/bash-jobs.js'
 import type { URLResolveContext } from '../../shared/types/tool.js'
 import { resolveURL } from '../resolver.js'
-import { createDefaultURLRegistry, createFileResolver, createSkillResolver } from './resolvers.js'
+import {
+  createDefaultURLRegistry,
+  createFileResolver,
+  createProcResolver,
+  createSkillResolver,
+} from './resolvers.js'
 
 function ctxAt(cwd: string): URLResolveContext {
   return { cwd, session: { id: 's1', cwd } }
@@ -169,6 +175,52 @@ describe('createDefaultURLRegistry', () => {
   it('exposes the individual resolvers via factories', () => {
     expect(createFileResolver().scheme).toBe('file')
     expect(createSkillResolver().scheme).toBe('skill')
+    expect(createProcResolver().scheme).toBe('proc')
+  })
+})
+
+describe('proc resolver', () => {
+  it('returns status and tail output for a finished job, scoped to its session', async () => {
+    const cwd = await tmp()
+    const logDir = await tmp()
+    const jobs = createBashJobs({ logDir })
+    try {
+      const info = jobs.start({ sessionId: 's1', command: 'echo proc-hello', cwd })
+      await jobs.wait(info.jobId, 5000)
+      const reg = createDefaultURLRegistry({ bashJobs: jobs })
+      const res = await resolveURL(reg, `proc://${info.jobId}`, ctxAt(cwd))
+      expect(res._tag).toBe('ok')
+      if (res._tag === 'ok') {
+        expect(res.content).toContain('proc-hello')
+        expect(res.content).toContain('exited')
+        expect(res.content).toContain('exit=0')
+      }
+      const other = await resolveURL(reg, `proc://${info.jobId}`, {
+        cwd,
+        session: { id: 's2', cwd },
+      })
+      expect(other._tag).toBe('error')
+    } finally {
+      jobs.dispose()
+      await rm(logDir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects empty ids, unknown jobs, and missing manager', async () => {
+    const cwd = await tmp()
+    const logDir = await tmp()
+    const jobs = createBashJobs({ logDir })
+    try {
+      const reg = createDefaultURLRegistry({ bashJobs: jobs })
+      expect((await resolveURL(reg, 'proc://', ctxAt(cwd)))._tag).toBe('error')
+      expect((await resolveURL(reg, 'proc://missing', ctxAt(cwd)))._tag).toBe('error')
+    } finally {
+      jobs.dispose()
+      await rm(logDir, { recursive: true, force: true })
+    }
+    await expect(createProcResolver().resolve('proc://any', ctxAt(cwd))).rejects.toThrow(
+      /available|requires/,
+    )
   })
 })
 
