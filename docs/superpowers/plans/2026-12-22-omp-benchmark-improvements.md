@@ -134,11 +134,11 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试（`read.test.ts`）：读 `test.txt` 的输出首行为 `[test.txt#<computeHash(content)>]`，随后每行 `N:内容`（`offset` 时 N 为原始行号）；`read.test.ts:115` 的 `toBe('absolute')` 改为新格式断言。
-- [ ] 2. `read.ts`：本地文件分支在 `applyRange` 后输出 header（`computeHash(完整 content)`）+ 行号前缀；URL 解析与目录列表不变；conflict footer 保持追加在末尾；更新工具描述（说明 hash 可直接用于 `edit` 的 `patch`）。
-- [ ] 3. `grep.ts`：按文件分组输出前加 `[<file>#<computeHash(fileContent)>]`，匹配行保持 `file:line: text`（每个文件只读一次、只算一次 hash）；更新描述。
-- [ ] 4. `edit.ts`：`patch` 分支校验每个 block 的 header 路径与 `path` 参数解析后一致（不一致返回明确错误），更新 `patch` 参数描述为「use the `[path#hash]` tag from read/grep output」，删除「自行生成 hash」措辞。
-- [ ] 5. 端到端测试（`edit.test.ts`）：从 `readTool.execute` 的输出提取 header 与行号，构造 `SWAP` patch 成功；错误 hash 的错误信息包含实际 hash。
+- [x] 1. 失败测试（`read.test.ts`）：读 `test.txt` 的输出首行为 `[test.txt#<computeHash(content)>]`，随后每行 `N:内容`（`offset` 时 N 为原始行号）；`read.test.ts:115` 的 `toBe('absolute')` 改为新格式断言。
+- [x] 2. `read.ts`：本地文件分支在 `applyRange` 后输出 header（`computeHash(完整 content)`）+ 行号前缀；URL 解析与目录列表不变；conflict footer 保持追加在末尾；更新工具描述（说明 hash 可直接用于 `edit` 的 `patch`）。
+- [x] 3. `grep.ts`：按文件分组输出前加 `[<file>#<computeHash(fileContent)>]`，匹配行保持 `file:line: text`（每个文件只读一次、只算一次 hash）；更新描述。
+- [x] 4. `edit.ts`：`patch` 分支校验每个 block 的 header 路径与 `path` 参数解析后一致（不一致返回明确错误），更新 `patch` 参数描述为「use the `[path#hash]` tag from read/grep output」，删除「自行生成 hash」措辞。
+- [x] 5. 端到端测试（`edit.test.ts`）：从 `readTool.execute` 的输出提取 header 与行号，构造 `SWAP` patch 成功；错误 hash 的错误信息包含实际 hash。
 
 **验收：** `pnpm test -- src/tools/builtin/read.test.ts src/tools/builtin/grep.test.ts src/tools/builtin/edit.test.ts src/tools/hashline/patch.test.ts`
 

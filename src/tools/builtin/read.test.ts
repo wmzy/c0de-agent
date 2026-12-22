@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ToolContext } from '../../shared/types/tool.js'
+import { computeHash } from '../hashline/index.js'
 import { createURLRegistry, registerURLResolver } from '../resolver.js'
 import { readTool } from './read.js'
 
@@ -112,7 +113,27 @@ describe('readTool', () => {
     const result = await readTool.execute({ path: abs }, ctx)
     expect(result._tag).toBe('success')
     if (result._tag === 'success') {
-      expect(result.output).toBe('absolute')
+      expect(result.output).toBe(`[${abs}#${computeHash('absolute')}]\n1:absolute`)
+    }
+  })
+
+  it('emits a [path#hash] header and original line numbers for ranged reads', async () => {
+    const content = 'line1\nline2\nline3\nline4\nline5'
+    await writeFile(join(workDir, 'test.txt'), content)
+    const result = await readTool.execute({ path: 'test.txt', offset: 2, limit: 2 }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toBe(`[test.txt#${computeHash(content)}]\n2:line2\n3:line3`)
+    }
+  })
+
+  it('does not emit a phantom line for a trailing newline', async () => {
+    const content = 'a\nb\n'
+    await writeFile(join(workDir, 'trail.txt'), content)
+    const result = await readTool.execute({ path: 'trail.txt' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toBe(`[trail.txt#${computeHash(content)}]\n1:a\n2:b`)
     }
   })
 

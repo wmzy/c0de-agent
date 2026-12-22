@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ToolContext } from '../../shared/types/tool.js'
+import { computeHash } from '../hashline/index.js'
 import { grepTool } from './grep.js'
 
 let workDir: string
@@ -35,6 +36,16 @@ describe('grepTool', () => {
       expect(result.output).toContain('a.ts')
       expect(result.output).toContain('const foo = 1')
       expect(result.output).toContain('foo()')
+    }
+  })
+
+  it('prefixes each file group with [path#hash] from the file content', async () => {
+    const content = 'const foo = 1\nconst bar = 2\n'
+    await writeFile(join(workDir, 'a.ts'), content)
+    const result = await grepTool.execute({ pattern: 'foo' }, ctx)
+    expect(result._tag).toBe('success')
+    if (result._tag === 'success') {
+      expect(result.output).toContain(`[a.ts#${computeHash(content)}]\na.ts:1: const foo = 1`)
     }
   })
 

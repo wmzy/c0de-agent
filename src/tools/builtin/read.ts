@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises'
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 import { errorMessage } from '../../shared/utils/string.js'
+import { computeHash } from '../hashline/index.js'
 import { isURLPath, resolveURL } from '../resolver.js'
 import type { ReadInput } from '../types.js'
 import { formatConflictFooter, registerConflicts, scanConflictMarkers } from './conflict.js'
@@ -14,10 +15,26 @@ function applyRange(content: string, offset?: number, limit?: number): string {
   return lines.slice(start, end).join('\n')
 }
 
+function splitContentLines(content: string): string[] {
+  const lines = content.split('\n')
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+  return lines.map((line) => (line.endsWith('\r') ? line.slice(0, -1) : line))
+}
+
+function formatLocalFile(path: string, content: string, offset?: number, limit?: number): string {
+  const lines = splitContentLines(content)
+  const start = (offset ?? 1) - 1
+  const end = limit !== undefined ? start + limit : lines.length
+  const selected = lines.slice(start, end)
+  const firstLine = start + 1
+  const body = selected.map((line, i) => `${firstLine + i}:${line}`)
+  return [`[${path}#${computeHash(content)}]`, ...body].join('\n')
+}
+
 export const readTool: ToolDef = {
   name: 'read',
   description:
-    'Read file content, or list a directory (entries with trailing `/` on subdirectories). Supports optional offset (1-indexed line number) and limit (number of lines) for files. Also resolves internal URL schemes: skill://name, conflict://N (merge conflict block views), agent://<id>/<json-path> (sub-agent output), issue://N and pr://N (GitHub via gh CLI; pr://N/diff for the patch). Files with unresolved merge conflict markers get a `[conflict]` footer with conflict://<id> handles for inspecting and resolving each block.',
+    'Read file content, or list a directory (entries with trailing `/` on subdirectories). File reads emit a `[path#short-hash]` header followed by 1-based numbered lines (`N:content`); the hash anchors hashline `edit` patches. Supports optional offset (1-indexed line number) and limit (number of lines). Also resolves internal URL schemes: skill://name, conflict://N (merge conflict block views), agent://<id>/<json-path> (sub-agent output), issue://N and pr://N (GitHub via gh CLI; pr://N/diff for the patch); URL reads return plain content without numbering. Files with unresolved merge conflict markers get a `[conflict]` footer with conflict://<id> handles for inspecting and resolving each block.',
   parameters: {
     type: 'object',
     properties: {
@@ -69,11 +86,11 @@ export const readTool: ToolDef = {
       }
 
       const content = await readFile(fullPath, 'utf-8')
-      const ranged = applyRange(content, offset, limit)
+      const formatted = formatLocalFile(path, content, offset, limit)
       const blocks = scanConflictMarkers(content.split('\n'), 1)
-      if (blocks.length === 0) return { _tag: 'success', output: ranged }
+      if (blocks.length === 0) return { _tag: 'success', output: formatted }
       const entries = registerConflicts(ctx.session.id, fullPath, blocks)
-      return { _tag: 'success', output: `${ranged}\n${formatConflictFooter(entries)}` }
+      return { _tag: 'success', output: `${formatted}\n${formatConflictFooter(entries)}` }
     } catch (error) {
       const message = errorMessage(error)
       return { _tag: 'error', error: `Failed to read "${path}": ${message}` }

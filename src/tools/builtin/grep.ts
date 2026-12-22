@@ -2,6 +2,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { relative } from 'node:path'
 import type { ToolDef, ToolResult } from '../../shared/types/tool.js'
 import { errorMessage, escapeRegex } from '../../shared/utils/string.js'
+import { computeHash } from '../hashline/index.js'
 import type { GrepInput, GrepMatch } from '../types.js'
 import { resolveToolPath } from './paths.js'
 import { skipIgnoredDirs, walkFiles } from './walk.js'
@@ -87,7 +88,7 @@ async function walkForFiles(dir: string): Promise<string[]> {
 export const grepTool: ToolDef = {
   name: 'grep',
   description:
-    'Search file contents using regex. Searches recursively across text files, skipping ignored directories (node_modules, .git, build output). Returns matching lines with file and line number.',
+    'Search file contents using regex. Searches recursively across text files, skipping ignored directories (node_modules, .git, build output). Returns groups of matching lines with file and line number, each group preceded by a `[path#short-hash]` header whose hash anchors hashline `edit` patches.',
   parameters: {
     type: 'object',
     properties: {
@@ -121,10 +122,12 @@ export const grepTool: ToolDef = {
     try {
       const files = await walkForFiles(basePath)
       const matches: GrepMatch[] = []
+      const grouped: { file: string; hash: string; lines: string[] }[] = []
       const max = maxResults
       let unreadableFiles = 0
+      let truncated = false
 
-      outer: for (const filePath of files) {
+      for (const filePath of files) {
         const info = await stat(filePath).catch(() => null)
         if (info === null || info.size > MAX_FILE_SIZE) continue
         const content = await readFile(filePath, 'utf-8').catch(() => {
@@ -134,25 +137,36 @@ export const grepTool: ToolDef = {
         if (content === null) continue
         const lines = splitGrepLines(content)
         const relPath = relative(basePath, filePath)
+        const fileLines: string[] = []
 
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i] ?? ''
           const match = line.match(regex)
-          if (match) {
-            matches.push({
-              file: relPath,
-              line: i + 1,
-              text: line.trim(),
-              match: match[0] ?? '',
-            })
-            if (matches.length >= max) break outer
+          if (!match) continue
+          const text = line.trim()
+          matches.push({
+            file: relPath,
+            line: i + 1,
+            text,
+            match: match[0] ?? '',
+          })
+          fileLines.push(`${relPath}:${i + 1}: ${text}`)
+          if (matches.length >= max) {
+            truncated = true
+            break
           }
         }
+        if (fileLines.length > 0) {
+          grouped.push({ file: relPath, hash: computeHash(content), lines: fileLines })
+        }
+        if (truncated) break
       }
 
       const skippedNote =
         unreadableFiles > 0 ? `\n[${unreadableFiles} unreadable file(s) skipped]` : ''
-      const output = matches.map((m) => `${m.file}:${m.line}: ${m.text}`).join('\n') + skippedNote
+      const output =
+        grouped.map((g) => [`[${g.file}#${g.hash}]`, ...g.lines].join('\n')).join('\n') +
+        skippedNote
 
       return {
         _tag: 'success',

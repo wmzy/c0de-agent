@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { ToolContext } from '../../shared/types/tool.js'
 import { editTool } from './edit.js'
+import { readTool } from './read.js'
 
 let workDir: string
 let ctx: ToolContext
@@ -243,6 +244,51 @@ describe('editTool (hashline mode)', () => {
       expect(result.error).toContain('hash mismatch')
     }
     expect(await readFile(join(workDir, 'f.ts'), 'utf-8')).toBe('current\n')
+  })
+
+  it('builds a working hashline patch from read output header and line numbers', async () => {
+    await writeFile(join(workDir, 'f.ts'), 'line1\nline2\nline3\n')
+    const read = await readTool.execute({ path: 'f.ts' }, ctx)
+    expect(read._tag).toBe('success')
+    if (read._tag !== 'success') return
+    const lines = read.output.split('\n')
+    const header = lines[0]
+    expect(header).toMatch(/^\[f\.ts#[0-9a-f]+\]$/)
+    const line2 = lines.find((l) => l.startsWith('2:'))
+    expect(line2).toBe('2:line2')
+    const patch = `${header}\nSWAP 2-2\nREPLACED\n---\n`
+    const result = await editTool.execute({ path: 'f.ts', patch }, ctx)
+    expect(result._tag).toBe('success')
+    expect(await readFile(join(workDir, 'f.ts'), 'utf-8')).toBe('line1\nREPLACED\nline3\n')
+  })
+
+  it('reports the actual hash on mismatch', async () => {
+    const { computeHash } = await import('../hashline/index.js')
+    const content = 'current\n'
+    await writeFile(join(workDir, 'f.ts'), content)
+    const actual = computeHash(content)
+    const wrong = actual === 'ffff' ? '0000' : 'ffff'
+    const result = await editTool.execute(
+      { path: 'f.ts', patch: `[f.ts#${wrong}]\nSWAP 1-1\nx\n---\n` },
+      ctx,
+    )
+    expect(result._tag).toBe('error')
+    if (result._tag === 'error') {
+      expect(result.error).toContain(`actual ${actual}`)
+    }
+  })
+
+  it('rejects a patch header path that differs from the path parameter', async () => {
+    const { computeHash } = await import('../hashline/index.js')
+    const content = 'only\n'
+    await writeFile(join(workDir, 'f.ts'), content)
+    const patch = `[other.ts#${computeHash(content)}]\nSWAP 1-1\nx\n---\n`
+    const result = await editTool.execute({ path: 'f.ts', patch }, ctx)
+    expect(result._tag).toBe('error')
+    if (result._tag === 'error') {
+      expect(result.error).toContain('does not match')
+    }
+    expect(await readFile(join(workDir, 'f.ts'), 'utf-8')).toBe(content)
   })
 
   it('rejects out-of-bounds line range without modifying file', async () => {

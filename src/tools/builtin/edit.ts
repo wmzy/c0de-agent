@@ -21,7 +21,7 @@ export const editTool: ToolDef = {
       patch: {
         type: 'string',
         description:
-          'hashline mode: a patch block like `[path#hash]\\nSWAP start-end\\nnew content\\n---`. Generate the hash from the CURRENT file content; a stale hash is rejected.',
+          'hashline mode: paste the `[path#hash]` header from read/grep output followed by edit ops, e.g. `[path#hash]\\nSWAP start-end\\nnew content\\n---`. The hash anchors against the file content at read time; a stale hash is rejected.',
       },
     },
     required: ['path'],
@@ -38,6 +38,16 @@ export const editTool: ToolDef = {
         const patches = parsePatch(raw.patch)
         if (patches.length === 0) {
           return { _tag: 'error', error: `hashline: empty patch for "${path}"` }
+        }
+        for (const p of patches) {
+          const headerPath = resolveToolPath(ctx, p.path)
+          if (typeof headerPath !== 'string') return headerPath
+          if (headerPath !== fullPath) {
+            return {
+              _tag: 'error',
+              error: `hashline: patch header path "${p.path}" does not match path "${path}"`,
+            }
+          }
         }
 
         let current = await readFile(fullPath, 'utf-8')
