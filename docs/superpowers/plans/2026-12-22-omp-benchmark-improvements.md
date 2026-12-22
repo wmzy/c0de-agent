@@ -697,6 +697,8 @@
 
 **验收：** 返回 JSON 无密钥字段；`AGENTS.md` 写明的用户面输出不改。
 
+- [x] 已完成（`GET /api/debug/bundle`：version/platform/node/dataDir/logDir/schema tables/redactSecrets 后的 config/最近 200 行经 scrubSecrets 的日志；logger 导出 resolveDataDir/resolveLogDir；路由测试覆盖脱敏、截断与缺日志目录）。
+
 **量：** S。
 
 ### Task C7 — 类型化 REST 客户端导出（M）

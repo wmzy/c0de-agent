@@ -13,12 +13,16 @@ type Logger = {
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 }
 
-function resolveLogBaseDir(): string {
+function resolveDataDir(): string {
   const envDir = process.env.C0DE_DB_DIR
   if (envDir && envDir.trim() !== '') return isAbsolute(envDir) ? envDir : resolve(envDir)
   const xdg = process.env.XDG_DATA_HOME
   if (xdg && xdg.trim() !== '') return join(xdg, 'c0de')
   return join(homedir(), '.local', 'share', 'c0de')
+}
+
+function resolveLogDir(): string {
+  return join(resolveDataDir(), 'logs')
 }
 
 function resolveThreshold(): LogLevel {
@@ -40,7 +44,7 @@ let file: LogFile | undefined
 let fileFailed = false
 
 function initFile(): LogFile | undefined {
-  const dir = join(resolveLogBaseDir(), 'logs')
+  const dir = resolveLogDir()
   try {
     mkdirSync(dir, { recursive: true })
   } catch {
@@ -85,4 +89,4 @@ function getLogger(namespace: string): Logger {
 }
 
 export type { Logger, LogLevel }
-export { getLogger }
+export { getLogger, resolveDataDir, resolveLogDir }
