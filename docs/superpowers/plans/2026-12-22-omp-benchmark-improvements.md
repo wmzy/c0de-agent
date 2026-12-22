@@ -469,8 +469,8 @@
 
 **Steps:**
 
-- [ ] 1. `check` 与 `test` job 加 `strategy.matrix`：`node-version: [22, 24]`（ubuntu）+ `include: [{ os: macos-latest, node-version: 24 }]`；`runs-on: ${{ matrix.os }}`、`setup-node` 用 `matrix.node-version`。
-- [ ] 2. 确认 macOS leg 上 `pnpm install`（node-pty 原生构建）与 `pnpm test -- --changed` 通过；若个别测试依赖 Linux 专有行为（如 `/proc`、`src/server/terminal/pty-manager.ts:123-126`）则在该用例显式 `it.skipIf(process.platform !== 'linux')`。
+- [x] 1. `check` 与 `test` job 加 `strategy.matrix`：`node-version: [22, 24]`（ubuntu）+ `include: [{ os: macos-latest, node-version: 24 }]`；`runs-on: ${{ matrix.os }}`、`setup-node` 用 `matrix.node-version`。
+- [x] 2. 确认 macOS leg 上 `pnpm install`（node-pty 原生构建）与 `pnpm test -- --changed` 通过；若个别测试依赖 Linux 专有行为（如 `/proc`、`src/server/terminal/pty-manager.ts:123-126`）则在该用例显式 `it.skipIf(process.platform !== 'linux')`。
 
 **验收：** CI 三个 leg 全绿；PR 墙钟时间增量可接受（matrix 并行）。
 
