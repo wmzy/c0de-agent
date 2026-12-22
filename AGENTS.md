@@ -84,3 +84,7 @@ vite 8 不再把 `.env` 合并进 `process.env`（只进 `import.meta.env`）；
 ### 13. 服务侧日志走 core/logger
 
 后台诊断与 best-effort catch 的日志统一用 `src/core/logger.ts` 的 `getLogger(namespace)`（JSONL 按日落盘轮转至 `<数据目录>/logs/`，`C0DE_LOG_LEVEL` 控级别，warn/error 回显 stderr），不要新增 `console.*`。例外是**有意的用户面输出**：serve 启动横幅/URL/token 指引、CLI 交互提示。`src/web/` 不得 import `src/core/`（logger 带 node:fs，进了 web 包就炸浏览器端），前端保持只依赖 `@shared`。
+
+### 14. 源码不写叙述性注释
+
+`src/`、`scripts/` 与根配置不保留解释性注释：命名、类型与测试名即文档，非显然的「为什么」写进本文件、DEVELOPMENT.md 或 commit message。仅保留工具链依赖的指令注释（`// biome-ignore <类别>/<规则>: 原因`、`// @ts-expect-error`、`/* v8 ignore */` 等），指令后的原因写给审阅者，一并保留。改动旧代码时不新增注释，顺带删除其叙述性注释。
