@@ -1,5 +1,11 @@
 import { compactSession } from '../../session/compaction.js'
-import { getMessages } from '../../session/message.js'
+import { getMessages, updateEntryContent } from '../../session/message.js'
+import {
+  applyShakeRegions,
+  collectShakeRegions,
+  DEFAULT_SHAKE_CONFIG,
+} from '../../session/shake.js'
+import { estimateMessageTokens } from '../../session/token.js'
 import type { AgentEvent, AgentState } from '../../shared/types/agent.js'
 import type { Config } from '../../shared/types/config.js'
 import type { Message } from '../../shared/types/message.js'
@@ -81,12 +87,31 @@ async function* silentCompact(state: AgentState, deps: LoopDeps): AsyncGenerator
   state.messages = await getMessages(deps.db, state.session.id)
 }
 
-export async function recoverFromOverflow(state: AgentState, deps: LoopDeps): Promise<boolean> {
+async function tryLocalShake(state: AgentState, deps: LoopDeps): Promise<boolean> {
+  const messages = await getMessages(deps.db, state.session.id)
+  const regions = collectShakeRegions(messages, DEFAULT_SHAKE_CONFIG)
+  if (regions.length === 0) return false
+  const shaken = applyShakeRegions(messages, regions)
+  const affected = new Set(regions.map((r) => r.messageId))
+  for (const msg of shaken) {
+    if (!affected.has(msg.id)) continue
+    await updateEntryContent(deps.db, msg.id, msg.content, estimateMessageTokens(msg.content))
+  }
+  state.messages = await getMessages(deps.db, state.session.id)
+  state.tokenBudget.used = estimateBudget(state.messages, state.calibrationFactor)
+  return true
+}
+
+export async function recoverFromOverflow(
+  state: AgentState,
+  deps: LoopDeps,
+): Promise<'shake' | 'compacted' | false> {
   try {
+    if (await tryLocalShake(state, deps)) return 'shake'
     for await (const _ev of compactContext(state, deps)) {
     }
     state.messages = await getMessages(deps.db, state.session.id)
-    return true
+    return 'compacted'
   } catch (e) {
     logger.warn(`[overflow-recovery] compaction failed: ${errorMessage(e)}`)
     return false

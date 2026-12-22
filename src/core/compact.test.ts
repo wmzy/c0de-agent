@@ -44,7 +44,7 @@ describe('compactSession', () => {
     const result = await compactSession(db, session.id, summarizer, { keepRecentTokens: 0 })
     expect(result.compacted).toBe(true)
     if (result.compacted) {
-      expect(result.summary).toBe('Compacted summary')
+      expect(result.summary).toContain('Compacted summary')
       expect(result.archiveId).toBeTruthy()
     }
   })

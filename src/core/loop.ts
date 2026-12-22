@@ -169,7 +169,7 @@ async function* budgetGuard(
 export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenerator<AgentEvent> {
   const maxTurns = state.config.maxTurns ?? 50
   const streamFn = deps.chatStream ?? llmChatStream
-  let overflowCompacted = false
+  let overflowRecoveries = 0
   state.compactionDeadEnd = false
 
   for (let turn = 0; turn < maxTurns; turn++) {
@@ -335,9 +335,9 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
       deps,
       streamFn,
       request,
-      overflowCompacted,
+      overflowRecoveries,
     )
-    overflowCompacted = collected.overflowCompacted
+    overflowRecoveries = collected.overflowRecoveries
     if (collected.overflowRecovered) continue
     if (collected.ruleInterruption) {
       injectSteering(state, collected.ruleInterruption.injection)

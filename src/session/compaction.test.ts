@@ -437,11 +437,36 @@ describe('compactSession', () => {
     })
     expect(result.compacted).toBe(true)
     if (result.compacted) {
-      expect(result.summary).toBe('token-driven summary')
+      expect(result.summary).toContain('token-driven summary')
       expect(result.compactedCount).toBe(2)
       expect(result.keptCount).toBe(1)
     }
     expect(await getMessages(handle, sessionId)).toHaveLength(1)
+  })
+
+  it('appends original user messages with per-message 500 and total 4000 char caps', async () => {
+    await appendMessage(handle, sessionId, {
+      role: 'user',
+      content: textContent('A'.repeat(700)),
+    })
+    for (let i = 0; i < 11; i++) {
+      await appendMessage(handle, sessionId, {
+        role: 'user',
+        content: textContent(`user-${i}-${'B'.repeat(490)}`),
+      })
+    }
+
+    const result = await compactSession(handle, sessionId, async () => 'BASE SUMMARY', {
+      keepRecentTokens: 0,
+    })
+    expect(result.compacted).toBe(true)
+    if (!result.compacted) return
+    expect(result.summary).toContain('BASE SUMMARY')
+    expect(result.summary).toContain('## Original User Messages')
+    expect(result.summary).toContain('A'.repeat(500))
+    expect(result.summary).not.toContain('A'.repeat(501))
+    expect(result.summary).toContain('user-0-')
+    expect(result.summary).not.toContain('user-7-')
   })
 
   it('keeps a token-budgeted window of recent messages', async () => {

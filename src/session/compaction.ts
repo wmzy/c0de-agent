@@ -60,6 +60,9 @@ function extractHotFiles(messages: Message[]): HotFile[] {
 
 export const TOOL_OUTPUT_MAX_CHARS = 2000
 
+const USER_MESSAGE_EXCERPT_MAX_CHARS = 500
+const USER_MESSAGES_TOTAL_MAX_CHARS = 4000
+
 const TOOL_OUTPUT_MARKER = '[truncated]'
 
 export function truncateToolOutput(s: string): string {
@@ -133,6 +136,30 @@ ${sections}
 ---
 对话历史：
 ${history}`
+}
+
+function appendUserMessageExcerpts(summary: string, messages: Message[]): string {
+  const excerpts: string[] = []
+  let total = 0
+  for (const m of messages) {
+    if (m.role !== 'user') continue
+    const text = m.content
+      .filter((p): p is Extract<MessageContent, { _tag: 'text' }> => p._tag === 'text')
+      .map((p) => p.text)
+      .join('\n')
+      .trim()
+    if (!text) continue
+    const clipped =
+      text.length > USER_MESSAGE_EXCERPT_MAX_CHARS
+        ? text.slice(0, USER_MESSAGE_EXCERPT_MAX_CHARS)
+        : text
+    if (total + clipped.length > USER_MESSAGES_TOTAL_MAX_CHARS) break
+    excerpts.push(clipped)
+    total += clipped.length
+  }
+  if (excerpts.length === 0) return summary
+  const body = excerpts.map((t, i) => `${i + 1}. ${t}`).join('\n')
+  return `${summary}\n\n## Original User Messages\n${body}`
 }
 
 function findKeepRecentStart(messages: Message[], keepRecentTokens: number): number {
@@ -241,7 +268,8 @@ async function compactSession(
   const previousSummary = await findPreviousSummary(handle, sessionId)
 
   const prompt = buildCompactionPrompt(compactMessages, previousSummary)
-  const summary = await summarizer(prompt)
+  const rawSummary = await summarizer(prompt)
+  const summary = appendUserMessageExcerpts(rawSummary, compactMessages)
 
   const compactionEntryId = generateId()
 
@@ -269,6 +297,7 @@ async function compactSession(
 }
 
 export {
+  appendUserMessageExcerpts,
   buildCompactionPrompt,
   compactSession,
   extractHotFiles,

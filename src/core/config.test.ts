@@ -26,6 +26,8 @@ describe('DEFAULT_CONFIG', () => {
     expect(DEFAULT_CONFIG.providers).toEqual([])
     expect(DEFAULT_CONFIG.compaction.enabled).toBe(true)
     expect(DEFAULT_CONFIG.compaction.threshold).toBe(0.8)
+    expect(DEFAULT_CONFIG.compaction.keepRecentTokens).toBe(20000)
+    expect(DEFAULT_CONFIG.compaction.midTurnEnabled).toBe(true)
     expect(DEFAULT_CONFIG.tools.enabled).toEqual(['*'])
     expect(DEFAULT_CONFIG.fallback.maxRetries).toBe(3)
   })

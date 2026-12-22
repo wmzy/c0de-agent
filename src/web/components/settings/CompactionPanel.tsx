@@ -83,7 +83,7 @@ function CompactionPanel({
           checked={compaction.midTurnEnabled === true}
           onChange={(e) => onCompactionChange({ midTurnEnabled: e.target.checked })}
         />
-        <span>中轮压缩（工具执行后、下次 LLM 请求前按阈值静默压缩）</span>
+        <span>中轮压缩（默认开启；工具执行后、下次 LLM 请求前按阈值静默压缩）</span>
       </label>
       <label className={checkRow}>
         <input

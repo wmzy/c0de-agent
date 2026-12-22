@@ -1159,6 +1159,86 @@ describe('agentLoop', () => {
     }
   })
 
+  it('overflow 先本地 shake 旧 tool 输出并重试；再次 overflow 再压缩', async () => {
+    let call = 0
+    async function* shakeOverflowStream(): AsyncGenerator<StreamChunk> {
+      call += 1
+      if (call === 1) {
+        yield {
+          _tag: 'error',
+          error: { message: 'prompt is too long', classification: 'context-overflow' },
+        }
+        return
+      }
+      if (call === 2) {
+        yield {
+          _tag: 'error',
+          error: { message: 'prompt is still too long', classification: 'context-overflow' },
+        }
+        return
+      }
+      yield { _tag: 'text', text: 'Recovered after shake and compaction.' }
+      yield { _tag: 'done' }
+    }
+    await appendMessage(db, session.id, {
+      role: 'assistant',
+      content: [{ _tag: 'tool_call', id: 'r1', tool: 'read', input: { path: 'big.ts' } }],
+    })
+    await appendMessage(db, session.id, {
+      role: 'tool',
+      content: [
+        {
+          _tag: 'tool_result',
+          id: 'r1',
+          tool: 'read',
+          output: { _tag: 'success', output: 'X'.repeat(20_000) },
+        },
+      ],
+    })
+    await appendMessage(db, session.id, {
+      role: 'user',
+      content: [{ _tag: 'text', text: 'Y'.repeat(70_000) }],
+    })
+    const messages = await getMessages(db, session.id)
+    const state = makeState(session, messages)
+    const requests: ChatRequest[] = []
+    const deps = {
+      ...makeMockDeps(db, () => mockTextStream('ignored')),
+      config: testConfig({
+        compaction: { enabled: false, threshold: 0.8, reserveTokens: 8000, keepRecentTokens: 0 },
+      }),
+      chatStream: ((_ctx: unknown, request: ChatRequest) => {
+        requests.push(request)
+        return shakeOverflowStream()
+      }) as unknown as LoopDeps['chatStream'],
+    }
+    const spy = vi.spyOn(provider, 'chatStream')
+    spy.mockImplementation(() => mockSummaryStream('Compacted summary'))
+
+    const events: AgentEvent[] = []
+    try {
+      for await (const ev of agentLoop(state, deps)) {
+        events.push(ev)
+      }
+      expect(events.some((e) => e._tag === 'done')).toBe(true)
+      expect(
+        events.some(
+          (e) => e._tag === 'text_delta' && e.text === 'Recovered after shake and compaction.',
+        ),
+      ).toBe(true)
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(requests.length).toBe(3)
+      const toolContent = (req: ChatRequest | undefined): string => {
+        const msg = req?.messages.find((m) => m.role === 'tool')
+        return typeof msg?.content === 'string' ? msg.content : ''
+      }
+      expect(toolContent(requests[0])).toContain('X'.repeat(1000))
+      expect(toolContent(requests[1])).not.toContain('X'.repeat(1000))
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('已压缩过一次后再次 overflow 不再重试（直接 yield error）', async () => {
     for (let i = 0; i < 4; i++) {
       await appendMessage(db, session.id, {
@@ -2069,7 +2149,7 @@ describe('compactContext (手动 /compact)', () => {
     let compactedCount = 0
     let keptCount = 0
     if (done?._tag === 'compaction_done') {
-      expect(done.summary).toBe('Compacted summary')
+      expect(done.summary).toContain('Compacted summary')
       expect(done.archiveId).toBeTruthy()
       expect(done.compactedCount).toBeGreaterThan(0)
       expect(done.keptCount).toBeGreaterThanOrEqual(0)

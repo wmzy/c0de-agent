@@ -32,7 +32,7 @@ export type StreamCollectResult = {
   truncated: FinishReason | null
   hadError: boolean
   firstTokenTime: number | null
-  overflowCompacted: boolean
+  overflowRecoveries: number
   overflowRecovered: boolean
   fatalError: boolean
   ruleInterruption?: { ruleName: string; injection: string; matchedText: string }
@@ -51,7 +51,7 @@ export async function* collectStreamChunks(
   deps: LoopDeps,
   streamFn: typeof llmChatStream,
   request: ChatRequest,
-  overflowCompacted: boolean,
+  overflowRecoveries: number,
 ): AsyncGenerator<AgentEvent, StreamCollectResult> {
   const chunks: StreamChunk[] = []
   const text: string[] = []
@@ -62,7 +62,7 @@ export async function* collectStreamChunks(
   let hadError = false
   let truncated: FinishReason | null = null
   let firstTokenTime: number | null = null
-  let recovered = overflowCompacted
+  let recoveries = overflowRecoveries
 
   const finish = (over: Partial<StreamCollectResult>): StreamCollectResult => ({
     chunks,
@@ -73,19 +73,18 @@ export async function* collectStreamChunks(
     truncated,
     hadError,
     firstTokenTime,
-    overflowCompacted: recovered,
+    overflowRecoveries: recoveries,
     overflowRecovered: false,
     fatalError: false,
     ...over,
   })
 
   const tryOverflowRecovery = async (): Promise<StreamCollectResult | null> => {
-    if (recovered || text.length > 0 || toolCalls.size > 0) return null
-    recovered = true
-    if (await recoverFromOverflow(state, deps)) {
-      return finish({ overflowRecovered: true })
-    }
-    return null
+    if (recoveries >= 2 || text.length > 0 || toolCalls.size > 0) return null
+    const outcome = await recoverFromOverflow(state, deps)
+    if (outcome === false) return null
+    recoveries = outcome === 'shake' ? recoveries + 1 : 2
+    return finish({ overflowRecovered: true })
   }
 
   try {

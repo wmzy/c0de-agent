@@ -378,10 +378,10 @@
 
 **Steps:**
 
-- [ ] 1. 失败测试：`config.test.ts` 断言默认 `midTurnEnabled === true`、`keepRecentTokens === 20000`；`compaction.test.ts` 断言摘要正文保留被压缩区间内的用户消息原文（每条截断上限 500 字符、总量上限 4000 字符）。
-- [ ] 2. 改默认值（`config.ts` 与 `CompactionPanel` 文案）；`test-utils.ts` 保持关闭压缩的基线与 `keepRecentTokens: 4000`。
-- [ ] 3. 溢出恢复先本地 shake：`recoverFromOverflow` 先对最旧的中段消息 `collectShakeRegions` + `applyShakeRegions` 并重试一次请求；仍溢出再走 `compactContext`（LLM 摘要）。
-- [ ] 4. `session/compaction.ts` 的 `buildCompactionPrompt`/`rewriteWithSummary`：把被压缩区间的用户消息原文作为独立段附在摘要后（当前 summary 注入位置由 `entriesToChatMessages` 拼装）。
+- [x] 1. 失败测试：`config.test.ts` 断言默认 `midTurnEnabled === true`、`keepRecentTokens === 20000`；`compaction.test.ts` 断言摘要正文保留被压缩区间内的用户消息原文（每条截断上限 500 字符、总量上限 4000 字符）。
+- [x] 2. 改默认值（`config.ts` 与 `CompactionPanel` 文案）；`test-utils.ts` 保持关闭压缩的基线与 `keepRecentTokens: 4000`。
+- [x] 3. 溢出恢复先本地 shake：`recoverFromOverflow` 先对最旧的中段消息 `collectShakeRegions` + `applyShakeRegions` 并重试一次请求；仍溢出再走 `compactContext`（LLM 摘要）。
+- [x] 4. `session/compaction.ts` 的 `buildCompactionPrompt`/`rewriteWithSummary`：把被压缩区间的用户消息原文作为独立段附在摘要后（当前 summary 注入位置由 `entriesToChatMessages` 拼装）。
 - [ ] 5. `/compact` 运行中 409（`src/server/routes/session.ts:532`）：B5 完成前保留 409，完成后改为入队（在 B5 任务里收尾）。
 
 **验收：** `pnpm test -- src/session/compaction.test.ts src/core/loop.test.ts src/core/config.test.ts`
