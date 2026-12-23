@@ -207,6 +207,44 @@ function assertFiniteNumbers(value: unknown, path: string): void {
   }
 }
 
+function assertValidCompat(value: unknown, path: string): void {
+  if (value === undefined) return
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${path} 必须是对象（收到 ${JSON.stringify(value)}）`)
+  }
+  const c = value as Record<string, unknown>
+  if (
+    c.maxTokensField !== undefined &&
+    c.maxTokensField !== 'max_tokens' &&
+    c.maxTokensField !== 'max_completion_tokens'
+  ) {
+    throw new Error(
+      `${path}.maxTokensField 必须是 max_tokens | max_completion_tokens（收到 ${JSON.stringify(c.maxTokensField)}）`,
+    )
+  }
+  if (
+    c.reasoningParam !== undefined &&
+    c.reasoningParam !== 'reasoning_effort' &&
+    c.reasoningParam !== 'enable_thinking' &&
+    c.reasoningParam !== 'none'
+  ) {
+    throw new Error(
+      `${path}.reasoningParam 必须是 reasoning_effort | enable_thinking | none（收到 ${JSON.stringify(c.reasoningParam)}）`,
+    )
+  }
+  if (c.supportsDeveloperRole !== undefined && typeof c.supportsDeveloperRole !== 'boolean') {
+    throw new Error(
+      `${path}.supportsDeveloperRole 必须是布尔值（收到 ${JSON.stringify(c.supportsDeveloperRole)}）`,
+    )
+  }
+  if (
+    c.extraBody !== undefined &&
+    (c.extraBody === null || typeof c.extraBody !== 'object' || Array.isArray(c.extraBody))
+  ) {
+    throw new Error(`${path}.extraBody 必须是对象（收到 ${JSON.stringify(c.extraBody)}）`)
+  }
+}
+
 function assertValidProviderList(value: unknown, path: string): void {
   if (!Array.isArray(value)) {
     throw new Error(`${path} 必须是 provider 对象数组（${JSON.stringify(value)}）`)
@@ -252,6 +290,18 @@ function assertValidProviderList(value: unknown, path: string): void {
       throw new Error(
         `${path}[${i}].maxConcurrent 必须是正整数（收到 ${JSON.stringify(e.maxConcurrent)}）`,
       )
+    }
+    assertValidCompat(e.compat, `${path}[${i}].compat`)
+    if (e.models !== undefined && e.models !== null && typeof e.models === 'object') {
+      const models = e.models as Record<string, unknown>
+      for (const [modelName, override] of Object.entries(models)) {
+        if (override !== null && typeof override === 'object' && !Array.isArray(override)) {
+          assertValidCompat(
+            (override as Record<string, unknown>).compat,
+            `${path}[${i}].models[${JSON.stringify(modelName)}].compat`,
+          )
+        }
+      }
     }
   }
 }

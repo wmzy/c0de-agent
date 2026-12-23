@@ -1,7 +1,6 @@
 import { DEFAULT_PROTOCOL, hasProtocol } from '../llm/protocols/registry.js'
 import {
   createRegistry,
-  overrideToCapabilities,
   type Registry,
   rebuildRegistry,
   registerProvider,
@@ -63,9 +62,8 @@ function registerProviderFromConfig(registry: Registry, p: ProviderConfig): void
     apiKey: apiKey ?? p.apiKey ?? '',
     ...(path ? { path } : {}),
     ...(p.maxConcurrent !== undefined ? { maxConcurrent: p.maxConcurrent } : {}),
-    ...(p.models
-      ? { models: overrideToCapabilities(p.models, { providerId: name, baseURL: p.baseURL }) }
-      : {}),
+    ...(p.models ? { modelOverrides: p.models } : {}),
+    ...(p.compat ? { compat: p.compat } : {}),
   })
 }
 

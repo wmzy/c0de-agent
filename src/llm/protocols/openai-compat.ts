@@ -1,9 +1,15 @@
+import type { OpenAICompatConfig } from '../../shared/types/llm.js'
 import { llmError } from '../schema/errors.js'
 import type { StreamEvent } from '../schema/events.js'
 import type { FinishReason, ProviderMetadata } from '../schema/ids.js'
 import type { ContentPart, InternalRequest, Message, ToolDefinition } from '../schema/messages.js'
 import type { GenerationOptions } from '../schema/options.js'
-import type { ProtocolModule, ProtocolRoute, ProtocolRouteConfig } from './types.js'
+import type {
+  ProtocolBuildOptions,
+  ProtocolModule,
+  ProtocolRoute,
+  ProtocolRouteConfig,
+} from './types.js'
 import {
   type LifecycleState,
   finish as lifecycleFinish,
@@ -18,7 +24,7 @@ import {
   type ToolStreamState,
 } from './utils/tool-stream.js'
 
-type OpenAIChatRole = 'system' | 'user' | 'assistant' | 'tool'
+type OpenAIChatRole = 'system' | 'developer' | 'user' | 'assistant' | 'tool'
 
 type OpenAIContentPart =
   { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
@@ -46,12 +52,14 @@ type OpenAIBody = {
   tool_choice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } }
   stream: true
   max_tokens?: number
+  max_completion_tokens?: number
   temperature?: number
   top_p?: number
   stream_options?: { include_usage: boolean }
   prompt_cache_key?: string
   reasoning_effort?: string
   enable_thinking?: boolean
+  [key: string]: unknown
 }
 
 const joinSystem = (request: InternalRequest): string =>
@@ -68,10 +76,10 @@ const toOpenAIContent = (part: ContentPart): OpenAIContentPart => {
   return { type: 'text', text: '' }
 }
 
-const messageToOpenAI = (msg: Message): OpenAIMessage => {
+const messageToOpenAI = (msg: Message, compat: OpenAICompatConfig = {}): OpenAIMessage => {
   if (msg.role === 'system') {
     return {
-      role: 'system',
+      role: compat.supportsDeveloperRole === true ? 'developer' : 'system',
       content: msg.content.map((p) => (p.type === 'text' ? p.text : '')).join(''),
     }
   }
@@ -127,14 +135,18 @@ const toolToOpenAI = (tool: ToolDefinition): OpenAITool => ({
   },
 })
 
-const bodyFrom = (request: InternalRequest): OpenAIBody => {
+const bodyFrom = (request: InternalRequest, options?: ProtocolBuildOptions): OpenAIBody => {
+  const compat = options?.compat ?? {}
   const systemText = joinSystem(request)
   const messages: OpenAIMessage[] = []
   if (systemText.length > 0) {
-    messages.push({ role: 'system', content: systemText })
+    messages.push({
+      role: compat.supportsDeveloperRole === true ? 'developer' : 'system',
+      content: systemText,
+    })
   }
   for (const msg of request.messages) {
-    messages.push(messageToOpenAI(msg))
+    messages.push(messageToOpenAI(msg, compat))
   }
   const generation: GenerationOptions | undefined = request.generation
   const body: OpenAIBody = {
@@ -152,15 +164,24 @@ const bodyFrom = (request: InternalRequest): OpenAIBody => {
           : request.toolChoice.type
     }
   }
-  if (generation?.maxTokens !== undefined) body.max_tokens = generation.maxTokens
+  if (generation?.maxTokens !== undefined) {
+    if (compat.maxTokensField === 'max_completion_tokens') {
+      body.max_completion_tokens = generation.maxTokens
+    } else {
+      body.max_tokens = generation.maxTokens
+    }
+  }
   if (generation?.temperature !== undefined) body.temperature = generation.temperature
   if (generation?.topP !== undefined) body.top_p = generation.topP
   if (generation?.promptCacheKey !== undefined) body.prompt_cache_key = generation.promptCacheKey
   if (generation?.reasoningEffort !== undefined) {
-    const param = generation.reasoningParam ?? 'reasoning_effort'
+    const param = compat.reasoningParam ?? generation.reasoningParam ?? 'reasoning_effort'
     if (param === 'reasoning_effort') body.reasoning_effort = generation.reasoningEffort
     else if (param === 'enable_thinking')
       body.enable_thinking = generation.reasoningEffort !== 'low'
+  }
+  if (compat.extraBody !== undefined) {
+    Object.assign(body, compat.extraBody)
   }
   return body
 }

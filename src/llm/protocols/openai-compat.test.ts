@@ -147,6 +147,56 @@ describe('openai-compat bodyFrom', () => {
   })
 })
 
+describe('openai-compat compat settings', () => {
+  it('uses max_completion_tokens when compat.maxTokensField requests it', () => {
+    const body = bodyFrom(request({ generation: { maxTokens: 321 } }), {
+      compat: { maxTokensField: 'max_completion_tokens' },
+    })
+    expect(body.max_completion_tokens).toBe(321)
+    expect('max_tokens' in body).toBe(false)
+
+    const legacy = bodyFrom(request({ generation: { maxTokens: 321 } }), {
+      compat: { maxTokensField: 'max_tokens' },
+    })
+    expect(legacy.max_tokens).toBe(321)
+    expect('max_completion_tokens' in legacy).toBe(false)
+  })
+
+  it('merges extraBody and lets it override generated fields', () => {
+    const body = bodyFrom(request({ generation: { maxTokens: 100 } }), {
+      compat: {
+        extraBody: { store: false, max_tokens: 777, custom_flag: { enabled: true } },
+      },
+    })
+    expect(body.max_tokens).toBe(777)
+    expect(body.store).toBe(false)
+    expect(body.custom_flag).toEqual({ enabled: true })
+  })
+
+  it('compat.reasoningParam overrides request reasoningParam including none', () => {
+    const disabled = bodyFrom(
+      request({ generation: { reasoningEffort: 'high', reasoningParam: 'reasoning_effort' } }),
+      { compat: { reasoningParam: 'none' } },
+    )
+    expect('reasoning_effort' in disabled).toBe(false)
+    expect('enable_thinking' in disabled).toBe(false)
+
+    const thinking = bodyFrom(
+      request({ generation: { reasoningEffort: 'medium', reasoningParam: 'reasoning_effort' } }),
+      { compat: { reasoningParam: 'enable_thinking' } },
+    )
+    expect(thinking.enable_thinking).toBe(true)
+    expect('reasoning_effort' in thinking).toBe(false)
+  })
+
+  it('maps system messages to developer role when supportsDeveloperRole is true', () => {
+    const mapped = bodyFrom(request(), { compat: { supportsDeveloperRole: true } })
+    expect(mapped.messages[0]?.role).toBe('developer')
+    const normal = bodyFrom(request(), { compat: { supportsDeveloperRole: false } })
+    expect(normal.messages[0]?.role).toBe('system')
+  })
+})
+
 describe('openai-compat step', () => {
   it('emits text deltas then finish', () => {
     let state = initialStepState()

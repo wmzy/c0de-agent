@@ -296,6 +296,69 @@ describe('applyScopedPatch（scoped patch，null=删除）', () => {
     expect(applyScopedPatch({}, { providers: [] })).toEqual({ providers: [] })
     expect(applyScopedPatch({ a: 1 }, { providers: null })).toEqual({ a: 1 })
   })
+
+  it('providers compat 字段校验合法值与非法类型', () => {
+    expect(() =>
+      applyScopedPatch(
+        {},
+        {
+          providers: [{ name: 'x', compat: { maxTokensField: 'bad' } }],
+        },
+      ),
+    ).toThrow(/maxTokensField/)
+    expect(() =>
+      applyScopedPatch(
+        {},
+        {
+          providers: [{ name: 'x', compat: { reasoningParam: 'bad' } }],
+        },
+      ),
+    ).toThrow(/reasoningParam/)
+    expect(() =>
+      applyScopedPatch(
+        {},
+        {
+          providers: [{ name: 'x', compat: { supportsDeveloperRole: 'yes' } }],
+        },
+      ),
+    ).toThrow(/supportsDeveloperRole/)
+    expect(() =>
+      applyScopedPatch(
+        {},
+        {
+          providers: [{ name: 'x', compat: { extraBody: [] } }],
+        },
+      ),
+    ).toThrow(/extraBody/)
+    expect(() =>
+      applyScopedPatch(
+        {},
+        {
+          providers: [{ name: 'x', models: { 'gpt-5*': { compat: { maxTokensField: 'bad' } } } }],
+        },
+      ),
+    ).toThrow(/models\["gpt-5\*"\]\.compat/)
+
+    const valid = {
+      providers: [
+        {
+          name: 'compat-provider',
+          protocol: 'openai-compat',
+          apiKey: 'k',
+          compat: {
+            maxTokensField: 'max_completion_tokens',
+            reasoningParam: 'none',
+            supportsDeveloperRole: true,
+            extraBody: { store: false },
+          },
+          models: {
+            'gpt-5*': { compat: { maxTokensField: 'max_tokens' } },
+          },
+        },
+      ],
+    }
+    expect(applyScopedPatch({}, valid)).toEqual(valid)
+  })
 })
 
 describe('loadConfigScopes / mergeRaw / saveConfigScoped 作用域隔离', () => {

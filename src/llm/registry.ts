@@ -1,4 +1,9 @@
-import type { ModelCapabilities, ModelOverride, ModelRole } from '../shared/types/llm.js'
+import type {
+  ModelCapabilities,
+  ModelOverride,
+  ModelRole,
+  OpenAICompatConfig,
+} from '../shared/types/llm.js'
 import { type ProviderRef, resolveModelCatalogEntry } from './model-catalog.js'
 import { DEFAULT_PROTOCOL, protocolFor } from './protocols/registry.js'
 import type { ProtocolRoute } from './protocols/types.js'
@@ -8,6 +13,8 @@ import { model as makeModel } from './schema/options.js'
 
 type RouteEntry = ProtocolRoute & {
   models: Record<string, ModelCapabilities>
+  modelOverrides?: Record<string, ModelOverride>
+  compat?: OpenAICompatConfig
   maxConcurrent?: number
 }
 
@@ -30,6 +37,8 @@ type ProviderInput = {
   headers?: () => Record<string, string>
   path?: string
   models?: Record<string, ModelCapabilities>
+  modelOverrides?: Record<string, ModelOverride>
+  compat?: OpenAICompatConfig
   maxConcurrent?: number
 }
 
@@ -45,6 +54,8 @@ const registerProvider = (registry: Registry, input: ProviderInput): void => {
       path: input.path,
     }),
     models: input.models ?? {},
+    ...(input.modelOverrides ? { modelOverrides: input.modelOverrides } : {}),
+    ...(input.compat ? { compat: input.compat } : {}),
     ...(input.maxConcurrent !== undefined ? { maxConcurrent: input.maxConcurrent } : {}),
   })
 }
@@ -53,6 +64,7 @@ type ResolveResult = {
   route: RouteEntry
   model: Model
   capabilities: ModelCapabilities
+  compat?: OpenAICompatConfig
 }
 
 const DEFAULT_MODEL_CAPABILITIES: ModelCapabilities = {
@@ -91,6 +103,103 @@ function overrideToCapabilities(
   return result
 }
 
+function patternMatches(pattern: string, modelId: string): boolean {
+  if (pattern === modelId) return true
+  if (!pattern.includes('*') && !pattern.includes('?')) return false
+  let regex = ''
+  for (const char of pattern) {
+    if (char === '*') regex += '.*'
+    else if (char === '?') regex += '.'
+    else if ('.+^$()|\\{}[]'.includes(char)) regex += `\\${char}`
+    else regex += char
+  }
+  return new RegExp(`^${regex}$`).test(modelId)
+}
+
+function patternSpecificity(pattern: string): number {
+  if (!pattern.includes('*') && !pattern.includes('?')) return Number.MAX_SAFE_INTEGER
+  let score = 0
+  for (const char of pattern) {
+    if (char !== '*' && char !== '?') score += 1
+  }
+  return score
+}
+
+function matchingOverrides(
+  overrides: Record<string, ModelOverride> | undefined,
+  modelId: string,
+): ModelOverride[] {
+  if (overrides === undefined) return []
+  return Object.entries(overrides)
+    .filter(([pattern]) => patternMatches(pattern, modelId))
+    .sort(([a], [b]) => {
+      const diff = patternSpecificity(a) - patternSpecificity(b)
+      if (diff !== 0) return diff
+      return a < b ? -1 : a > b ? 1 : 0
+    })
+    .map(([, override]) => override)
+}
+
+function applyOverrideCapabilities(
+  base: ModelCapabilities,
+  override: ModelOverride,
+): ModelCapabilities {
+  const next: ModelCapabilities = {
+    contextWindow: override.contextWindow ?? base.contextWindow,
+    maxOutput: override.maxOutput ?? base.maxOutput,
+    supportsTools: override.supportsTools ?? base.supportsTools,
+    supportsVision: override.supportsVision ?? base.supportsVision,
+    supportsThinking: override.supportsThinking ?? base.supportsThinking,
+    costPer1kInput: override.costPer1kInput ?? base.costPer1kInput,
+    costPer1kOutput: override.costPer1kOutput ?? base.costPer1kOutput,
+  }
+  const cacheRead = override.cacheReadCostPer1kInput ?? base.cacheReadCostPer1kInput
+  if (cacheRead !== undefined) next.cacheReadCostPer1kInput = cacheRead
+  const cacheWrite = override.cacheWriteCostPer1kInput ?? base.cacheWriteCostPer1kInput
+  if (cacheWrite !== undefined) next.cacheWriteCostPer1kInput = cacheWrite
+  return next
+}
+
+function mergeCompat(
+  base: OpenAICompatConfig | undefined,
+  override: OpenAICompatConfig | undefined,
+): OpenAICompatConfig | undefined {
+  if (override === undefined) return base
+  const merged: OpenAICompatConfig = {}
+  const maxTokensField = override.maxTokensField ?? base?.maxTokensField
+  if (maxTokensField !== undefined) merged.maxTokensField = maxTokensField
+  const reasoningParam = override.reasoningParam ?? base?.reasoningParam
+  if (reasoningParam !== undefined) merged.reasoningParam = reasoningParam
+  const supportsDeveloperRole = override.supportsDeveloperRole ?? base?.supportsDeveloperRole
+  if (supportsDeveloperRole !== undefined) merged.supportsDeveloperRole = supportsDeveloperRole
+  if (base?.extraBody !== undefined || override.extraBody !== undefined) {
+    merged.extraBody = { ...(base?.extraBody ?? {}), ...(override.extraBody ?? {}) }
+  }
+  return merged
+}
+
+function compatForModel(route: RouteEntry, modelId: string): OpenAICompatConfig | undefined {
+  let compat = route.compat
+  for (const override of matchingOverrides(route.modelOverrides, modelId)) {
+    if (override.compat !== undefined) compat = mergeCompat(compat, override.compat)
+  }
+  return compat
+}
+
+function capabilitiesForModel(
+  route: RouteEntry,
+  provider: string,
+  modelId: string,
+): ModelCapabilities {
+  const legacy = route.models[modelId]
+  if (legacy !== undefined) return legacy
+  let capabilities = catalogCapabilities({ providerId: provider, baseURL: route.baseURL }, modelId)
+  for (const override of matchingOverrides(route.modelOverrides, modelId)) {
+    capabilities = applyOverrideCapabilities(capabilities, override)
+  }
+  return capabilities
+}
+
 const resolveRoute = (registry: Registry, provider: string, modelId: string): ResolveResult => {
   const route = registry.table.routes.get(provider)
   if (route === undefined) {
@@ -101,9 +210,8 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
       model: modelId,
     })
   }
-  const capabilities =
-    route.models[modelId] ??
-    catalogCapabilities({ providerId: provider, baseURL: route.baseURL }, modelId)
+  const capabilities = capabilitiesForModel(route, provider, modelId)
+  const compat = compatForModel(route, modelId)
   return {
     route,
     model: makeModel(modelId, provider, {
@@ -111,6 +219,7 @@ const resolveRoute = (registry: Registry, provider: string, modelId: string): Re
       output: capabilities.maxOutput,
     }),
     capabilities,
+    ...(compat !== undefined ? { compat } : {}),
   }
 }
 

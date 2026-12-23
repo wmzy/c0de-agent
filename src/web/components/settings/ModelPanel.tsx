@@ -2,6 +2,7 @@ import { css } from '@linaria/core'
 import type { ModelOverride, ProviderConfig } from '@shared/types/llm.js'
 import { useState } from 'react'
 import { SyncedInput, SyncedSelect } from '@/components/SyncedControls.js'
+import { CompatFields } from '@/components/settings/CompatFields.js'
 import { enabledModelsOf, providerCandidates } from '@/components/settings/shared.js'
 import {
   field,
@@ -91,6 +92,11 @@ const modelCapInput = css`
   border-radius: 3px;
   background: var(--haze-color-bg);
   color: var(--haze-color-text);
+  font-size: 11px;
+`
+
+const modelAdvanced = css`
+  padding-left: 22px;
   font-size: 11px;
 `
 
@@ -308,6 +314,14 @@ function ProviderModelsPanel({
                     />
                   </label>
                 </div>
+                <details className={modelAdvanced} data-testid={`model-compat-${name}`}>
+                  <summary>高级兼容设置（compat）</summary>
+                  <CompatFields
+                    compat={override.compat}
+                    onChange={(compat) => onModelFieldChange(name, { compat })}
+                    testIdPrefix={`model-compat-${name}`}
+                  />
+                </details>
               </div>
             )
           })

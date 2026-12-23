@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { ProviderCatalogDialog } from '@/components/ProviderCatalogDialog.js'
 import { SyncedInput, SyncedSelect } from '@/components/SyncedControls.js'
 import { ApiKeyInput } from '@/components/settings/ApiKeyInput.js'
+import { CompatFields } from '@/components/settings/CompatFields.js'
 import { ProviderModelsPanel } from '@/components/settings/ModelPanel.js'
 import { section, sectionTitle } from '@/components/settings/styles.js'
 import type { TestResult } from '@/services/provider.js'
@@ -71,6 +72,11 @@ const buttonRow = css`
   gap: 8px;
   align-items: center;
   margin-top: 8px;
+`
+
+const providerAdvanced = css`
+  grid-column: 1 / -1;
+  font-size: 12px;
 `
 
 const sourceLink = css`
@@ -169,6 +175,16 @@ function ProviderPanel({ providers, onProvidersChange, getDraftEpoch }: Provider
           { ...v, enabled: targets.has(k) ? enabled : v.enabled },
         ]),
       ),
+    )
+  }
+
+  const updateProviderCompat = (providerIndex: number, compat: ProviderConfig['compat']) => {
+    onProvidersChange((prev) =>
+      prev.map((p, i) => {
+        if (i !== providerIndex) return p
+        const { compat: _removed, ...rest } = p
+        return compat !== undefined ? { ...rest, compat } : rest
+      }),
     )
   }
 
@@ -311,6 +327,16 @@ function ProviderPanel({ providers, onProvidersChange, getDraftEpoch }: Provider
               onSetAll={(enabled, modelNames) => setAllModels(index, enabled, modelNames)}
               onModelFieldChange={(name, patch) => updateModelField(index, name, patch)}
             />
+            <div className={providerAdvanced}>
+              <details data-testid={`provider-compat-${index}`}>
+                <summary>高级兼容设置（compat）</summary>
+                <CompatFields
+                  compat={provider.compat}
+                  onChange={(compat) => updateProviderCompat(index, compat)}
+                  testIdPrefix={`provider-compat-${index}`}
+                />
+              </details>
+            </div>
           </div>
         )
       })}

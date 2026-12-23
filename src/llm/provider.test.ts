@@ -152,6 +152,60 @@ describe('provider chatStream', () => {
     expect(seen.some((u) => u.includes('https://b'))).toBe(true)
   })
 
+  it('applies provider and wildcard-model compat to the outgoing request body', async () => {
+    const registry = createRegistry()
+    registerProvider(registry, {
+      name: 'compat',
+      baseURL: 'https://compat',
+      apiKey: 'k',
+      compat: {
+        maxTokensField: 'max_completion_tokens',
+        reasoningParam: 'none',
+        extraBody: { store: false },
+      },
+      modelOverrides: {
+        'gpt-5*': { compat: { maxTokensField: 'max_tokens', extraBody: { safety: 'low' } } },
+      },
+    })
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchImpl = (async (_url: string, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return new Response(SSE_WITH_USAGE, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    }) as unknown as typeof fetch
+    const ctx = { registry, fetchImpl }
+    const requestWithReasoning: ChatRequest = {
+      ...request(),
+      maxTokens: 50,
+      reasoningEffort: 'high',
+      reasoningParam: 'reasoning_effort',
+    }
+    for await (const _chunk of chatStream(ctx, requestWithReasoning, {
+      provider: 'compat',
+      model: 'gpt-5-mini',
+    })) {
+    }
+    expect(bodies[0]?.max_tokens).toBe(50)
+    expect('max_completion_tokens' in (bodies[0] ?? {})).toBe(false)
+    expect('reasoning_effort' in (bodies[0] ?? {})).toBe(false)
+    expect('enable_thinking' in (bodies[0] ?? {})).toBe(false)
+    expect(bodies[0]?.store).toBe(false)
+    expect(bodies[0]?.safety).toBe('low')
+
+    for await (const _chunk of chatStream(
+      ctx,
+      { ...requestWithReasoning, model: 'other' },
+      { provider: 'compat', model: 'other' },
+    )) {
+    }
+    expect(bodies[1]?.max_completion_tokens).toBe(50)
+    expect('max_tokens' in (bodies[1] ?? {})).toBe(false)
+    expect('reasoning_effort' in (bodies[1] ?? {})).toBe(false)
+    expect(bodies[1]?.store).toBe(false)
+  })
+
   it('tags the usage chunk with the fallback target that actually served the call', async () => {
     const { ctx } = fallOverCtx(SSE_WITH_USAGE)
     const chunks = []

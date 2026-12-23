@@ -769,6 +769,8 @@
 
 **验收：** 不写代码即可为某 provider 改 `max_tokens` 字段名、附加 body、关掉 reasoning 字段。
 
+- [x] 已完成（`OpenAICompatConfig` 挂到 `ProviderConfig.compat` 与 `ModelOverride.compat`；openai-compat 支持 `maxTokensField`/`reasoningParam`/`supportsDeveloperRole`/`extraBody`；registry 支持模型覆盖通配键并按 provider→通配（按具体度）→精确合并 capabilities/compat，provider.ts 把解析出的 compat 传入协议 buildBody；loop 读取 compat.reasoningParam；config 校验 compat 与 models[].compat；设置页 provider/模型高级 compat 字段折叠展示；测试覆盖 openai-compat 请求体、registry 通配/优先级、provider 端到端、config 校验、ProviderPanel 折叠编辑；docs/config-reference 更新）。
+
 **量：** M。
 
 ## Task D3 — eval 持久 Node 内核 + 工具回调（M–L）

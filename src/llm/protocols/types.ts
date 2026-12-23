@@ -1,6 +1,11 @@
+import type { OpenAICompatConfig } from '../../shared/types/llm.js'
 import type { StreamEvent } from '../schema/events.js'
 import type { InternalRequest } from '../schema/messages.js'
 import type { RouteDefaults } from '../schema/options.js'
+
+type ProtocolBuildOptions = {
+  compat?: OpenAICompatConfig
+}
 
 type ProtocolRouteConfig = {
   id: string
@@ -32,11 +37,17 @@ type ProtocolStepResult = {
 type ProtocolModule = {
   protocol: string
   createRoute: (config: ProtocolRouteConfig) => ProtocolRoute
-  buildBody: (request: InternalRequest) => unknown
+  buildBody: (request: InternalRequest, options?: ProtocolBuildOptions) => unknown
   parseChunk: (routeId: string, raw: string) => unknown
   initialStepState: () => unknown
   step: (state: unknown, chunk: unknown) => ProtocolStepResult
   finalizeStream: (state: unknown) => { events: StreamEvent[] }
 }
 
-export type { ProtocolModule, ProtocolRoute, ProtocolRouteConfig, ProtocolStepResult }
+export type {
+  ProtocolBuildOptions,
+  ProtocolModule,
+  ProtocolRoute,
+  ProtocolRouteConfig,
+  ProtocolStepResult,
+}

@@ -217,7 +217,7 @@ const streamTarget = async function* (
   try {
     const protocol = protocolFor(resolved.route.protocol)
     const internal = buildInternalRequest(request, target.provider, target.model)
-    const body = protocol.buildBody(internal)
+    const body = protocol.buildBody(internal, resolved.compat ? { compat: resolved.compat } : {})
     const url = `${resolved.route.baseURL}${resolved.route.path}`
     const authHeader = resolved.route.auth.type === 'bearer' ? resolved.route.auth.apiKey : ''
     const stream = await withRetry(

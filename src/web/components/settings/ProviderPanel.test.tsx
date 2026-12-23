@@ -1,3 +1,4 @@
+import type { OpenAICompatConfig } from '@shared/types/llm.js'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -18,6 +19,8 @@ type Provider = {
   protocol: 'openai'
   apiKey: string
   baseURL: string
+  compat?: OpenAICompatConfig
+  models?: Record<string, { enabled?: boolean; compat?: OpenAICompatConfig }>
 }
 
 const A: Provider = { name: 'a', protocol: 'openai', apiKey: 'ka', baseURL: 'https://a/v1' }
@@ -82,6 +85,63 @@ describe('ProviderPanel', () => {
       expect(within(rows[0] as HTMLElement).getByText(/连接成功/)).toBeTruthy()
       expect(within(rows[1] as HTMLElement).queryByText(/连接成功/)).toBeNull()
     })
+  })
+
+  it('高级 compat 字段折叠展示并写回 provider 与 model 覆盖', async () => {
+    function ProdHarness() {
+      const [providers, setProviders] = useState<Provider[]>([
+        {
+          name: 'compat',
+          protocol: 'openai',
+          apiKey: 'k',
+          baseURL: 'https://c/v1',
+          models: { 'gpt-5-mini': {} },
+        },
+      ])
+      return (
+        <>
+          <ProviderPanel
+            providers={providers}
+            onProvidersChange={(updater) => setProviders((prev) => updater(prev) as Provider[])}
+          />
+          <pre data-testid="providers-state">{JSON.stringify(providers)}</pre>
+        </>
+      )
+    }
+    render(<ProdHarness />)
+    const details = screen.getByTestId('provider-compat-0')
+    expect(details.tagName).toBe('DETAILS')
+    expect(details.hasAttribute('open')).toBe(false)
+    expect(screen.getByTestId('model-compat-gpt-5-mini').hasAttribute('open')).toBe(false)
+
+    fireEvent.click(screen.getByTestId('provider-compat-0-developer-role'))
+    expect(JSON.parse(screen.getByTestId('providers-state').textContent ?? '[]')[0].compat).toEqual(
+      { supportsDeveloperRole: true },
+    )
+
+    const extra = screen.getByTestId('provider-compat-0-extra-body') as HTMLTextAreaElement
+    fireEvent.change(extra, { target: { value: '{"store": false}' } })
+    fireEvent.blur(extra)
+    await waitFor(() =>
+      expect(
+        JSON.parse(screen.getByTestId('providers-state').textContent ?? '[]')[0].compat.extraBody,
+      ).toEqual({ store: false }),
+    )
+
+    fireEvent.change(extra, { target: { value: '[1,2]' } })
+    fireEvent.blur(extra)
+    await waitFor(() =>
+      expect(screen.getByTestId('provider-compat-0-extra-body-error').textContent).toContain(
+        'JSON 对象',
+      ),
+    )
+
+    const modelRole = screen.getByTestId('model-compat-gpt-5-mini-developer-role')
+    fireEvent.click(modelRole)
+    expect(
+      JSON.parse(screen.getByTestId('providers-state').textContent ?? '[]')[0].models['gpt-5-mini']
+        .compat,
+    ).toEqual({ supportsDeveloperRole: true })
   })
 
   it('点「删除」先要确认：取消保留整行，确认才移除', async () => {

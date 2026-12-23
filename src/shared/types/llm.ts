@@ -4,6 +4,13 @@ type ProviderProtocol = 'openai' | 'anthropic' | 'google' | 'openai-compat'
 
 type FinishReason = 'stop' | 'length' | 'tool-calls' | 'content-filter' | 'error' | 'unknown'
 
+type OpenAICompatConfig = {
+  maxTokensField?: 'max_tokens' | 'max_completion_tokens'
+  reasoningParam?: 'reasoning_effort' | 'enable_thinking' | 'none'
+  supportsDeveloperRole?: boolean
+  extraBody?: Record<string, unknown>
+}
+
 type ProviderConfig = {
   name: string
   protocol: ProviderProtocol
@@ -12,6 +19,7 @@ type ProviderConfig = {
   models?: Record<string, ModelOverride>
   promptCacheKey?: boolean
   reasoningParam?: 'reasoning_effort' | 'enable_thinking' | 'none'
+  compat?: OpenAICompatConfig
   maxConcurrent?: number
 }
 
@@ -26,6 +34,7 @@ type ModelOverride = {
   costPer1kOutput?: number
   cacheReadCostPer1kInput?: number
   cacheWriteCostPer1kInput?: number
+  compat?: OpenAICompatConfig
 }
 
 type ModelCapabilities = {
@@ -118,6 +127,7 @@ export type {
   ModelCapabilities,
   ModelOverride,
   ModelRole,
+  OpenAICompatConfig,
   ProviderConfig,
   ProviderProtocol,
   StreamChunk,

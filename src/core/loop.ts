@@ -359,7 +359,9 @@ export async function* agentLoop(state: AgentState, deps: LoopDeps): AsyncGenera
         .capabilities.supportsThinking
     } catch {}
     const reasoningParam =
-      providerConfig?.reasoningParam ?? (supportsThinking ? 'reasoning_effort' : 'none')
+      providerConfig?.compat?.reasoningParam ??
+      providerConfig?.reasoningParam ??
+      (supportsThinking ? 'reasoning_effort' : 'none')
 
     let request: ChatRequest = {
       model: state.config.model,

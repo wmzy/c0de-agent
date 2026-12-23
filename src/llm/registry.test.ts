@@ -72,6 +72,73 @@ describe('registry register + resolveRoute', () => {
   })
 })
 
+describe('registry wildcard model overrides and compat', () => {
+  it('applies wildcard model overrides to matching models and keeps catalog for others', () => {
+    const reg = createRegistry()
+    registerProvider(reg, {
+      name: 'openai',
+      baseURL: 'https://api.openai.com/v1',
+      apiKey: 'k',
+      modelOverrides: {
+        'gpt-5*': { contextWindow: 1_000_000, supportsVision: true },
+        'gpt-5-mini': { costPer1kInput: 2 },
+        'gpt-4*': { contextWindow: 64_000 },
+      },
+    })
+    const mini = resolveRoute(reg, 'openai', 'gpt-5-mini')
+    expect(mini.capabilities.contextWindow).toBe(1_000_000)
+    expect(mini.capabilities.supportsVision).toBe(true)
+    expect(mini.capabilities.costPer1kInput).toBe(2)
+
+    const pro = resolveRoute(reg, 'openai', 'gpt-5-pro')
+    expect(pro.capabilities.contextWindow).toBe(1_000_000)
+
+    const other = resolveRoute(reg, 'openai', 'gpt-4o')
+    expect(other.capabilities.contextWindow).toBe(64_000)
+    const unknown = resolveRoute(reg, 'openai', 'custom-model-xyz')
+    expect(unknown.capabilities.contextWindow).toBe(DEFAULT_MODEL_CAPABILITIES.contextWindow)
+  })
+
+  it('merges provider, wildcard and exact compat with increasing specificity', () => {
+    const reg = createRegistry()
+    registerProvider(reg, {
+      name: 'p',
+      baseURL: 'https://p.example/v1',
+      apiKey: 'k',
+      compat: {
+        maxTokensField: 'max_completion_tokens',
+        extraBody: { a: 1, b: 1 },
+      },
+      modelOverrides: {
+        'gpt-5*': {
+          compat: { reasoningParam: 'none', extraBody: { b: 2, c: 2 } },
+        },
+        'gpt-5-mini': {
+          compat: { supportsDeveloperRole: true, extraBody: { c: 3 } },
+        },
+      },
+    })
+    const mini = resolveRoute(reg, 'p', 'gpt-5-mini')
+    expect(mini.compat).toEqual({
+      maxTokensField: 'max_completion_tokens',
+      reasoningParam: 'none',
+      supportsDeveloperRole: true,
+      extraBody: { a: 1, b: 2, c: 3 },
+    })
+    const pro = resolveRoute(reg, 'p', 'gpt-5-pro')
+    expect(pro.compat).toEqual({
+      maxTokensField: 'max_completion_tokens',
+      reasoningParam: 'none',
+      extraBody: { a: 1, b: 2, c: 2 },
+    })
+    const other = resolveRoute(reg, 'p', 'gpt-4o')
+    expect(other.compat).toEqual({
+      maxTokensField: 'max_completion_tokens',
+      extraBody: { a: 1, b: 1 },
+    })
+  })
+})
+
 describe('overrideToCapabilities', () => {
   it('fills missing fields with DEFAULT_MODEL_CAPABILITIES', () => {
     const caps = overrideToCapabilities({ m1: { contextWindow: 200_000 } })
