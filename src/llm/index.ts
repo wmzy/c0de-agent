@@ -1,5 +1,13 @@
 export type { RouteConfig } from './protocols/openai-compat.js'
-export { openAICompatRoute } from './protocols/openai-compat.js'
+export { openAICompatProtocol, openAICompatRoute } from './protocols/openai-compat.js'
+export {
+  DEFAULT_PROTOCOL,
+  hasProtocol,
+  listProtocols,
+  protocolFor,
+  registerProtocol,
+} from './protocols/registry.js'
+export type { ProtocolModule, ProtocolRoute, ProtocolRouteConfig } from './protocols/types.js'
 export type { ChatOptions, ProviderContext } from './provider.js'
 export {
   buildInternalRequest,

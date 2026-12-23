@@ -757,6 +757,8 @@
 
 **验收：** 现有 `openai-compat.test.ts` 与 `provider.test.ts` 全绿；新增 `protocol-registry.test.ts` 证明注册/查找/未知协议行为。
 
+- [x] 已完成（`src/llm/protocols/types.ts` ProtocolModule/ProtocolRoute；`protocols/registry.ts` registerProtocol/protocolFor/hasProtocol/listProtocols，默认 openai-compat 并保留 openai 别名；openai-compat 实现该接口；registry registerProvider 按 protocol 工厂建路由、RouteEntry 携带 protocol；provider.ts 从 route 取协议模块；provider-registry 缺省 openai-compat、未知协议告警跳过；protocol-registry.test 覆盖默认/注册/查找/未知/自定义协议流式驱动，provider-registry.test 覆盖未知协议跳过）。
+
 **量：** M。
 
 ## Task D2 — 模型策略数据化（M，依赖 D1）

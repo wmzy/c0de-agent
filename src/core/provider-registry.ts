@@ -1,3 +1,4 @@
+import { DEFAULT_PROTOCOL, hasProtocol } from '../llm/protocols/registry.js'
 import {
   createRegistry,
   overrideToCapabilities,
@@ -46,9 +47,18 @@ function registerProviderFromConfig(registry: Registry, p: ProviderConfig): void
       return
     }
   }
+  const rawProtocol =
+    typeof p.protocol === 'string' && p.protocol.trim().length > 0
+      ? p.protocol.trim()
+      : DEFAULT_PROTOCOL
+  if (!hasProtocol(rawProtocol)) {
+    logger.warn(`provider "${name}" 使用未知协议 "${rawProtocol}"，已跳过注册`)
+    return
+  }
   const path = p.baseURL.replace(/\/+$/, '').endsWith('/v1') ? '/chat/completions' : undefined
   registerProvider(registry, {
     name,
+    protocol: rawProtocol,
     baseURL: p.baseURL,
     apiKey: apiKey ?? p.apiKey ?? '',
     ...(path ? { path } : {}),

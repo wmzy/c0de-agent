@@ -252,7 +252,7 @@ function ProviderPanel({ providers, onProvidersChange, getDraftEpoch }: Provider
               </label>
               <SyncedSelect
                 id={`provider-protocol-${index}`}
-                value={provider.protocol}
+                value={provider.protocol ?? 'openai-compat'}
                 onValuesChange={(v) => updateProvider(index, 'protocol', v as string)}
               >
                 <option value="openai">OpenAI</option>

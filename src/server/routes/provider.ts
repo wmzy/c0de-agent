@@ -64,7 +64,7 @@ function createProviderRoute(ctx: ServerContext): Hono {
     if (resolved instanceof Response) return resolved
     const providers = resolved.config.providers.map((p) => ({
       name: p.name || (p as { _tag?: string })._tag || '',
-      protocol: p.protocol,
+      protocol: p.protocol ?? 'openai-compat',
       baseURL: p.baseURL ?? '',
       hasKey: !!p.apiKey,
     }))

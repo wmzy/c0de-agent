@@ -1,11 +1,12 @@
 import type { ModelCapabilities, ModelOverride, ModelRole } from '../shared/types/llm.js'
 import { type ProviderRef, resolveModelCatalogEntry } from './model-catalog.js'
-import { openAICompatRoute } from './protocols/openai-compat.js'
+import { DEFAULT_PROTOCOL, protocolFor } from './protocols/registry.js'
+import type { ProtocolRoute } from './protocols/types.js'
 import { llmError } from './schema/errors.js'
 import type { Model } from './schema/options.js'
 import { model as makeModel } from './schema/options.js'
 
-type RouteEntry = ReturnType<typeof openAICompatRoute> & {
+type RouteEntry = ProtocolRoute & {
   models: Record<string, ModelCapabilities>
   maxConcurrent?: number
 }
@@ -23,6 +24,7 @@ const createRegistry = (): Registry => ({ table: { routes: new Map(), roles: new
 
 type ProviderInput = {
   name: string
+  protocol?: string
   baseURL: string
   apiKey: string
   headers?: () => Record<string, string>
@@ -32,8 +34,9 @@ type ProviderInput = {
 }
 
 const registerProvider = (registry: Registry, input: ProviderInput): void => {
+  const protocol = protocolFor(input.protocol ?? DEFAULT_PROTOCOL)
   registry.table.routes.set(input.name, {
-    ...openAICompatRoute({
+    ...protocol.createRoute({
       id: input.name,
       provider: input.name,
       baseURL: input.baseURL,

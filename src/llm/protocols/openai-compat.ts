@@ -2,7 +2,8 @@ import { llmError } from '../schema/errors.js'
 import type { StreamEvent } from '../schema/events.js'
 import type { FinishReason, ProviderMetadata } from '../schema/ids.js'
 import type { ContentPart, InternalRequest, Message, ToolDefinition } from '../schema/messages.js'
-import type { GenerationOptions, RouteDefaults } from '../schema/options.js'
+import type { GenerationOptions } from '../schema/options.js'
+import type { ProtocolModule, ProtocolRoute, ProtocolRouteConfig } from './types.js'
 import {
   type LifecycleState,
   finish as lifecycleFinish,
@@ -318,28 +319,9 @@ const parseChunk = (routeId: string, raw: string): OpenAIStreamChunk => {
   }
 }
 
-type RouteConfig = {
-  id: string
-  provider: string
-  baseURL: string
-  apiKey: string
-  headers?: () => Record<string, string>
-  defaults?: RouteDefaults
-  path?: string
-}
+type RouteConfig = ProtocolRouteConfig
 
-const openAICompatRoute = (
-  config: RouteConfig,
-): {
-  id: string
-  provider: string
-  protocol: 'openai-compat'
-  baseURL: string
-  path: string
-  headers: () => Record<string, string>
-  auth: { type: 'bearer'; apiKey: string }
-  defaults?: RouteDefaults
-} => ({
+const openAICompatRoute = (config: RouteConfig): ProtocolRoute => ({
   id: config.id,
   provider: config.provider,
   protocol: 'openai-compat',
@@ -349,6 +331,21 @@ const openAICompatRoute = (
   auth: { type: 'bearer', apiKey: config.apiKey },
   defaults: config.defaults,
 })
+
+const openAICompatProtocol: ProtocolModule = {
+  protocol: 'openai-compat',
+  createRoute: openAICompatRoute,
+  buildBody: bodyFrom,
+  parseChunk: (routeId, raw) => parseChunk(routeId, raw),
+  initialStepState: () => initialStepState(),
+  step: (state, chunk) =>
+    step(state as StepState, chunk as OpenAIStreamChunk) as {
+      state: unknown
+      events: StreamEvent[]
+      done: boolean
+    },
+  finalizeStream: (state) => finalizeStream(state as StepState),
+}
 
 export type {
   OpenAIBody,
@@ -366,6 +363,7 @@ export {
   finalizeStream,
   initialStepState,
   mapFinishReason,
+  openAICompatProtocol,
   openAICompatRoute,
   parseChunk,
   step,

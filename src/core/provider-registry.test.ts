@@ -59,6 +59,37 @@ describe('buildRegistryFromConfig — apiKey 环境变量引用', () => {
   })
 })
 
+describe('buildRegistryFromConfig — protocol 选择', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('缺省 protocol 走 openai-compat，未知协议告警并跳过', () => {
+    const config = {
+      ...DEFAULT_CONFIG,
+      providers: [
+        {
+          name: 'legacy',
+          apiKey: 'sk-legacy',
+          baseURL: 'https://legacy.example/v1',
+        },
+        {
+          name: 'unsupported',
+          protocol: 'anthropic',
+          apiKey: 'sk-u',
+          baseURL: 'https://u.example/v1',
+        },
+      ],
+    } as unknown as Config
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const registry = buildRegistryFromConfig(config)
+    expect(resolveRoute(registry, 'legacy', 'm1').route.protocol).toBe('openai-compat')
+    expect(() => resolveRoute(registry, 'unsupported', 'm1')).toThrow()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(String(warn.mock.calls[0]?.[0])).toContain('未知协议')
+  })
+})
+
 describe('buildRegistryFromConfig — 畸形条目读取侧自愈', () => {
   it('null 条目与 baseURL 非字符串条目被跳过，不抛错且不波及正常 provider', () => {
     const config = {

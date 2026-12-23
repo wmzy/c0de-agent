@@ -7,14 +7,7 @@ import type {
   LlmUsageListener,
   StreamChunk,
 } from '../shared/types/llm.js'
-import type { StepState } from './protocols/openai-compat.js'
-import {
-  bodyFrom,
-  finalizeStream,
-  initialStepState,
-  parseChunk,
-  step,
-} from './protocols/openai-compat.js'
+import { protocolFor } from './protocols/registry.js'
 import type { Registry } from './registry.js'
 import { resolveRoute } from './registry.js'
 import { withRetry } from './retry.js'
@@ -222,8 +215,9 @@ const streamTarget = async function* (
     resolved.route.maxConcurrent ?? DEFAULT_MAX_CONCURRENT,
   )
   try {
+    const protocol = protocolFor(resolved.route.protocol)
     const internal = buildInternalRequest(request, target.provider, target.model)
-    const body = bodyFrom(internal)
+    const body = protocol.buildBody(internal)
     const url = `${resolved.route.baseURL}${resolved.route.path}`
     const authHeader = resolved.route.auth.type === 'bearer' ? resolved.route.auth.apiKey : ''
     const stream = await withRetry(
@@ -237,7 +231,7 @@ const streamTarget = async function* (
         }),
       { maxRetries: chain.maxRetries, sleep: chain.sleep, initialDelayMs: chain.retryDelay },
     )
-    let state: StepState = initialStepState()
+    let state = protocol.initialStepState()
     const timeoutController = new AbortController()
     let timedOut = false
     timeoutController.signal.addEventListener(
@@ -259,8 +253,8 @@ const streamTarget = async function* (
       arm(ctx.streamTimeouts?.firstEventMs ?? STREAM_FIRST_EVENT_TIMEOUT_MS)
       for await (const frame of sseFraming(stream, streamSignal)) {
         arm(ctx.streamTimeouts?.idleMs ?? STREAM_IDLE_TIMEOUT_MS)
-        const chunk = parseChunk(resolved.route.id, frame)
-        const result = step(state, chunk)
+        const chunk = protocol.parseChunk(resolved.route.id, frame)
+        const result = protocol.step(state, chunk)
         state = result.state
         for (const event of result.events) {
           const sc = toStreamChunk(event)
@@ -274,7 +268,7 @@ const streamTarget = async function* (
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
-    for (const event of finalizeStream(state).events) {
+    for (const event of protocol.finalizeStream(state).events) {
       const sc = toStreamChunk(event)
       if (sc !== null) yield sc
     }
