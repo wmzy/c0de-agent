@@ -793,6 +793,18 @@
 
 **量：** L。
 
+- [ ] 未启动（按计划只登记方向；需先确定 providers 清单并完成安全评审后再另立项）。
+
+---
+
+### P3 状态（2026-12-23）
+
+- [x] D1 协议注册接口抽离已完成（见上）。
+- [x] D2 模型策略数据化已完成（见上）。
+- [x] D3 eval 持久 Node 内核 + 工具回调已完成（见上）。
+- [ ] D5 OAuth `/login` 仅登记方向，待 providers 清单与安全评审后另立项。
+- [x] P3 收尾验证（2026-12-23）：`pnpm typecheck` / `pnpm typecheck:web` / `pnpm lint` / `pnpm check:layers` 全部 exit 0；`pnpm test -- --maxWorkers=4` 325 文件 / 4593 用例全部通过；`pnpm test:smoke` 通过。
+
 ---
 
 # 不做（明确排除）
