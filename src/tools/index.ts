@@ -13,6 +13,7 @@ export { bashTool } from './builtin/bash.js'
 export { bashJobTool } from './builtin/bash-job.js'
 export { dapTools } from './builtin/dap.js'
 export { editTool } from './builtin/edit.js'
+export { evalTool } from './builtin/eval.js'
 export { globTool, globToRegex } from './builtin/glob.js'
 export { grepTool } from './builtin/grep.js'
 export { kanbanTool } from './builtin/kanban.js'
@@ -79,6 +80,7 @@ import { bashTool } from './builtin/bash.js'
 import { bashJobTool } from './builtin/bash-job.js'
 import { dapTools } from './builtin/dap.js'
 import { editTool } from './builtin/edit.js'
+import { evalTool } from './builtin/eval.js'
 import { globTool } from './builtin/glob.js'
 import { grepTool } from './builtin/grep.js'
 import { kanbanTool } from './builtin/kanban.js'
@@ -109,6 +111,7 @@ export function createDefaultRegistry(config: Config = DEFAULT_CONFIG) {
   register(recallTool)
   register(writeTool)
   register(editTool)
+  register(evalTool)
   register(globTool)
   register(grepTool)
   register(bashTool)

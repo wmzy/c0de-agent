@@ -10,6 +10,7 @@ import {
   createPermissionChecker,
   createToolRegistry,
   editTool,
+  evalTool,
   executeTool,
   getTool,
   globTool,
@@ -52,6 +53,7 @@ describe('tools index', () => {
     expect(globTool.name).toBe('glob')
     expect(grepTool.name).toBe('grep')
     expect(bashTool.name).toBe('bash')
+    expect(evalTool.name).toBe('eval')
   })
 
   it('createDefaultRegistry registers all builtin tools', () => {
@@ -63,6 +65,7 @@ describe('tools index', () => {
       'bash',
       'bash_job',
       'edit',
+      'eval',
       'glob',
       'grep',
       'kanban',

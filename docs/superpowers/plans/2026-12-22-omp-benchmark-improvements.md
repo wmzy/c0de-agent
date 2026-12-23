@@ -781,6 +781,8 @@
 
 **验收：** 两次 `eval` 调用共享变量；`tools.read` 可用；超时终止 worker。
 
+- [x] 已完成（`src/core/eval/worker.ts`：node:worker_threads 每会话持久 worker + vm 上下文；prelude 注入 `tools.read/grep/glob` 经 postMessage 回主线程执行、console 捕获、默认 30s 超时/AbortSignal 终止 worker、64KB 输出上限、reset/dispose；`src/tools/builtin/eval.ts` 参数 `code`/`reset?`，permission ask + discoverable，`C0DE_EVAL_TIMEOUT_MS`；tools/index 注册；测试覆盖跨调用变量共享、console/最终值、tools.read/glob 桥接与错误拒绝、reset、require/import/Function 禁用与受限 process、输出截断、超时/中止终止 worker 及重建、主线程工具回调；docs/tools.md 与 docs/environment-variables.md 更新）。
+
 **量：** M–L。
 
 ## Task D5 — OAuth `/login`（L，另立项）

@@ -107,6 +107,11 @@ type RecallInput = {
   scope?: 'session' | 'project' | 'memory'
 }
 
+type EvalInput = {
+  code: string
+  reset?: boolean
+}
+
 type GrepMatch = {
   file: string
   line: number
@@ -120,6 +125,7 @@ export type {
   BashJobInput,
   ChatTool,
   EditInput,
+  EvalInput,
   GlobInput,
   GrepInput,
   GrepMatch,
