@@ -707,7 +707,7 @@ describe('Settings — Provider 管理', () => {
     const rows = screen.getAllByTestId('provider-row')
     const panel = within(rows[0] as HTMLElement).getByTestId('provider-models') as HTMLElement
     expect(within(panel).getByText('2 / 3 已启用')).toBeTruthy()
-    expect(within(panel).getAllByRole('checkbox')).toHaveLength(3)
+    expect(within(panel).getAllByTestId(/^provider-model-toggle-/)).toHaveLength(3)
     expect(
       within(panel).getByTestId('provider-model-toggle-gpt-4o-mini') as HTMLInputElement,
     ).not.toBeChecked()
@@ -729,7 +729,7 @@ describe('Settings — Provider 管理', () => {
       target: { value: '4o' },
     })
 
-    expect(within(panel).getAllByRole('checkbox')).toHaveLength(2)
+    expect(within(panel).getAllByTestId(/^provider-model-toggle-/)).toHaveLength(2)
     expect(within(panel).getByTestId('provider-model-toggle-gpt-4o')).toBeTruthy()
     expect(within(panel).queryByTestId('provider-model-toggle-gpt-4')).toBeNull()
   })
