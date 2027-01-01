@@ -272,6 +272,7 @@ describe('branching', () => {
       },
     })
     await appendMessage(handle, parent.id, { role: 'user', content: textContent('branch-here') })
+    await new Promise((r) => setTimeout(r, 5))
     await archiveOriginalEntries(handle, parent.id, [], 'compaction', 'post-branch', generateId())
 
     const forked = await forkSession(handle, parent.id, 1)
