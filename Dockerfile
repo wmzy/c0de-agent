@@ -9,6 +9,7 @@ RUN corepack enable && corepack prepare pnpm@11 --activate
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY scripts/postinstall.mjs ./scripts/postinstall.mjs
 RUN pnpm install --frozen-lockfile
 
 COPY . .
