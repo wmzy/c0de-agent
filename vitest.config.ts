@@ -17,6 +17,7 @@ export default defineConfig({
           include: ['src/**/*.test.ts'],
           exclude: ['src/web/**', 'node_modules'],
           testTimeout: 30_000,
+          hookTimeout: 60_000,
           maxWorkers: 4,
           server: {
             deps: {

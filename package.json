@@ -24,12 +24,14 @@
     "gen:models": "node scripts/gen-models.mjs",
     "prepublishOnly": "npm run build && npm run build:web",
     "prepare": "simple-git-hooks",
+    "postinstall": "node scripts/postinstall.mjs",
     "check:layers": "node scripts/check-layers.mjs"
   },
   "files": [
     "dist",
     "dist-web",
-    "drizzle"
+    "drizzle",
+    "scripts/postinstall.mjs"
   ],
   "publishConfig": {
     "access": "public",
