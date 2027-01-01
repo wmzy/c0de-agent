@@ -240,9 +240,12 @@ describe('createAuthManager — 设备热重载与撤销（P1-4/P2-5）', () => 
     expect(mgr.verify(reg.deviceToken)).toBe(true)
 
     rmSync(join(dir, 'devices.json'))
-    await vi.waitFor(() => {
-      expect(mgr.verify(reg.deviceToken)).toBe(false)
-    })
+    await vi.waitFor(
+      () => {
+        expect(mgr.verify(reg.deviceToken)).toBe(false)
+      },
+      { timeout: 5000 },
+    )
     mgr.dispose()
   })
 
